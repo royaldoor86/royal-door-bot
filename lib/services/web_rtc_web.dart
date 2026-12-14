@@ -26,6 +26,13 @@ class WebRTCService {
   bool _isJoined = false;
   bool _isMuted = false;
   bool _isSpeakerMuted = false;
+  int? _localUid;
+  int? get localUid => _localUid;
+
+  final _speakerVolumesController =
+      StreamController<List<Map<String, Object>>>.broadcast();
+  Stream<List<Map<String, Object>>> get speakerVolumes =>
+      _speakerVolumesController.stream;
 
   /// Retrieves the AGORA APP ID.
   String getAppId() {
@@ -99,7 +106,11 @@ class WebRTCService {
   }
 
   /// Joins a channel with the specified ID.
-  Future<void> joinChannel({required String channelId, bool asSpeaker = false}) async {
+  Future<void> joinChannel(
+      {required String channelId,
+      bool asSpeaker = false,
+      String? token,
+      int? uid}) async {
     if (!_isInitialized) {
       await init();
     }
@@ -108,13 +119,45 @@ class WebRTCService {
       debugPrint("🎤 Joining channel: $channelId as ${asSpeaker ? 'speaker' : 'audience'}");
 
       final appId = getAppId();
-      final uid = DateTime.now().millisecondsSinceEpoch % 4294967295;
-      
+      _localUid = uid ??
+          (DateTime.now().millisecondsSinceEpoch % 4294967295);
+      final joinUid = _localUid!;
+
       if (_client == null) throw Exception("Client not initialized");
 
-      // Join channel.
-      final joinPromise = _client!.callMethod('join'.toJS, appId.toJS, channelId.toJS, null, uid.toJS) as JSPromise;
+      // Join channel — token مطلوب إذا كان التطبيق مفعّل أمان الشهادة
+      final joinPromise = _client!.callMethod(
+              'join'.toJS, appId.toJS, channelId.toJS, token?.toJS, joinUid.toJS)
+          as JSPromise;
       await joinPromise.toDart;
+
+      // مؤشر حجم الصوت reveals من يتحدث (يطابق native volumeStream)
+      try {
+        final enableVolPromise = _client!
+            .callMethod('enableAudioVolumeIndicator'.toJS) as JSPromise;
+        await enableVolPromise.toDart;
+        _client!.callMethod('on'.toJS, 'volume-indicator'.toJS,
+            ((JSArray speakers) {
+          final list = <Map<String, Object>>[];
+          final length = speakers.length;
+          for (var i = 0; i < length; i++) {
+            final s = speakers[i] as JSObject;
+            final uRaw = s.getProperty('uid'.toJS)?.dartify();
+            final u = uRaw?.toString() ?? '';
+            final level =
+                (s.getProperty('level'.toJS)?.dartify() as num?)?.toInt() ??
+                    0;
+            // uid 'local' أو uid المحلي → 0 لمطابقة سلوك Agora الأصلي
+            final int speakerUid = (u == 'local' || u == joinUid.toString())
+                ? 0
+                : (int.tryParse(u) ?? joinUid);
+            list.add({'uid': speakerUid, 'level': level});
+          }
+          _speakerVolumesController.add(list);
+        }).toJS);
+      } catch (e) {
+        debugPrint("⚠️ volume indicator unavailable on web: $e");
+      }
 
       if (asSpeaker) {
         final agoraRtc = _window.getProperty('AgoraRTC'.toJS) as JSObject;
@@ -201,6 +244,7 @@ class WebRTCService {
 
       _isJoined = false;
       _isInitialized = false;
+      _localUid = null;
       _connectionController.add(false);
 
       debugPrint("✅ Left channel successfully");
@@ -246,6 +290,7 @@ class WebRTCService {
   void dispose() {
     leave();
     _volumeController.close();
+    _speakerVolumesController.close();
     _connectionController.close();
     _autoplayBlockedController.close();
   }

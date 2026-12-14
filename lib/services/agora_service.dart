@@ -15,7 +15,8 @@ class AgoraService {
 
   RtcEngine? _engine;
   int? _localUid;
-  int? get localUid => _localUid;
+  bool _webVolumeWired = false;
+  int? get localUid => kIsWeb ? _webRTCService.localUid : _localUid;
 
   // WebRTC service for web platform
   final _webRTCService = WebRTCService();
@@ -76,6 +77,18 @@ class AgoraService {
     if (kIsWeb) {
       // Use WebRTC for web platform
       await _webRTCService.init();
+      if (!_webVolumeWired) {
+        _webVolumeWired = true;
+        _webRTCService.speakerVolumes.listen((speakers) {
+          _volumeController.add(speakers
+              .map((s) => AudioVolumeInfo(
+                    uid: s['uid'] as int?,
+                    volume: s['level'] as int?,
+                    vad: 1,
+                  ))
+              .toList());
+        });
+      }
       return;
     }
 
@@ -221,8 +234,20 @@ class AgoraService {
   Future<void> joinChannel(
       {required String channelId, bool asSpeaker = false}) async {
     if (kIsWeb) {
-      // Use WebRTC for web platform
-      await _webRTCService.joinChannel(channelId: channelId, asSpeaker: asSpeaker);
+      // Use WebRTC for web platform — نفس منطق الأصلي: token + uid حتمي
+      final token = await _fetchToken(channelId);
+      if (token == null || token.isEmpty) {
+        debugPrint("❌ WebRTC join cancelled: no valid token");
+        return;
+      }
+      final userId = FirebaseAuth.instance.currentUser?.uid ?? '';
+      final int numericUid =
+          userId.isEmpty ? 0 : (userId.hashCode & 0x7FFFFFFF);
+      await _webRTCService.joinChannel(
+          channelId: channelId,
+          asSpeaker: asSpeaker,
+          token: token,
+          uid: numericUid == 0 ? 1 : numericUid);
       return;
     }
 
