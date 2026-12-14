@@ -61,7 +61,7 @@ class _FamilyBrandingPageState extends State<FamilyBrandingPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('تم شراء الخلفية بنجاح! 🎨 (1000 جوهرة)'),
+              content: Text('تم شراء الخلفية بنجاح! 🎨 (1000 نقطة)'),
               backgroundColor: Colors.green),
         );
       }
@@ -97,7 +97,7 @@ class _FamilyBrandingPageState extends State<FamilyBrandingPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('تم شراء الموسيقى بنجاح! 🎵 (5000 جوهرة)')),
+              content: Text('تم شراء الموسيقى بنجاح! 🎵 (5000 نقطة)')),
         );
       }
     } catch (e) {
@@ -459,7 +459,7 @@ class _FamilyBrandingPageState extends State<FamilyBrandingPage> {
                             Icon(Icons.info, color: Colors.amber),
                             SizedBox(width: 10),
                             Expanded(
-                              child: Text('التكلفة: 1000 جوهرة 💎',
+                              child: Text('التكلفة: 1000 نقطة 🍎',
                                   style: TextStyle(color: Colors.amber)),
                             ),
                           ],
@@ -560,7 +560,7 @@ class _FamilyBrandingPageState extends State<FamilyBrandingPage> {
                             Icon(Icons.info, color: Colors.amber),
                             SizedBox(width: 10),
                             Expanded(
-                              child: Text('التكلفة: 5000 جوهرة 💎',
+                              child: Text('التكلفة: 5000 نقطة 🍎',
                                   style: TextStyle(color: Colors.amber)),
                             ),
                           ],

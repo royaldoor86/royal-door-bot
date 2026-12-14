@@ -10,7 +10,7 @@ plugins {
 
 android {
     namespace = "com.royaldoor.live"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36 // مطلوب للمكتبات الحديثة
     ndkVersion = flutter.ndkVersion
 
     lint {
@@ -25,8 +25,8 @@ android {
 
     defaultConfig {
         applicationId = "com.royaldoor.live"
-        minSdk = 25
-        targetSdk = flutter.targetSdkVersion
+        minSdk = maxOf(flutter.minSdkVersion, 24) // Updated to 24 for better 16KB page size support
+        targetSdk = 36 // targetSdk 36 لمتطلبات Google Play Console
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true
@@ -62,12 +62,23 @@ android {
                 signingConfig = releaseSigningConfig
             }
             // If release keystore is missing locally, keep using debug signing for local development.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+
+            // Additional optimizations for better performance
+            isDebuggable = false
+            isJniDebuggable = false
+
+            // R8 optimization settings for better obfuscation and performance
+        }
+        debug {
+            // لمنع رسالة debuggable في بيئة التطوير
+            isDebuggable = true
+            isJniDebuggable = false
         }
     }
 
@@ -85,8 +96,11 @@ android {
             pickFirsts.add("lib/x86/libaosl.so")
             pickFirsts.add("lib/x86_64/libaosl.so")
             pickFirsts.add("**/libc++_shared.so")
+            // حل مشكلة 16KB page size للمكتبات غير المتوافقة
+            useLegacyPackaging = false
         }
         resources {
+            pickFirsts.add("META-INF/com.android.games.engine.build_fingerprint")
             excludes.add("/META-INF/{AL2.0,LGPL2.1}")
             excludes.add("META-INF/DEPENDENCIES")
             excludes.add("META-INF/LICENSE")
@@ -110,8 +124,12 @@ kotlin {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("androidx.multidex:multidex:2.0.1")
-    implementation("com.google.firebase:firebase-appcheck-playintegrity:19.2.0")
-    debugImplementation("com.google.firebase:firebase-appcheck-debug:19.2.0")
+    implementation("com.facebook.android:facebook-android-sdk:17.0.2")
+    implementation(project(":unityLibrary"))
+    implementation(files("../../unityLibrary/unityLibrary/libs/firebase-auth-unity-13.13.0.aar"))
+    implementation(files("../../unityLibrary/unityLibrary/libs/firebase-firestore-unity-13.13.0.aar"))
+    implementation(files("../../unityLibrary/unityLibrary/libs/firebase-analytics-unity-13.13.0.aar"))
+    implementation(files("../../unityLibrary/unityLibrary/libs/firebase-app-unity-13.13.0.aar"))
 }
 
 flutter {

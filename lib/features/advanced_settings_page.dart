@@ -43,6 +43,18 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
     super.dispose();
   }
 
+  double _readDoubleSetting(
+    dynamic value, {
+    required double fallback,
+    required double min,
+    required double max,
+  }) {
+    final parsed = value is num
+        ? value.toDouble()
+        : double.tryParse(value?.toString() ?? '') ?? fallback;
+    return parsed.clamp(min, max).toDouble();
+  }
+
   Future<void> _loadAllSettings() async {
     try {
       final doc = await _db.collection('users').doc(_currentUserId).get();
@@ -91,7 +103,12 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
 
           _appearanceSettings = {
             'darkMode': data['darkMode'] ?? true,
-            'fontSize': data['fontSize'] ?? 16.0,
+            'fontSize': _readDoubleSetting(
+              data['fontSize'],
+              fallback: 16.0,
+              min: 12.0,
+              max: 24.0,
+            ),
             'theme': data['theme'] ?? 'royal',
           };
 
@@ -99,8 +116,18 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
             'autoJoinEnabled': data['autoJoinEnabled'] ?? false,
             'micAutoEnabled': data['micAutoEnabled'] ?? true,
             'speakerAutoEnabled': data['speakerAutoEnabled'] ?? true,
-            'micVolume': data['micVolume'] ?? 0.8,
-            'speakerVolume': data['speakerVolume'] ?? 1.0,
+            'micVolume': _readDoubleSetting(
+              data['micVolume'],
+              fallback: 0.8,
+              min: 0.0,
+              max: 1.0,
+            ),
+            'speakerVolume': _readDoubleSetting(
+              data['speakerVolume'],
+              fallback: 1.0,
+              min: 0.0,
+              max: 1.0,
+            ),
             'noiseCancellation': data['noiseCancellation'] ?? true,
             'echoCancellation': data['echoCancellation'] ?? true,
           };

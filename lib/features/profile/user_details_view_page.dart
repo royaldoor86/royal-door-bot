@@ -14,21 +14,25 @@ import '../../models/post_model.dart';
 import '../../models/family_model.dart';
 import '../../services/firestore_service.dart';
 import '../../services/user_settings_service.dart';
-import '../../services/telegram_web_app_service.dart';
 import '../edit_profile_page.dart';
 import '../../services/room_navigation_service.dart';
 import 'visitors_page.dart';
 import 'friends_lists_page.dart';
+import '../../widgets/royal_frame_widget.dart' show IDAnimatedText;
+import '../../ui/widgets/royal_animated_frame.dart';
 import '../../features/chat/individual_chat_page.dart';
 import 'widgets/rank_badge.dart';
 import 'widgets/partner_item.dart';
 import 'widgets/gift_item.dart';
 import 'widgets/profile_widgets.dart';
+import 'widgets/active_title_display.dart';
 import '../../widgets/animated_vehicle_preview.dart';
+import '../../services/royal_privilege_service.dart';
 import '../../app_theme.dart';
 import '../badges_page.dart';
 import '../user_gifts_page.dart';
 import '../user_vehicles_page.dart';
+import 'widgets/verified_id_badge.dart';
 
 class UserDetailsViewPage extends StatefulWidget {
   final UserModel user;
@@ -52,6 +56,8 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   bool _isPlayingVoice = false;
   bool _incomingFriendRequest = false;
   double _sheetPosition = 0.4;
+  bool _profileAccessChecked = false;
+  bool _profileAccessDenied = false;
 
   FamilyModel? _userFamily;
   List<UserModel> _partners = [];
@@ -63,10 +69,36 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
   final FirestoreService _firestoreService = FirestoreService();
   StreamSubscription<QuerySnapshot>? _incomingRequestSub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _userDataSub;
+  late UserModel _liveUser;
+
+  static const List<int> _levelThresholds = [
+    0,
+    1000,
+    3000,
+    7000,
+    15000,
+    40000,
+    100000,
+    250000,
+    500000,
+    1000000,
+    2000000,
+    4000000,
+    8000000,
+    15000000,
+    30000000,
+    50000000,
+    80000000,
+    120000000,
+    200000000,
+    350000000,
+  ];
 
   @override
   void initState() {
     super.initState();
+    _liveUser = widget.user;
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging) setState(() {});
@@ -77,6 +109,8 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         AnimationController(vsync: this, duration: const Duration(seconds: 2));
 
     _loadRealData();
+    _subscribeToUserData();
+    _checkProfileAccess();
 
     if (_currentUserId.isNotEmpty) {
       try {
@@ -92,8 +126,83 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
       }
     });
 
+    // تشغيل البصمة الصوتية تلقائياً عند زيارة البروفايل (للزوار فقط) مع تكرار مستمر
+    if (_currentUserId.isNotEmpty &&
+        _currentUserId != widget.user.uid &&
+        widget.user.voiceBioUrl != null &&
+        widget.user.voiceBioUrl!.isNotEmpty) {
+      Future.delayed(const Duration(milliseconds: 500), () async {
+        if (mounted) {
+          try {
+            await _audioPlayer.play(UrlSource(widget.user.voiceBioUrl!));
+
+            // إضافة مستمع لإنهاء التشغيل لإعادة التشغيل تلقائياً
+            _audioPlayer.onPlayerComplete.listen((_) {
+              if (mounted &&
+                  widget.user.voiceBioUrl != null &&
+                  widget.user.voiceBioUrl!.isNotEmpty) {
+                _audioPlayer.play(UrlSource(widget.user.voiceBioUrl!));
+              }
+            });
+          } catch (e) {
+            debugPrint('Error auto-playing voice bio: $e');
+          }
+        }
+      });
+    }
+
     _subscribeToIncomingRequests();
     _checkUserRoomStatus();
+  }
+
+  void _subscribeToUserData() {
+    _userDataSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(widget.user.uid)
+        .snapshots()
+        .listen((snapshot) {
+      if (!snapshot.exists || snapshot.data() == null || !mounted) return;
+      setState(
+          () => _liveUser = UserModel.fromMap(snapshot.data()!, snapshot.id));
+    });
+  }
+
+  Future<void> _checkProfileAccess() async {
+    if (_currentUserId.isEmpty || _currentUserId == widget.user.uid) {
+      if (mounted) setState(() => _profileAccessChecked = true);
+      return;
+    }
+
+    try {
+      final currentUserDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(_currentUserId)
+          .get();
+      final currentData = currentUserDoc.data() ?? <String, dynamic>{};
+      final currentBlocked =
+          List<String>.from(currentData['blockedUsers'] ?? const []);
+      final blockedSubcollection = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(_currentUserId)
+          .collection('blockedUsers')
+          .doc(widget.user.uid)
+          .get();
+      final isBlocked = currentBlocked.contains(widget.user.uid) ||
+          blockedSubcollection.exists ||
+          widget.user.blockedUsers.contains(_currentUserId);
+      final isFriend = widget.user.friends.contains(_currentUserId);
+
+      if (mounted) {
+        setState(() {
+          _profileAccessDenied =
+              isBlocked || (widget.user.isPrivate && !isFriend);
+          _profileAccessChecked = true;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error checking profile access: $e');
+      if (mounted) setState(() => _profileAccessChecked = true);
+    }
   }
 
   Future<void> _loadRealData() async {
@@ -129,15 +238,43 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
   Future<void> _checkFriendshipStatus() async {
     if (_currentUserId.isEmpty || widget.user.uid == _currentUserId) return;
-    setState(() {
-      _isFriend = widget.user.friends.contains(_currentUserId);
-    });
-    if (!_isFriend) {
-      final requestDoc = await FirebaseFirestore.instance
-          .collection('friendRequests')
-          .doc('${_currentUserId}_${widget.user.uid}')
+    try {
+      final currentUserDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(_currentUserId)
           .get();
-      if (mounted) setState(() => _hasPendingRequest = requestDoc.exists);
+      final currentFriends = List<String>.from(
+          currentUserDoc.data()?['friends'] as List? ?? const <String>[]);
+
+      if (!mounted) return;
+      setState(() {
+        _isFriend = currentFriends.contains(widget.user.uid);
+      });
+
+      if (!_isFriend) {
+        final incomingRequest = await FirebaseFirestore.instance
+            .collection('friendRequests')
+            .where('senderId', isEqualTo: widget.user.uid)
+            .where('receiverId', isEqualTo: _currentUserId)
+            .where('status', isEqualTo: 'pending')
+            .limit(1)
+            .get();
+        final outgoingRequest = await FirebaseFirestore.instance
+            .collection('friendRequests')
+            .where('senderId', isEqualTo: _currentUserId)
+            .where('receiverId', isEqualTo: widget.user.uid)
+            .where('status', isEqualTo: 'pending')
+            .limit(1)
+            .get();
+        if (mounted) {
+          setState(() {
+            _incomingFriendRequest = incomingRequest.docs.isNotEmpty;
+            _hasPendingRequest = outgoingRequest.docs.isNotEmpty;
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error checking friendship status: $e');
     }
   }
 
@@ -312,7 +449,8 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
   Future<void> _sendFriendRequest() async {
     // التحقق من إعدادات الخصوصية قبل إرسال طلب الصداقة
-    final canSend = await UserSettingsService.canSendFriendRequestTo(widget.user.uid);
+    final canSend =
+        await UserSettingsService.canSendFriendRequestTo(widget.user.uid);
     if (!canSend) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -488,13 +626,20 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
   void _shareProfile() {
     HapticFeedback.mediumImpact();
-    final message = 'شاهد هذا البروفايل الملكي على رويال دور: ${widget.user.name}\nID: ${widget.user.royalId}';
-    
-    if (kIsWeb && TelegramWebAppService.isTelegramWebApp()) {
-      TelegramWebAppService.shareText(message);
-    } else {
-      Share.share(message);
-    }
+    final message =
+        'شاهد هذا البروفايل الملكي على رويال دور: ${widget.user.name}\nID: ${widget.user.royalId}';
+
+    Share.share(message);
+  }
+
+  /// هل امتياز ما مفعّل للمستخدم المعروض؟ (يعتمد على مستوى رويال + التحكم اليدوي)
+  bool _hasPrivilege(String id) {
+    final u = _liveUser;
+    return RoyalPrivilegeService.hasPrivilege(
+      userLevel: u.userLevel,
+      privilegeSettings: u.privilegeSettings,
+      id: id,
+    );
   }
 
   String _formatLastSeen(DateTime lastSeen) {
@@ -522,8 +667,10 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     _tabController.dispose();
     _frameController.dispose();
     _pulseController.dispose();
+    _audioPlayer.stop(); // إيقاف البصمة الصوتية عند مغادرة الصفحة
     _audioPlayer.dispose();
     _incomingRequestSub?.cancel();
+    _userDataSub?.cancel();
     super.dispose();
   }
 
@@ -654,6 +801,16 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
   @override
   Widget build(BuildContext context) {
+    if (!_profileAccessChecked) {
+      return const Scaffold(
+        backgroundColor: Color(0xFF020617),
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_profileAccessDenied) {
+      return _buildRestrictedProfile();
+    }
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -671,46 +828,56 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     );
   }
 
+  Widget _buildRestrictedProfile() {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF020617),
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          iconTheme: const IconThemeData(color: Colors.white),
+        ),
+        body: const Center(
+          child: Text(
+            'لا يمكنك عرض هذا الملف\nالحساب خاص أو يوجد حظر بينكما',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white70, fontSize: 16),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHeaderImage() {
-    double scale = 1.0 + (0.4 - _sheetPosition).clamp(0.0, 0.1) * 1.5;
-    double verticalOffset = (_sheetPosition - 0.4).clamp(0.0, 0.55) * -220;
-    double blurValue = ((_sheetPosition - 0.4) / 0.55).clamp(0.0, 1.0) * 12.0;
     double darkness = ((_sheetPosition - 0.4) / 0.55).clamp(0.0, 1.0) * 0.3;
+    final coverUrl = widget.user.profileCover;
 
     return Stack(
       children: [
-        Transform(
-          alignment: Alignment.center,
-          transform: Matrix4.identity()
-            ..translate(0.0, verticalOffset)
-            ..scale(scale),
-          child: Container(
-            height: MediaQuery.of(context).size.height * 0.55,
-            width: double.infinity,
+        Container(
+          height: MediaQuery.of(context).size.height * 0.55,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: const Color(0xFF0B1424),
+            image: coverUrl != null && coverUrl.isNotEmpty
+                ? DecorationImage(
+                    image: NetworkImage(coverUrl), fit: BoxFit.cover)
+                : null,
+          ),
+          child: DecoratedBox(
             decoration: BoxDecoration(
-                image: DecorationImage(
-                    image: widget.user.profilePic.isNotEmpty
-                        ? NetworkImage(widget.user.profilePic)
-                        : const AssetImage(
-                                'assets/images/avatar_placeholder.png')
-                            as ImageProvider,
-                    fit: BoxFit.cover)),
-            child: ClipRRect(
-                child: BackdropFilter(
-                    filter:
-                        ImageFilter.blur(sigmaX: blurValue, sigmaY: blurValue),
-                    child: Container(
-                        decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                          Colors.black.withValues(
-                              alpha: (0.3 + darkness).clamp(0.0, 1.0)),
-                          Colors.transparent,
-                          Colors.black.withValues(
-                              alpha: (0.7 + (darkness * 0.5)).clamp(0.0, 1.0))
-                        ]))))),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black
+                      .withValues(alpha: (0.18 + darkness).clamp(0.0, 1.0)),
+                  Colors.transparent,
+                  Colors.black.withValues(
+                      alpha: (0.55 + (darkness * 0.35)).clamp(0.0, 1.0)),
+                ],
+              ),
+            ),
           ),
         ),
         if (widget.user.activeVehicleUrl != null)
@@ -741,18 +908,44 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                         Colors.green,
                         Colors.amber
                       ]))),
-              Container(
-                  width: 95,
-                  height: 95,
-                  decoration: const BoxDecoration(
-                      color: Colors.white, shape: BoxShape.circle),
+              if ((widget.user.eliteFrameGif ?? '').isNotEmpty ||
+                  (widget.user.militaryFrameGif ?? '').isNotEmpty)
+                RoyalAnimatedFrame(
+                  frameUrl: (widget.user.eliteFrameGif?.isNotEmpty == true
+                      ? widget.user.eliteFrameGif!
+                      : widget.user.militaryFrameGif!),
+                  size: 105,
                   child: CircleAvatar(
-                      radius: 45,
+                      radius: 34,
                       backgroundImage: widget.user.profilePic.isNotEmpty
                           ? NetworkImage(widget.user.profilePic)
                           : const AssetImage(
                                   'assets/images/avatar_placeholder.png')
-                              as ImageProvider)),
+                              as ImageProvider),
+                )
+              else
+                Container(
+                    width: 95,
+                    height: 95,
+                    decoration: const BoxDecoration(
+                        color: Colors.white, shape: BoxShape.circle),
+                    child: CircleAvatar(
+                        radius: 45,
+                        backgroundImage: widget.user.profilePic.isNotEmpty
+                            ? NetworkImage(widget.user.profilePic)
+                            : const AssetImage(
+                                    'assets/images/avatar_placeholder.png')
+                                as ImageProvider)),
+              if ((widget.user.profileDecoGif ?? '').isNotEmpty) ...[
+                Positioned(
+                    left: -30,
+                    top: 0,
+                    child: _decoGif(widget.user.profileDecoGif!)),
+                Positioned(
+                    right: -30,
+                    top: 0,
+                    child: _decoGif(widget.user.profileDecoGif!)),
+              ],
               if (widget.user.accountLevel > 20)
                 const Positioned(
                     top: -5,
@@ -834,7 +1027,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                           color: Colors.white, size: 14),
                       const SizedBox(width: 6),
                       Text(
-                          (widget.user.privilegeSettings['hide_charm'] ?? false)
+                          _hasPrivilege('hide_charm')
                               ? '***'
                               : '$charm',
                           style: const TextStyle(
@@ -904,97 +1097,124 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(15),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-                  decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(15),
-                      border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.1))),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.copy_all_outlined,
-                                  color: Colors.white70, size: 16),
-                              const SizedBox(width: 6),
-                              GestureDetector(
-                                  onTap: () =>
-                                      _copyRoyalId(widget.user.royalId),
-                                  child: Text('ID:${widget.user.royalId}',
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 14))),
-                              if (!(widget
-                                      .user.privilegeSettings['hide_country'] ??
-                                  false)) ...[
-                                const SizedBox(width: 12),
-                                const Text('|',
-                                    style: TextStyle(color: Colors.white24)),
-                                const SizedBox(width: 12),
-                                Text(
-                                    widget.user.country.isNotEmpty
-                                        ? widget.user.country
-                                        : 'المملكة',
-                                    style: const TextStyle(
-                                        color: Colors.white, fontSize: 13)),
-                              ],
-                              const SizedBox(width: 12),
-                              const Text('|',
-                                  style: TextStyle(color: Colors.white24)),
-                              const SizedBox(width: 12),
-                              Text('المشجعون: ${widget.user.followers.length}',
-                                  style: const TextStyle(
-                                      color: Colors.white, fontSize: 13)),
-                            ],
-                          ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(15),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 8, horizontal: 12),
+                        decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.05),
+                            borderRadius: BorderRadius.circular(15),
+                            border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.1))),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                physics: const BouncingScrollPhysics(),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.copy_all_outlined,
+                                        color: Colors.white70, size: 16),
+                                    const SizedBox(width: 6),
+                                    GestureDetector(
+                                        onTap: () =>
+                                            _copyRoyalId(widget.user.royalId),
+                                        child: IDAnimatedText(
+                                          idValue: widget.user.royalId ?? '---',
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 14),
+                                          iconSize: 14,
+                                        )),
+                                    if (!_hasPrivilege('hide_country')) ...[
+                                      const SizedBox(width: 12),
+                                      const Text('|',
+                                          style:
+                                              TextStyle(color: Colors.white24)),
+                                      const SizedBox(width: 12),
+                                      Text(
+                                          widget.user.country.isNotEmpty
+                                              ? widget.user.country
+                                              : 'المملكة',
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 13)),
+                                    ],
+                                    const SizedBox(width: 12),
+                                    const Text('|',
+                                        style:
+                                            TextStyle(color: Colors.white24)),
+                                    const SizedBox(width: 12),
+                                    Text(
+                                        'المشجعون: ${widget.user.followers.length}',
+                                        style: const TextStyle(
+                                            color: Colors.white, fontSize: 13)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                  color:
+                                      Colors.greenAccent.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(10)),
+                              child: StreamBuilder<DocumentSnapshot>(
+                                  stream: FirebaseFirestore.instance
+                                      .collection('users')
+                                      .doc(widget.user.uid)
+                                      .snapshots(),
+                                  builder: (context, snapshot) {
+                                    if (_hasPrivilege('hide_last_seen') ||
+                                        _liveUser.vipIncognito) {
+                                      return const Text('مخفي',
+                                          style: TextStyle(
+                                              color: Colors.white38,
+                                              fontSize: 11));
+                                    }
+                                    if (!snapshot.hasData) {
+                                      return const Text('نشط الآن',
+                                          style: TextStyle(
+                                              color: Colors.greenAccent,
+                                              fontSize: 11));
+                                    }
+                                    final lastActive = (snapshot.data!.data()
+                                        as Map?)?['lastActive'] as Timestamp?;
+                                    return Text(
+                                        lastActive != null
+                                            ? _formatLastSeen(
+                                                lastActive.toDate())
+                                            : 'نشط الآن',
+                                        style: const TextStyle(
+                                            color: Colors.greenAccent,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold));
+                                  }),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                            color: Colors.greenAccent.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(10)),
-                        child: StreamBuilder<DocumentSnapshot>(
-                            stream: FirebaseFirestore.instance
-                                .collection('users')
-                                .doc(widget.user.uid)
-                                .snapshots(),
-                            builder: (context, snapshot) {
-                              if (!snapshot.hasData) {
-                                return const Text('نشط الآن',
-                                    style: TextStyle(
-                                        color: Colors.greenAccent,
-                                        fontSize: 11));
-                              }
-                              final lastActive = (snapshot.data!.data()
-                                  as Map?)?['lastActive'] as Timestamp?;
-                              return Text(
-                                  lastActive != null
-                                      ? _formatLastSeen(lastActive.toDate())
-                                      : 'نشط الآن',
-                                  style: const TextStyle(
-                                      color: Colors.greenAccent,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold));
-                            }),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                VerifiedIdBadge(
+                  isVerified:
+                      widget.user.isVerified || _hasPrivilege('account_verify'),
+                  verificationColor: widget.user.verificationColor,
+                ),
+              ],
             ),
           ),
         ],
@@ -1012,39 +1232,72 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
             IconButton(
                 icon: const Icon(Icons.arrow_back_ios, color: Colors.white),
                 onPressed: () => Navigator.pop(context)),
-            Row(children: [
-              const Icon(Icons.mic, color: Colors.white70, size: 18),
-              const SizedBox(width: 6),
-              Text(widget.user.name,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold)),
-              if (widget.user.activeBadge != null) ...[
-                const SizedBox(width: 5),
-                _buildActiveBadgeDisplay(widget.user.activeBadge!)
-              ],
-              if (widget.user.isVerified)
-                const Padding(
-                    padding: EdgeInsets.only(right: 5),
-                    child: Icon(Icons.verified, color: Colors.blue, size: 20)),
-              const SizedBox(width: 10),
-              if (widget.user.uid == _currentUserId)
-                IconButton(
-                    icon: const Icon(Icons.edit_note,
-                        color: Colors.white, size: 30),
-                    onPressed: () {
-                      HapticFeedback.lightImpact();
-                      Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => const EditProfilePage()));
-                    }),
-              IconButton(
-                  icon: const Icon(Icons.more_vert,
-                      color: Colors.white, size: 25),
-                  onPressed: _showProfileOptions),
-            ]),
+            Expanded(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  const Icon(Icons.mic, color: Colors.white70, size: 18),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                            '${_hasPrivilege('crowned_title') ? '👑 ' : ''}${widget.user.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: _hasPrivilege('glowing_name')
+                                    ? const Color(0xFFFFD700)
+                                    : Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                shadows: _hasPrivilege('glowing_name')
+                                    ? const [
+                                        Shadow(
+                                            color: Color(0x88FFD700),
+                                            blurRadius: 8)
+                                      ]
+                                    : null)),
+                        if (widget.user.activeTitleName?.isNotEmpty == true)
+                          ActiveTitleDisplay(
+                            titleId: widget.user.activeTitleId,
+                            imageUrl: widget.user.activeTitleImageUrl,
+                            imageWidth: 66,
+                            imageHeight: 38,
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (widget.user.activeBadge != null) ...[
+                    const SizedBox(width: 5),
+                    _buildActiveBadgeDisplay(widget.user.activeBadge!)
+                  ],
+                  if (widget.user.isVerified)
+                    const Padding(
+                        padding: EdgeInsets.only(right: 5),
+                        child:
+                            Icon(Icons.verified, color: Colors.blue, size: 20)),
+                  const SizedBox(width: 10),
+                  if (widget.user.uid == _currentUserId)
+                    IconButton(
+                        icon: const Icon(Icons.edit_note,
+                            color: Colors.white, size: 30),
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => const EditProfilePage()));
+                        }),
+                  IconButton(
+                      icon: const Icon(Icons.more_vert,
+                          color: Colors.white, size: 25),
+                      onPressed: _showProfileOptions),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -1111,6 +1364,13 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   }
 
   Widget _buildStatsBar() {
+    // إخفاء الإحصائيات من الزوار (تظهر فقط لصاحب البروفايل)
+    final isOwnProfile = _currentUserId == widget.user.uid;
+
+    if (!isOwnProfile) {
+      return const SizedBox.shrink();
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
       child: Row(
@@ -1174,6 +1434,18 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   }
 
   Widget _buildBioHeader() {
+    final currentLevel =
+        _liveUser.userLevel.clamp(1, _levelThresholds.length).toInt();
+    final currentXp = _liveUser.royalXP.clamp(0, _levelThresholds.last).toInt();
+    final currentLevelXp = _levelThresholds[currentLevel - 1];
+    final nextLevelXp = currentLevel < _levelThresholds.length
+        ? _levelThresholds[currentLevel]
+        : currentLevelXp;
+    final levelRange = nextLevelXp - currentLevelXp;
+    final progress = levelRange > 0
+        ? ((currentXp - currentLevelXp) / levelRange).clamp(0.0, 1.0)
+        : 1.0;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1220,7 +1492,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                   fontWeight: FontWeight.bold,
                   color: Colors.amber,
                   fontSize: 12)),
-          Text('${widget.user.userLevel}',
+          Text('$currentLevel',
               style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   color: Colors.white,
@@ -1230,13 +1502,13 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               child: ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: LinearProgressIndicator(
-                      value: (widget.user.userLevel % 100) / 100,
+                      value: progress,
                       backgroundColor: Colors.white10,
                       valueColor:
                           const AlwaysStoppedAnimation<Color>(Colors.amber),
                       minHeight: 8))),
           const SizedBox(width: 12),
-          Text('${((widget.user.userLevel % 100) / 100 * 100).toInt()}%',
+          Text('${(progress * 100).round()}%',
               style: const TextStyle(
                   color: Colors.white38,
                   fontSize: 10,
@@ -1268,10 +1540,12 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
             padding: const EdgeInsets.all(20),
             child: _buildSectionHeader('العائلة الملكية', '')),
         _buildFamilyBanner(),
-        Padding(
-            padding: const EdgeInsets.all(20),
-            child: _buildSectionHeader('آخر الزوار', '')),
-        _buildRecentVisitors(),
+        if (_currentUserId == widget.user.uid) ...[
+          Padding(
+              padding: const EdgeInsets.all(20),
+              child: _buildSectionHeader('آخر الزوار', '')),
+          _buildRecentVisitors(),
+        ],
         Padding(
             padding: const EdgeInsets.all(20),
             child: _buildSectionHeader('معلومات واهتمامات', '')),
@@ -1715,6 +1989,17 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                           fontWeight: FontWeight.bold,
                           fontSize: 16)))
             ])));
+  }
+
+  /// زخرفة GIF صغيرة بجانب الصورة (امتياز profile_deco)
+  Widget _decoGif(String url) {
+    return Image.network(
+      url,
+      width: 44,
+      height: 44,
+      fit: BoxFit.contain,
+      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+    );
   }
 
   Widget _buildSectionHeader(String title, String trailing,

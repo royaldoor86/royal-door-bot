@@ -38,16 +38,17 @@ class _GrowthChallengeWidgetState extends State<GrowthChallengeWidget> {
   }
 
   Widget _buildChallengeCard(Map<String, dynamic> challenge, String? uid) {
-    final String title = challenge['title'] ?? 'تحدي النمو';
+    final String title = challenge['title'] ?? 'تحدي الألعاب التنافسية';
+    final String imageUrl = challenge['imageUrl'] ?? '';
     final int prize = challenge['prize'] ?? 0;
-    final String currency = challenge['currency'] ?? 'gems';
-    final String guildName = challenge['guildName'] ?? 'بيت الدعم';
+    final String currency = challenge['currency'] ?? 'points';
+    final String guildName = challenge['guildName'] ?? 'بيت التفعيل';
     final Timestamp endTime = challenge['endTime'] as Timestamp;
     final DateTime endDateTime = endTime.toDate();
     final Duration remaining = endDateTime.difference(DateTime.now());
 
     final String prizeText =
-        currency == 'gems' ? '$prize جوهرة 💎' : '$prize كوينز 🪙';
+        currency == 'points' ? '$prize نقطة 🍎' : '$prize نجوم 🪙';
     final String timeText = remaining.inHours > 0
         ? '${remaining.inHours} ساعة'
         : '${remaining.inMinutes} دقيقة';
@@ -90,27 +91,49 @@ class _GrowthChallengeWidgetState extends State<GrowthChallengeWidget> {
           // صورة التحدي
           ClipRRect(
             borderRadius: BorderRadius.circular(15),
-            child: Image.asset(
-              'assets/images/challenge_banner.png',
-              width: 80,
-              height: 80,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) {
-                return Container(
-                  width: 80,
-                  height: 80,
-                  decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(15),
+            child: imageUrl.isNotEmpty
+                ? Image.network(
+                    imageUrl,
+                    width: 80,
+                    height: 80,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        width: 80,
+                        height: 80,
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                        child: const Icon(
+                          Icons.emoji_events_rounded,
+                          color: Colors.amber,
+                          size: 40,
+                        ),
+                      );
+                    },
+                  )
+                : Image.asset(
+                    'assets/images/challenge_banner.png',
+                    width: 80,
+                    height: 80,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        width: 80,
+                        height: 80,
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                        child: const Icon(
+                          Icons.emoji_events_rounded,
+                          color: Colors.amber,
+                          size: 40,
+                        ),
+                      );
+                    },
                   ),
-                  child: const Icon(
-                    Icons.emoji_events_rounded,
-                    color: Colors.amber,
-                    size: 40,
-                  ),
-                );
-              },
-            ),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -138,7 +161,7 @@ class _GrowthChallengeWidgetState extends State<GrowthChallengeWidget> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     _buildPrizeItem(
-                        'الجائزة', prizeText, Icons.workspace_premium),
+                        'قيمة الهدية', prizeText, Icons.card_giftcard),
                     _buildPrizeItem('المتبقي', timeText, Icons.timer),
                   ],
                 ),

@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import '../models/rewards_models.dart';
 import '../constants/rewards_constants.dart';
@@ -38,22 +37,27 @@ class RewardsService {
   /// جلب إعدادات المكافآت من Firestore
   Future<Map<String, dynamic>> getRewardsSettings() async {
     try {
-      final doc = await _firestore
-          .collection(RewardsConstants.collectionSettings)
-          .doc(RewardsConstants.collectionConfig)
-          .get();
-      if (doc.exists) {
-        return doc.data()!;
-      }
+      final docs = await Future.wait([
+        _firestore
+            .collection(RewardsConstants.collectionSettings)
+            .doc(RewardsConstants.collectionConfig)
+            .get(),
+        _firestore.collection('system_settings').doc('global').get(),
+      ]);
+      final rewardSettings = docs[0].data() ?? <String, dynamic>{};
+      final systemSettings = docs[1].data() ?? <String, dynamic>{};
+      return {
+        ...rewardSettings,
+        RewardsConstants.configIsMaintenance:
+            rewardSettings[RewardsConstants.configIsMaintenance] == true ||
+                systemSettings['isMaintenanceMode'] == true,
+      };
     } catch (e) {
       debugPrint('Error fetching rewards settings: $e');
     }
     // إعدادات افتراضية في حال فشل الجلب أو عدم وجود الوثيقة
     return {
-      RewardsConstants.configExchangeRate: 2500,
-      RewardsConstants.configMinRedemption: 150000.0,
       RewardsConstants.configIsMaintenance: false,
-      RewardsConstants.configTransferFee: 0.05,
     };
   }
 
@@ -61,7 +65,7 @@ class RewardsService {
   Future<List<RewardPackage>> getAvailablePackages() async {
     try {
       final snapshot = await _firestore
-          .collection(RewardsConstants.collectionPackages)
+          .collection(RewardsConstants.collectionLoyaltyPackages)
           .where('isActive', isEqualTo: true)
           .orderBy('sortOrder')
           .get();
@@ -79,7 +83,7 @@ class RewardsService {
   Future<RewardPackage?> getPackageById(String packageId) async {
     try {
       final doc = await _firestore
-          .collection(RewardsConstants.collectionPackages)
+          .collection(RewardsConstants.collectionLoyaltyPackages)
           .doc(packageId)
           .get();
       if (doc.exists) {
@@ -120,76 +124,6 @@ class RewardsService {
       // Sort in-memory
       rewards.sort((a, b) => b.completedAt.compareTo(a.completedAt));
       return rewards;
-    });
-  }
-
-  /// جلب طلبات السحب الخاصة بمستخدم معين
-  Stream<List<RedemptionRequest>> getRedemptionRequests(String userId) {
-    return _firestore
-        .collection(RewardsConstants.collectionRedemptions)
-        .where(RewardsConstants.fieldUserId, isEqualTo: userId)
-        .snapshots()
-        .map((snapshot) {
-      final requests = snapshot.docs
-          .map((doc) => RedemptionRequest.fromMap(doc.data(), doc.id))
-          .toList();
-      // فرز يدوي لتجنب الحاجة لفهرس مركب (Index)
-      requests.sort((a, b) => b.requestDate.compareTo(a.requestDate));
-      return requests;
-    });
-  }
-
-  /// جلب كافة طلبات السحب بناءً على الحالة (للإدارة)
-  Stream<List<RedemptionRequest>> getAllRedemptionsByStatus(String status) {
-    return _firestore
-        .collection(RewardsConstants.collectionRedemptions)
-        .where(RewardsConstants.fieldStatus, isEqualTo: status)
-        .snapshots()
-        .map((snapshot) {
-      final requests = snapshot.docs
-          .map((doc) => RedemptionRequest.fromMap(doc.data(), doc.id))
-          .toList();
-      // فرز يدوي لتجنب الحاجة لفهرس مركب (Index)
-      requests.sort((a, b) => b.requestDate.compareTo(a.requestDate));
-      return requests;
-    });
-  }
-
-  /// جلب كافة طلبات السحب بناءً على Royal ID (للإدارة)
-  Stream<List<RedemptionRequest>> getAllRedemptionsByRoyalId(String royalId) {
-    return _firestore
-        .collection(RewardsConstants.collectionRedemptions)
-        .where('userRoyalId', isEqualTo: royalId)
-        .snapshots()
-        .map((snapshot) {
-      final requests = snapshot.docs
-          .map((doc) => RedemptionRequest.fromMap(doc.data(), doc.id))
-          .toList();
-      // فرز يدوي لتجنب الحاجة لفهرس مركب (Index)
-      requests.sort((a, b) => b.requestDate.compareTo(a.requestDate));
-      return requests;
-    });
-  }
-
-  /// جلب سجل العمولات المحصلة من السوق لفترة محددة (للإدارة)
-  Stream<List<Map<String, dynamic>>> getMarketplaceCommissionsByDateRange(
-      DateTime start, DateTime end) {
-    return _firestore
-        .collection('admin_logs')
-        .where('action', isEqualTo: 'MARKETPLACE_SALE_FEE')
-        .where('timestamp', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
-        .where('timestamp', isLessThanOrEqualTo: Timestamp.fromDate(end))
-        .snapshots()
-        .map((snapshot) {
-      final logs = snapshot.docs.map((doc) {
-        final data = doc.data();
-        data['id'] = doc.id;
-        return data;
-      }).toList();
-      // فرز يدوي
-      logs.sort((a, b) =>
-          (b['timestamp'] as Timestamp).compareTo(a['timestamp'] as Timestamp));
-      return logs;
     });
   }
 
@@ -329,233 +263,6 @@ class RewardsService {
     }
   }
 
-  /// طلب تحويل مكافأة (معطل للامتثال لسياسات المتجر)
-  Future<void> requestRedemption({
-    required double amount,
-    required String currency,
-    required String method,
-    required String wallet,
-    required String phone,
-    required String otpCode,
-  }) async {
-    throw RewardsException('هذه الميزة غير متوفرة حالياً في هذا الإصدار.');
-  }
-
-  /// قبول طلب تحويل (معطل)
-  Future<void> approveRedemption(String requestId) async {
-    throw RewardsException('العملية غير مسموح بها حالياً.');
-  }
-
-  /// رفض طلب تحويل (معطل)
-  Future<void> rejectRedemption(String requestId, String reason) async {
-    throw RewardsException('العملية غير مسموح بها حالياً.');
-  }
-
-  /// جلب العروض النشطة من السوق
-  Stream<List<Map<String, dynamic>>> getActiveListings() {
-    return _firestore
-        .collection('reward_marketplace')
-        .where('status', isEqualTo: 'active')
-        .snapshots()
-        .map((snapshot) {
-      final listings = snapshot.docs.map((doc) {
-        final data = doc.data();
-        data['id'] = doc.id;
-        return data;
-      }).toList();
-      // فرز يدوي
-      listings.sort((a, b) =>
-          (b['createdAt'] as Timestamp).compareTo(a['createdAt'] as Timestamp));
-      return listings;
-    });
-  }
-
-  /// شراء مكافأة من السوق (عبر Cloud Function للأمان)
-  Future<void> purchaseFromMarketplace(String listingId) async {
-    final currentUser = _auth.currentUser;
-    if (currentUser == null) throw RewardsException('يجب تسجيل الدخول أولاً');
-
-    await _checkMaintenance();
-
-    try {
-      // جلب توكن المصادقة محدثاً لضمان تمريره للفنكشن
-      await currentUser.getIdToken(true);
-
-      // استدعاء الـ Cloud Function لضمان أمان العملية ومنع التلاعب
-      final functions = FirebaseFunctions.instanceFor(
-          app: Firebase.app(), region: 'us-central1');
-      HttpsCallableResult result = await functions
-          .httpsCallable('purchaseRewardFromMarketplace')
-          .call({'listingId': listingId});
-
-      if (result.data['success'] != true) {
-        throw RewardsException(result.data['message'] ?? 'فشل عملية الشراء');
-      }
-    } catch (e) {
-      debugPrint('Error purchasing from marketplace: $e');
-      if (e is FirebaseFunctionsException) {
-        if (e.code == 'unauthenticated') {
-          // محاولة أخيرة بتحديث التوكن
-          try {
-            await currentUser.getIdToken(true);
-            final functions = FirebaseFunctions.instanceFor(
-                app: Firebase.app(), region: 'us-central1');
-            final retry = await functions
-                .httpsCallable('purchaseRewardFromMarketplace')
-                .call({'listingId': listingId});
-            if (retry.data['success'] == true) return;
-            throw RewardsException(retry.data['message'] ?? 'فشل عملية الشراء');
-          } catch (e2) {
-            throw RewardsException('فشل التحقق: يرجى إعادة تسجيل الدخول');
-          }
-        }
-        throw RewardsException(e.message ?? 'حدث خطأ في السيرفر الملكي');
-      }
-      rethrow;
-    }
-  }
-
-  /// جلب العروض الخاصة بالمستخدم الحالي فقط
-  Stream<List<Map<String, dynamic>>> getUserListings() {
-    final userId = _auth.currentUser?.uid;
-    if (userId == null) return Stream.value([]);
-
-    return _firestore
-        .collection('reward_marketplace')
-        .where('sellerId', isEqualTo: userId)
-        .snapshots()
-        .map((snapshot) {
-      final listings = snapshot.docs.map((doc) {
-        final data = doc.data();
-        data['id'] = doc.id;
-        return data;
-      }).toList();
-      // فرز يدوي
-      listings.sort((a, b) =>
-          (b['createdAt'] as Timestamp).compareTo(a['createdAt'] as Timestamp));
-      return listings;
-    });
-  }
-
-  /// إلغاء عرض تداول (حذفه أو تغيير حالته)
-  Future<void> cancelListing(String listingId) async {
-    final userId = _auth.currentUser?.uid;
-    if (userId == null) throw RewardsException('يجب تسجيل الدخول أولاً');
-
-    await _firestore.runTransaction((transaction) async {
-      final listingRef =
-          _firestore.collection('reward_marketplace').doc(listingId);
-      final listingDoc = await transaction.get(listingRef);
-
-      if (!listingDoc.exists) throw RewardsException('العرض غير موجود');
-
-      final data = listingDoc.data()!;
-      if (data['sellerId'] != userId) {
-        throw RewardsException('لا تملك صلاحية إلغاء هذا العرض');
-      }
-
-      if (data['status'] != 'active') {
-        throw RewardsException('لا يمكن إلغاء عرض غير نشط');
-      }
-
-      final rewardId = data['rewardId'];
-
-      // 1. إعادة حالة المكافأة للأصل عند المستخدم
-      final rewardRef = _firestore
-          .collection('users')
-          .doc(userId)
-          .collection(RewardsConstants.collectionActiveRewards)
-          .doc(rewardId);
-
-      transaction.update(rewardRef, {
-        'status': 'active',
-        'listingId': FieldValue.delete(),
-      });
-
-      // 2. حذف العرض من السوق (أو تغيير حالته لـ cancelled)
-      transaction.update(listingRef, {
-        'status': 'cancelled',
-        'cancelledAt': FieldValue.serverTimestamp(),
-      });
-
-      // تسجيل في Audit Log
-      await _auditService.logEvent(
-        action: 'marketplace_cancel',
-        eventType: AuditEventType.paymentProcessed,
-        severity: AuditSeverity.low,
-        details: {
-          'listingId': listingId,
-          'rewardId': rewardId,
-          'userId': userId,
-        },
-      );
-    });
-  }
-
-  /// تحديث بيانات العرض (السعر أو العملة)
-  Future<void> updateTradeListing({
-    required String listingId,
-    required double newPrice,
-    required String newCurrency,
-  }) async {
-    final userId = _auth.currentUser?.uid;
-    if (userId == null) throw RewardsException('يجب تسجيل الدخول أولاً');
-
-    await _checkMaintenance();
-
-    await _firestore.runTransaction((transaction) async {
-      final listingRef =
-          _firestore.collection('reward_marketplace').doc(listingId);
-      final listingDoc = await transaction.get(listingRef);
-
-      if (!listingDoc.exists) throw RewardsException('العرض غير موجود');
-
-      final data = listingDoc.data()!;
-      if (data['sellerId'] != userId) {
-        throw RewardsException('لا تملك صلاحية تعديل هذا العرض');
-      }
-
-      if (data['status'] != 'active') {
-        throw RewardsException('لا يمكن تعديل عرض غير نشط');
-      }
-
-      transaction.update(listingRef, {
-        'askingPrice': newPrice,
-        'currency': newCurrency,
-        'lastUpdated': FieldValue.serverTimestamp(),
-      });
-    });
-  }
-
-  /// فحص وتسجيل الأيام الفائتة (Missed Days)
-  Future<void> _checkAndLogMissedDays(String userId, DateTime now) async {
-    final startOfDay = DateTime(now.year, now.month, now.day);
-
-    final activeRewardsSnapshot = await _firestore
-        .collection('users')
-        .doc(userId)
-        .collection(RewardsConstants.collectionActiveRewards)
-        .get();
-
-    for (var doc in activeRewardsSnapshot.docs) {
-      final reward = ActiveReward.fromMap(doc.data(), doc.id);
-      final lastUpdate = reward.lastRewardDate;
-
-      if (lastUpdate != null) {
-        final lastUpdateDay =
-            DateTime(lastUpdate.year, lastUpdate.month, lastUpdate.day);
-        final difference = startOfDay.difference(lastUpdateDay).inDays;
-
-        if (difference > 1) {
-          // تسجيل الأيام الفائتة في وثيقة المكافأة
-          await doc.reference.update({
-            'missedDays': FieldValue.increment(difference - 1),
-          });
-        }
-      }
-    }
-  }
-
   /// شراء مكافأة جديدة مع خصم الرصيد
   Future<ActiveReward> purchaseReward({
     required String packageName,
@@ -653,7 +360,11 @@ class RewardsService {
       for (var doc in activeRewardsSnapshot.docs) {
         final reward = ActiveReward.fromMap(doc.data(), doc.id);
         if (reward.isExpired) {
-          await completeReward(reward.id);
+          await doc.reference.update({
+            'status': 'completed',
+            'completedAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
         }
       }
     } catch (e) {
@@ -661,172 +372,27 @@ class RewardsService {
     }
   }
 
-  /// إنشاء عرض تداول في السوق
-  Future<void> createTradeListing({
-    required String rewardId,
-    required double askingPrice,
-    required String currency,
-    String? description,
-  }) async {
-    final userId = _auth.currentUser?.uid;
-    if (userId == null) throw RewardsException('يجب تسجيل الدخول أولاً');
-
+  /// تفعيل المكافأة اليومية بعد مرور 24 ساعة
+  Future<void> activateDailyReward(String rewardId) async {
     await _checkMaintenance();
-
-    await _firestore.runTransaction((transaction) async {
-      final rewardRef = _firestore
-          .collection('users')
-          .doc(userId)
-          .collection(RewardsConstants.collectionActiveRewards)
-          .doc(rewardId);
-
-      final rewardDoc = await transaction.get(rewardRef);
-      if (!rewardDoc.exists) throw RewardsException('المكافأة غير موجودة');
-
-      final reward = ActiveReward.fromMap(rewardDoc.data()!, rewardDoc.id);
-
-      // إنشاء معرف فريد للعرض
-      final listingRef = _firestore.collection('reward_marketplace').doc();
-
-      final listing = RewardListing(
-        id: listingRef.id,
-        sellerId: userId,
-        rewardId: rewardId,
-        packageName: reward.packageName,
-        askingPrice: askingPrice,
-        currency: currency,
-        rewardData: reward.toMap(),
-        description: description,
-        status: 'active',
-        createdAt: DateTime.now(),
-      );
-
-      transaction.set(listingRef, listing.toMap());
-
-      // تحديث حالة المكافأة لتكون "في السوق" أو مشابه
-      transaction.update(rewardRef, {
-        'status': 'listed',
-        'listingId': listingRef.id,
-      });
-    });
+    final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('activateLoyaltyGift');
+    await callable.call({'rewardId': rewardId});
   }
 
-  /// تفعيل المكافأة اليومية (يشترط مشاهدة إعلان ومرور 24 ساعة)
-  Future<void> activateDailyReward(String rewardId,
-      {required bool adWatched}) async {
-    final userId = _auth.currentUser?.uid;
-    if (userId == null) throw RewardsException('يجب تسجيل الدخول أولاً');
-
+  /// شراء وتفعيل باقة الولاء عبر الخادم
+  Future<void> purchaseLoyaltyPackage(String packageId) async {
     await _checkMaintenance();
-
-    // تفعيل نظام الرقابة لمنع استغلال تكرار النداء البرمجي
-    await _checkRateLimit(userId, 'activate_daily_reward');
-
-    // فحص النشاط المشبوه
-    await _checkSuspiciousActivity(userId, 'activate_daily_reward');
-
-    if (!adWatched) {
-      throw RewardsException('يجب مشاهدة الإعلان أولاً لتفعيل المكافأة');
-    }
-
-    // تسجيل الحدث الأمني
-    await _logSecurityEvent(userId, 'activate_daily_reward', {
-      'rewardId': rewardId,
-      'adWatched': adWatched,
-    });
-
-    // تخزين بيانات المكافأة لاستخدامها بعد المعاملة
-    String packageName = '';
-    double dailyReward = 0;
-    int remainingDays = 0;
-
-    await _firestore.runTransaction((transaction) async {
-      final rewardRef = _firestore
-          .collection('users')
-          .doc(userId)
-          .collection(RewardsConstants.collectionActiveRewards)
-          .doc(rewardId);
-
-      final rewardDoc = await transaction.get(rewardRef);
-      if (!rewardDoc.exists) throw RewardsException('الباقة غير موجودة');
-
-      final reward = ActiveReward.fromMap(rewardDoc.data()!, rewardDoc.id);
-
-      if (reward.remainingDays <= 0 || reward.isExpired) {
-        throw RewardsException('انتهت مدة صلاحية هذه الباقة');
-      }
-
-      final now = DateTime.now();
-      final lastRewardDate = reward.lastRewardDate;
-
-      if (lastRewardDate != null) {
-        final nextAvailable = lastRewardDate.add(const Duration(hours: 24));
-        if (now.isBefore(nextAvailable)) {
-          final remaining = nextAvailable.difference(now);
-          throw RewardsException(
-              'يرجى الانتظار ${remaining.inHours} ساعة و ${remaining.inMinutes % 60} دقيقة');
-        }
-      }
-
-      // تحديث الباقة: تسجيل وقت المكافآت الأخير
-      transaction.update(rewardRef, {
-        'lastRewardDate': FieldValue.serverTimestamp(),
-        'updated_at': FieldValue.serverTimestamp(),
-      });
-
-      // إضافة الربح اليومي إلى محفظة المكافآت (جواهر)
-      await _addRewardToWallet(transaction, userId, reward.dailyReward,
-          RewardsConstants.currencyGems);
-
-      // تسجيل العملية في السجل اليومي
-      final logRef = _firestore
-          .collection('users')
-          .doc(userId)
-          .collection('harvest_daily_logs')
-          .doc();
-
-      transaction.set(logRef, {
-        'id': logRef.id,
-        'rewardId': rewardId,
-        'packageName': reward.packageName,
-        'amount': reward.dailyReward,
-        'currency': RewardsConstants.currencyGems,
-        'timestamp': FieldValue.serverTimestamp(),
-        'type': 'daily_claim'
-      });
-
-      // تخزين البيانات للاستخدام بعد المعاملة
-      packageName = reward.packageName;
-      dailyReward = reward.dailyReward;
-      remainingDays = reward.remainingDays;
-
-      // التحقق من الإنجازات بعد المكافأة
-      checkAndUnlockAchievements(userId);
-    });
-
-    // تسجيل في audit log بعد اكتمال المعاملة
-    await _auditService.logEvent(
-      action: 'daily_harvest',
-      eventType: AuditEventType.rewardClaimed,
-      severity: AuditSeverity.low,
-      details: {
-        'rewardId': rewardId,
-        'packageName': packageName,
-        'amount': dailyReward,
-        'currency': RewardsConstants.currencyGems,
-        'adWatched': adWatched,
-        'remainingDays': remainingDays,
-      },
-    );
+    final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('purchaseLoyaltyPackage');
+    await callable.call({'packageId': packageId});
   }
 
   /// معالجة جميع المكافآت المستحقة للمستخدم (بما في ذلك تحويل الـ 31 يوماً)
   Future<double> processDueDailyRewardsForUser(String userId,
-      {bool isManualActivation = false, bool adWatched = false}) async {
+      {bool isManualActivation = false}) async {
     final now = DateTime.now();
     double totalProcessed = 0;
-
-    await _checkAndLogMissedDays(userId, now);
 
     final snapshot = await _firestore
         .collection('users')
@@ -840,7 +406,8 @@ class RewardsService {
       // 1. فحص انتهاء دورة الـ 30 يوماً للتحويل التلقائي للنجوم
       final expiryThreshold = reward.startTime.add(const Duration(days: 30));
       if (now.isAfter(expiryThreshold)) {
-        await finalizeAndConvertPackage(doc.id);
+        // تتم تصفية الباقة المنتهية بواسطة Cloud Function المجدولة.
+        // لا يكتب العميل في المحفظة أو ينقل الباقة إلى الأرشيف.
         continue; // انتقل للباقة التالية بعد تصفية الحالية
       }
 
@@ -859,7 +426,7 @@ class RewardsService {
 
         if (shouldProcess && isManualActivation) {
           try {
-            await activateDailyReward(doc.id, adWatched: adWatched);
+            await activateDailyReward(doc.id);
             totalProcessed += reward.dailyReward;
           } catch (e) {
             debugPrint('Skipping reward ${doc.id}: $e');
@@ -871,99 +438,10 @@ class RewardsService {
     return totalProcessed;
   }
 
-  /// معالجة انتهاء الباقة (بعد 31 يوم) وتحويل الجواهر لنجوم
+  /// معالجة انتهاء الباقة (بعد 31 يوم) وتحويل النقاط لنجوم
   Future<void> finalizeAndConvertPackage(String rewardId) async {
-    final userId = _auth.currentUser?.uid;
-    if (userId == null) return;
-
-    await _firestore.runTransaction((transaction) async {
-      final rewardRef = _firestore
-          .collection('users')
-          .doc(userId)
-          .collection(RewardsConstants.collectionActiveRewards)
-          .doc(rewardId);
-
-      final rewardDoc = await transaction.get(rewardRef);
-      if (!rewardDoc.exists) return;
-
-      final rewardData = rewardDoc.data()!;
-      final reward = ActiveReward.fromMap(rewardData, rewardDoc.id);
-
-      // جلب بيانات الباقة الأصلية لمعرفة نسبة التحويل الدقيقة
-      double starsAmount = 0;
-      final packageSnapshot = await _firestore
-          .collection(RewardsConstants.collectionPackages)
-          .where('name', isEqualTo: reward.packageName)
-          .limit(1)
-          .get();
-
-      if (packageSnapshot.docs.isNotEmpty) {
-        final pkg = packageSnapshot.docs.first.data();
-        // استخدام نسبة التحويل من الباقة أو حسابها بناءً على totalReward
-        final conversionStars = _parseDouble(pkg['conversion_stars']);
-        if (conversionStars > 0) {
-          starsAmount = conversionStars;
-        } else {
-          // حساب نسبة التحويل: totalReward * 0.05 (5% من إجمالي المكافأة)
-          starsAmount = reward.totalReward * 0.05;
-        }
-      } else {
-        // نسبة افتراضية (5% من إجمالي المكافأة) إذا لم يتم العثور على الباقة
-        starsAmount = reward.totalReward * 0.05;
-      }
-
-      // 1. تحديث المحفظة (إضافة النجوم المكتملة وتصفير الجواهر)
-      final userRef = _firestore.collection('users').doc(userId);
-      final userDoc = await transaction.get(userRef);
-      final userData = userDoc.data()!;
-
-      double currentStars = _parseDouble(userData['rewardStars'] ??
-          userData[RewardsConstants.walletStarsField] ??
-          userData['harvest_stars_wallet'] ??
-          0);
-
-      // تصفير الجواهر المكتسبة من هذه الباقة
-      double currentGems = _parseDouble(userData['rewardGems'] ??
-          userData[RewardsConstants.walletGemsField] ??
-          userData['harvest_wallet'] ??
-          userData['harvestWallet'] ??
-          0);
-
-      transaction.update(userRef, {
-        'rewardStars': currentStars + starsAmount,
-        RewardsConstants.walletStarsField: currentStars + starsAmount,
-        'harvest_stars_wallet': currentStars + starsAmount, // للتوافقية
-        'rewardGems': currentGems - reward.totalReward,
-        RewardsConstants.walletGemsField: currentGems - reward.totalReward,
-        'harvest_wallet': currentGems - reward.totalReward, // للتوافقية
-        'harvestWallet': currentGems - reward.totalReward, // للتوافقية
-      });
-
-      // 2. أرشفة الباقة وحذفها من النشط
-      final completedRef = _firestore
-          .collection('users')
-          .doc(userId)
-          .collection(RewardsConstants.collectionCompletedRewards)
-          .doc(rewardId);
-
-      transaction.set(completedRef, {
-        ...reward.toMap(),
-        'status': 'finalized_and_converted',
-        'finalStarsAwarded': starsAmount,
-        'finalizedAt': FieldValue.serverTimestamp(),
-      });
-
-      transaction.delete(rewardRef);
-
-      // إشعار المستخدم
-      await NotificationsService.sendNotification(
-        userId: userId,
-        title: 'اكتمال دورة الباقة 👑',
-        message:
-            'تم تحويل باقة ${reward.packageName} بنجاح وإضافة ${_formatNumber(starsAmount)} نجمة لمحفظتك.',
-        type: 'package_finalized',
-      );
-    });
+    await completeReward(rewardId);
+    return;
   }
 
   // --- دوال مساعدة خاصة (Private Helpers) ---
@@ -1033,37 +511,6 @@ class RewardsService {
     }
   }
 
-  /// جمع أرباح الغرفة الصوتية بشكل آمن (في معاملة واحدة)
-  Future<void> collectRoomEarnings(String roomId, String userId, double amount) async {
-    if (amount <= 0) return;
-
-    await _firestore.runTransaction((transaction) async {
-      final roomRef = _firestore.collection('rooms').doc(roomId);
-      final roomSnap = await transaction.get(roomRef);
-
-      if (!roomSnap.exists) throw Exception("الغرفة غير موجودة");
-      
-      final currentPending = _parseDouble(roomSnap.data()?['pendingEarnings'] ?? 0);
-      if (currentPending < amount) throw Exception("المبلغ المتاح أقل من المطلوب");
-
-      // 1. تصفير أرباح الغرفة
-      transaction.update(roomRef, {'pendingEarnings': 0});
-
-      // 2. إضافة الأرباح لمحفظة المستخدم (نجوم)
-      await _addRewardToWallet(transaction, userId, amount, RewardsConstants.currencyStars);
-      
-      // 3. تسجيل في Audit Log
-      final logRef = _firestore.collection('admin_logs').doc();
-      transaction.set(logRef, {
-        'action': 'collect_room_earnings',
-        'userId': userId,
-        'roomId': roomId,
-        'amount': amount,
-        'timestamp': FieldValue.serverTimestamp(),
-      });
-    });
-  }
-
   Future<void> addRewardToWallet(
       String userId, double amount, String currency) async {
     await _firestore.runTransaction((transaction) async {
@@ -1088,6 +535,8 @@ class RewardsService {
       };
 
       if (field == RewardsConstants.walletGemsField) {
+        updates[RewardsConstants.rewardPointsField] =
+            FieldValue.increment(amount);
         updates['rewardGems'] = FieldValue.increment(amount);
         updates['harvest_wallet'] = FieldValue.increment(amount); // للتوافقية
         updates['harvestWallet'] = FieldValue.increment(amount); // للتوافقية
@@ -1104,111 +553,30 @@ class RewardsService {
     }
   }
 
-  /// تحويل هدايا الملكية (تحويل رصيد المكافآت بين المستخدمين مع رسوم لصندوق الدعم)
-  Future<void> transferRoyalGifts({
-    required String senderId,
-    required String recipientRoyalId,
-    required double amount,
-    required String currency,
-  }) async {
-    await _checkMaintenance();
-
-    await _firestore.runTransaction((transaction) async {
-      // 1. جلب بيانات المرسل والمستلم
-      final senderRef = _firestore.collection('users').doc(senderId);
-      final senderDoc = await transaction.get(senderRef);
-
-      final recipientQuery = await _firestore
-          .collection('users')
-          .where('royalId', isEqualTo: recipientRoyalId)
-          .limit(1)
-          .get();
-
-      if (recipientQuery.docs.isEmpty) {
-        throw RewardsException('المستلم غير موجود');
-      }
-      final recipientId = recipientQuery.docs.first.id;
-
-      if (senderId == recipientId) {
-        throw RewardsException('لا يمكنك التحويل لنفسك');
-      }
-
-      // 2. التحقق من الرصيد والرسوم
-      final settings = await getRewardsSettings();
-      final double feePercent =
-          _parseDouble(settings[RewardsConstants.configTransferFee]);
-      final double feeAmount = amount * feePercent;
-      final double recipientAmount = amount - feeAmount;
-
-      await _validateFunds(senderId, amount, currency, userDoc: senderDoc);
-
-      // 3. تنفيذ العمليات المالية
-      await _deductFunds(transaction, senderId, amount, currency,
-          userDoc: senderDoc);
-      await _addRewardToWallet(
-          transaction, recipientId, recipientAmount, currency);
-
-      // 4. إضافة الرسوم لصندوق الدعم العالمي
-      final fundRef =
-          _firestore.collection('global_support_fund').doc('status');
-      transaction.set(
-          fundRef,
-          {
-            'current_gems_pool': FieldValue.increment(feeAmount),
-            'lastUpdate': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true));
-
-      // 5. تسجيل التحويل
-      final transferRef =
-          _firestore.collection(RewardsConstants.collectionTransfers).doc();
-      transaction.set(transferRef, {
-        'senderId': senderId,
-        'recipientId': recipientId,
-        'recipientRoyalId': recipientRoyalId,
-        'amount': amount,
-        'fee': feeAmount,
-        'netAmount': recipientAmount,
-        'currency': currency,
-        'timestamp': FieldValue.serverTimestamp(),
-      });
-
-      // إشعارات
-      await NotificationsService.sendNotification(
-        userId: recipientId,
-        title: 'وصلتك هدية ملكية! 🎁',
-        message:
-            'استلمت ${_formatNumber(recipientAmount)} $currency من $senderId',
-        type: 'gift_received',
-      );
-    });
-  }
-
   Future<void> completeReward(String rewardId) async {
-    // دالة بسيطة لنقل المكافأة للأرشيف عند انتهاء صلاحيتها العادية (إن لم تحول لنجوم)
-    await finalizeAndConvertPackage(rewardId);
-  }
-
-  // --- لوحة المتصدرين (Leaderboard) ---
-
-  /// جلب قائمة المتصدرين (أعلى 10 مستخدمين حسب النجوم)
-  Stream<List<Map<String, dynamic>>> getLeaderboard() {
-    return _firestore
-        .collection('users')
-        .orderBy('harvest_stars_wallet', descending: true)
-        .limit(10)
-        .snapshots()
-        .map((snapshot) => snapshot.docs.map((doc) {
-              final data = doc.data();
-              return {
-                'uid': doc.id,
-                'name':
-                    data['displayName'] ?? data['username'] ?? 'مستخدم ملكي',
-                'stars': data['harvest_stars_wallet'] ?? 0,
-                'photoUrl': data['photoUrl'],
-                'royalId': data['royalId'] ?? data['royal_id'] ?? 'N/A',
-              };
-            }).toList());
+    final userId = _auth.currentUser?.uid;
+    if (userId == null) return;
+    await _firestore.runTransaction((transaction) async {
+      final ref = _firestore
+          .collection('users')
+          .doc(userId)
+          .collection(RewardsConstants.collectionActiveRewards)
+          .doc(rewardId);
+      final snapshot = await transaction.get(ref);
+      if (!snapshot.exists) return;
+      final completed = _firestore
+          .collection('users')
+          .doc(userId)
+          .collection(RewardsConstants.collectionCompletedRewards)
+          .doc(rewardId);
+      transaction.set(completed, {
+        ...snapshot.data()!,
+        'status': 'completed',
+        'completedAt': FieldValue.serverTimestamp(),
+        'finalizationReason': 'endTime_reached',
+      });
+      transaction.delete(ref);
+    });
   }
 
   // --- نظام الإنجازات (Achievements) ---
@@ -1331,7 +699,7 @@ class RewardsService {
 
       double reward = _parseDouble(data['rewardGems']);
 
-      // 1. إضافة المكافأة للمحفظة (جواهر)
+      // 1. إضافة المكافأة للمحفظة (نقاط)
       await _addRewardToWallet(
           transaction, userId, reward, RewardsConstants.currencyGems);
 
@@ -1354,78 +722,9 @@ class RewardsService {
     });
   }
 
-  /// ==================== دوال حاسبة الضرائب والرسوم ====================
-
-  /// حساب الضريبة على المبلغ (0% - تم إيقافها)
-  static double calculateTransferTax(double amount) {
-    return 0.0;
-  }
-
-  /// حساب صافي المبلغ بعد الضريبة
-  static double calculateNetAmount(double amount) {
-    return amount;
-  }
-
-  /// حساب رسوم التحويل (5% من المبلغ المرسل)
-  static double calculateGlobalSupportContribution(double amount) {
-    return amount * 0.05;
-  }
-
-  /// حساب إجمالي الخصومات
-  static double calculateTotalDeductions(double amount) {
-    return calculateGlobalSupportContribution(amount);
-  }
-
-  /// حساب صافي المبلغ بعد جميع الخصومات
-  static double calculateFinalNetAmount(double amount) {
-    return amount - calculateTotalDeductions(amount);
-  }
-
   /// حساب رسم تفعيل الباقة
   static double getPackageActivationFee() {
     return RewardsConstants.packageActivationCost;
-  }
-
-  /// التحقق من صلاحية المبلغ للتحويل
-  static bool isValidTransferAmount(double amount) {
-    return amount >= RewardsConstants.minRedemptionAmount &&
-        amount <= RewardsConstants.maxDailyRedemption;
-  }
-
-  /// التحقق من صلاحية المبلغ الشهري
-  static bool isValidMonthlyAmount(double totalTransferred) {
-    return totalTransferred <= RewardsConstants.maxMonthlyRedemption;
-  }
-
-  /// حساب الحد الأقصى للتحويل اليومي المتبقي
-  static double getRemainingDailyLimit(double alreadyTransferred) {
-    return RewardsConstants.maxDailyRedemption - alreadyTransferred;
-  }
-
-  /// حساب الحد الأقصى للتحويل الشهري المتبقي
-  static double getRemainingMonthlyLimit(double alreadyTransferred) {
-    return RewardsConstants.maxMonthlyRedemption - alreadyTransferred;
-  }
-
-  /// حساب نسبة الضريبة الفعلية
-  static String getTaxRatePercentage() {
-    return '0%';
-  }
-
-  /// حساب نسبة المساهمة الفعلية
-  static String getContributionRatePercentage() {
-    return '5%';
-  }
-
-  /// طباعة تقرير الخصومات
-  static Map<String, double> getDeductionReport(double amount) {
-    return {
-      'original': amount,
-      'tax': 0.0,
-      'global_support': calculateGlobalSupportContribution(amount),
-      'total_deductions': calculateTotalDeductions(amount),
-      'net_amount': calculateFinalNetAmount(amount),
-    };
   }
 
   /// حساب تكلفة الشراء

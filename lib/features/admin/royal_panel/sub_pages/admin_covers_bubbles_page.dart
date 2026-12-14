@@ -148,7 +148,7 @@ class _AdminCoversBubblesPageState extends State<AdminCoversBubblesPage> {
                 TextField(
                     controller: _gemsPriceController,
                     decoration: const InputDecoration(
-                        labelText: 'السعر (جواهر)',
+                        labelText: 'السعر (نقاط)',
                         labelStyle: TextStyle(color: Colors.white70)),
                     keyboardType: TextInputType.number,
                     style: const TextStyle(color: Colors.white)),
@@ -156,7 +156,7 @@ class _AdminCoversBubblesPageState extends State<AdminCoversBubblesPage> {
                 TextField(
                     controller: _coinsPriceController,
                     decoration: const InputDecoration(
-                        labelText: 'السعر (كوينز)',
+                        labelText: 'السعر (نجوم)',
                         labelStyle: TextStyle(color: Colors.white70)),
                     keyboardType: TextInputType.number,
                     style: const TextStyle(color: Colors.white)),
@@ -327,12 +327,12 @@ class _AdminCoversBubblesPageState extends State<AdminCoversBubblesPage> {
                                     fontSize: 12)),
                             if (data['gemsPrice'] != null &&
                                 data['gemsPrice'] > 0)
-                              Text('${data['gemsPrice']} جواهر',
+                              Text('${data['gemsPrice']} نقاط',
                                   style: const TextStyle(
                                       color: Colors.cyan, fontSize: 10)),
                             if (data['coinsPrice'] != null &&
                                 data['coinsPrice'] > 0)
-                              Text('${data['coinsPrice']} كوينز',
+                              Text('${data['coinsPrice']} نجوم',
                                   style: const TextStyle(
                                       color: Colors.amber, fontSize: 10)),
                             Row(

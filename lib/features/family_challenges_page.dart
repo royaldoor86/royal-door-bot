@@ -21,7 +21,7 @@ class _FamilyChallengesPageState extends State<FamilyChallengesPage> {
   final _rewardGemsController = TextEditingController();
   final _rewardStarsController = TextEditingController();
   String _selectedType = 'contribution';
-  String _selectedMetric = 'gems';
+  String _selectedMetric = 'points';
   DateTime? _startDate;
   DateTime? _endDate;
   bool _isLoading = false;
@@ -102,7 +102,7 @@ class _FamilyChallengesPageState extends State<FamilyChallengesPage> {
     _rewardStarsController.clear();
     setState(() {
       _selectedType = 'contribution';
-      _selectedMetric = 'gems';
+      _selectedMetric = 'points';
       _startDate = null;
       _endDate = null;
     });
@@ -201,7 +201,7 @@ class _FamilyChallengesPageState extends State<FamilyChallengesPage> {
                           ),
                           items: const [
                             DropdownMenuItem(
-                                value: 'gems', child: Text('جواهر 💎')),
+                                value: 'points', child: Text('نقاط 🍎')),
                             DropdownMenuItem(
                                 value: 'stars', child: Text('نجوم ⭐')),
                             DropdownMenuItem(
@@ -232,7 +232,7 @@ class _FamilyChallengesPageState extends State<FamilyChallengesPage> {
                                 keyboardType: TextInputType.number,
                                 style: const TextStyle(color: Colors.white),
                                 decoration: InputDecoration(
-                                  labelText: 'مكافأة الجواهر',
+                                  labelText: 'مكافأة النقاط',
                                   labelStyle:
                                       const TextStyle(color: Colors.white38),
                                   border: OutlineInputBorder(
@@ -437,7 +437,7 @@ class _FamilyChallengesPageState extends State<FamilyChallengesPage> {
                   style: const TextStyle(color: Colors.white38, fontSize: 12)),
               const SizedBox(width: 10),
               if (challenge.rewardGems > 0)
-                Text('${challenge.rewardGems} 💎',
+                Text('${challenge.rewardGems} 🍎',
                     style: const TextStyle(color: Colors.cyan, fontSize: 12)),
               if (challenge.rewardStars > 0)
                 Text('${challenge.rewardStars} ⭐',
@@ -518,14 +518,14 @@ class _FamilyChallengesPageState extends State<FamilyChallengesPage> {
 
   Widget _getMetricBadge(String metric) {
     switch (metric) {
-      case 'gems':
+      case 'points':
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             color: Colors.cyan.withValues(alpha: 0.2),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: const Text('جواهر',
+          child: const Text('نقاط',
               style: TextStyle(color: Colors.cyan, fontSize: 10)),
         );
       case 'stars':

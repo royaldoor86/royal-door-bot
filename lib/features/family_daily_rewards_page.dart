@@ -94,7 +94,7 @@ class _FamilyDailyRewardsPageState extends State<FamilyDailyRewardsPage> {
                                           style: TextStyle(
                                               color: Colors.white,
                                               fontWeight: FontWeight.bold)),
-                                      Text('1 جوهرة 💎 + 2 عملات 🪙',
+                                      Text('1 نقطة 🍎 + 2 عملات 🪙',
                                           style: TextStyle(
                                               color: Colors.white38,
                                               fontSize: 12)),
@@ -205,7 +205,7 @@ class _FamilyDailyRewardsPageState extends State<FamilyDailyRewardsPage> {
                                           style: TextStyle(
                                               color: Colors.white,
                                               fontWeight: FontWeight.bold)),
-                                      Text('2 عملات 🪙 + 1 جوهرة 💎',
+                                      Text('2 عملات 🪙 + 1 نقطة 🍎',
                                           style: TextStyle(
                                               color: Colors.white38,
                                               fontSize: 12)),
@@ -362,7 +362,7 @@ class _FamilyDailyRewardsPageState extends State<FamilyDailyRewardsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('تم استلام المكافأة! 🎉 (1 جوهرة + 2 عملات)')),
+              content: Text('تم استلام المكافأة! 🎉 (1 نقطة + 2 عملات)')),
         );
       }
     } catch (e) {
@@ -381,7 +381,7 @@ class _FamilyDailyRewardsPageState extends State<FamilyDailyRewardsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('تم استلام المكافأة! 🎉 (2 عملات + 1 جوهرة)')),
+              content: Text('تم استلام المكافأة! 🎉 (2 عملات + 1 نقطة)')),
         );
       }
     } catch (e) {

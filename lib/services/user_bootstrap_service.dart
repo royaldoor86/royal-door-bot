@@ -3,6 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:math';
+import 'account_linking_service.dart';
+import 'ad_manager.dart';
 
 class UserBootstrapService {
   static final _firestore = FirebaseFirestore.instance;
@@ -25,6 +27,10 @@ class UserBootstrapService {
         _recordCurrentSession(uid),
       ]);
       debugPrint('✅ UserBootstrapService: Bootstrap completed for $uid');
+
+      // إعادة تهيئة AdManager للمستخدم الجديد
+      // الآن الإعلانات تعمل على الويب والموبايل
+      AdManager().init();
     } catch (e) {
       debugPrint('❌ UserBootstrapService: Bootstrap failed for $uid - $e');
     }
@@ -73,32 +79,117 @@ class UserBootstrapService {
     final ref = _firestore.collection('users').doc(uid);
     final doc = await ref.get();
 
-    if (!doc.exists) {
-      // إنشاء مستخدم جديد كلياً
-      final randomRoyalId = (10000000 + Random().nextInt(90000000)).toString();
+    // الحصول على معلومات المستخدم الحالي من Firebase Auth
+    final authUser = _auth.currentUser;
+    String? phoneNumber;
+    String? providerId;
+    String? providerType;
 
-      await ref.set({
-        'uid': uid,
-        'royalId': randomRoyalId,
-        'shortId': randomRoyalId, // مزامنة الحقلين منذ البداية
-        'name': name ?? 'مستخدم ملكي جديد',
-        'email': email ?? '',
-        'createdAt': FieldValue.serverTimestamp(),
-        'isActive': true,
-        'gems': 0,
-        'coins': 0,
-        'userLevel': 1,
-        'accountLevel': 1,
-        'royalXP': 0,
-        'friends': [],
-        'following': [],
-        'followers': [],
-        'agentData': {
-          'friendlyCoins': 0,
-          'invitedCount': 0,
-          'referralEarnings': 0,
+    // استخراج معلومات المزود من Firebase Auth
+    if (authUser != null) {
+      // الحصول على رقم الهاتف إذا كان متوفراً
+      phoneNumber = authUser.phoneNumber;
+
+      // الحصول على معلومات المزود
+      for (final providerData in authUser.providerData) {
+        if (providerData.providerId == 'phone') {
+          phoneNumber = providerData.phoneNumber;
+          providerType = 'phone';
+        } else if (providerData.providerId == 'google.com') {
+          providerId = providerData.uid;
+          providerType = 'google';
+        } else if (providerData.providerId == 'facebook.com') {
+          providerId = providerData.uid;
+          providerType = 'facebook';
+        } else if (providerData.providerId == 'password') {
+          providerType = 'email';
         }
-      }, SetOptions(merge: true));
+      }
+    }
+
+    // التحقق من وجود حساب موحد قبل إنشاء حساب جديد
+    final existingAccountId = await AccountLinkingService.getUnifiedAccountId(
+      email: email,
+      phoneNumber: phoneNumber,
+      socialProviderId: providerId,
+    );
+
+    if (!doc.exists) {
+      if (existingAccountId != null && existingAccountId != uid) {
+        // وجدنا حساباً موحداً موجوداً، يجب ربط المستخدم الجديد به
+        debugPrint('🔗 UserBootstrapService: ربط المستخدم الجديد بالحساب الموحد $existingAccountId');
+        
+        // تحديث المستخدم الحالي للإشارة إلى الحساب الأساسي
+        await ref.set({
+          'uid': uid,
+          'primaryAccountId': existingAccountId,
+          'isPrimaryAccount': false,
+          'name': name ?? 'مستخدم ملكي',
+          'email': email ?? '',
+          'phoneNumber': phoneNumber ?? '',
+          'authProvider': providerType,
+          'authProviders': [providerType],
+          'lastAuthProvider': providerType,
+          'lastAuthAt': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+          'isActive': true,
+        }, SetOptions(merge: true));
+
+        // ربط طريقة المصادقة بالحساب الأساسي
+        await AccountLinkingService.linkAuthProvider(
+          primaryUid: existingAccountId,
+          providerType: providerType ?? 'unknown',
+          email: email,
+          phoneNumber: phoneNumber,
+          providerId: providerId,
+        );
+
+        debugPrint('✅ تم ربط المستخدم الجديد بالحساب الموحد بنجاح');
+      } else {
+        // إنشاء مستخدم جديد كلياً
+        final randomRoyalId = (10000000 + Random().nextInt(90000000)).toString();
+
+        await ref.set({
+          'uid': uid,
+          'royalId': randomRoyalId,
+          'shortId': randomRoyalId, // مزامنة الحقلين منذ البداية
+          'name': name ?? 'مستخدم ملكي جديد',
+          'email': email ?? '',
+          'phoneNumber': phoneNumber ?? '',
+          'profilePic': authUser?.photoURL, // إضافة صورة البروفايل من Google
+          'createdAt': FieldValue.serverTimestamp(),
+          'isActive': true,
+          'points': 0,
+          'stars': 0,
+          'userLevel': 1,
+          'accountLevel': 1,
+          'royalXP': 0,
+          'friends': [],
+          'following': [],
+          'followers': [],
+          'authProvider': providerType,
+          'authProviders': providerType != null ? [providerType] : [],
+          'lastAuthProvider': providerType,
+          'lastAuthAt': FieldValue.serverTimestamp(),
+          'isPrimaryAccount': true,
+          'agentData': {
+            'friendlyCoins': 0,
+            'invitedCount': 0,
+            'referralEarnings': 0,
+          }
+        }, SetOptions(merge: true));
+
+        // إنشاء سجل ربط الحسابات للحساب الجديد
+        if (providerType != null) {
+          await AccountLinkingService.linkAuthProvider(
+            primaryUid: uid,
+            providerType: providerType,
+            email: email,
+            phoneNumber: phoneNumber,
+            providerId: providerId,
+          );
+        }
+      }
     } else {
       // تحديث البيانات المفقودة فقط للمستخدمين الحاليين لضمان عدم تغير الـ ID
       final data = doc.data() ?? {};
@@ -124,7 +215,6 @@ class UserBootstrapService {
 
       // إضافة تاريخ الانضمام إذا لم يكن موجوداً
       if (data['createdAt'] == null && data['joinDate'] == null) {
-        final authUser = _auth.currentUser;
         if (authUser?.metadata.creationTime != null) {
           updates['createdAt'] =
               Timestamp.fromDate(authUser!.metadata.creationTime!);
@@ -136,8 +226,68 @@ class UserBootstrapService {
         }
       }
 
+      // تحديث معلومات المصادقة
+      if (providerType != null) {
+        final providers = List<String>.from(data['authProviders'] ?? []);
+        if (!providers.contains(providerType)) {
+          providers.add(providerType);
+          updates['authProviders'] = providers;
+        }
+        updates['authProvider'] = providerType;
+        updates['lastAuthProvider'] = providerType;
+        updates['lastAuthAt'] = FieldValue.serverTimestamp();
+      }
+
+      // تحديث البريد الإلكتروني ورقم الهاتف إذا لم يكن موجوداً
+      if (email != null &&
+          email.isNotEmpty &&
+          (data['email'] == null ||
+              data['email'].toString().trim().isEmpty ||
+              data['email'] == 'غير متوفر')) {
+        updates['email'] = email;
+      }
+      if (phoneNumber != null && phoneNumber.isNotEmpty && (data['phoneNumber'] == null || data['phoneNumber'].toString().isEmpty)) {
+        updates['phoneNumber'] = phoneNumber;
+      }
+
+      // مزامنة بيانات Google الموثوقة مع وثيقة المستخدم الموجودة.
+      if (providerType == 'google') {
+        updates['uid'] = uid;
+        if (name != null &&
+            name.isNotEmpty &&
+            (data['name'] == null ||
+                data['name'].toString().trim().isEmpty ||
+                data['name'] == 'غير متوفر' ||
+                data['name'] == 'مستخدم' ||
+                data['name'] == 'مستخدم ملكي جديد')) {
+          updates['name'] = name;
+        }
+        if (email != null && email.isNotEmpty) {
+          updates['email'] = email;
+        }
+        // إضافة صورة البروفايل من Google
+        final photoURL = authUser?.photoURL;
+        if (photoURL != null &&
+            photoURL.isNotEmpty &&
+            (data['profilePic'] == null ||
+                data['profilePic'].toString().trim().isEmpty)) {
+          updates['profilePic'] = photoURL;
+        }
+      }
+
       if (updates.isNotEmpty) {
         await ref.update(updates);
+      }
+
+      // ربط طريقة المصادقة إذا لم تكن مرتبطة
+      if (providerType != null) {
+        await AccountLinkingService.linkAuthProvider(
+          primaryUid: uid,
+          providerType: providerType,
+          email: email,
+          phoneNumber: phoneNumber,
+          providerId: providerId,
+        );
       }
     }
   }
@@ -149,7 +299,7 @@ class UserBootstrapService {
       await ref.set({
         'uid': uid,
         'balance': 0,
-        'coins': 0,
+        'stars': 0,
         'createdAt': FieldValue.serverTimestamp(),
       });
     }

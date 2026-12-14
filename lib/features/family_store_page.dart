@@ -145,7 +145,7 @@ class _FamilyStorePageState extends State<FamilyStorePage>
         color: color.withValues(alpha: 0.3),
         border: Border.all(color: color, width: 2),
       ),
-      child: Icon(Icons.diamond, color: color, size: 14),
+      child: Icon(Icons.circle, color: color, size: 14),
     );
   }
 
@@ -155,10 +155,10 @@ class _FamilyStorePageState extends State<FamilyStorePage>
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
-          _wealthItem(family.familyGems, Icons.diamond, Colors.cyanAccent,
-              'جواهر الخزينة'),
-          _wealthItem(family.familyCoins, Icons.monetization_on, Colors.amber,
-              'كوينز الخزينة 🪙'),
+          _wealthItem(family.familyGems, Icons.circle, Colors.cyanAccent,
+              'نقاط الخزينة'),
+          _wealthItem(family.familyCoins, Icons.stars_rounded, Colors.amber,
+              'نجوم الخزينة 🪙'),
         ],
       ),
     );
@@ -196,7 +196,7 @@ class _FamilyStorePageState extends State<FamilyStorePage>
         title:
             const Text('تأكيد الشراء', style: TextStyle(color: Colors.white)),
         content: Text(
-            'هل تريد شراء "${item.name}" مقابل $actualCost ${item.currency == 'family_gems' ? 'جوهرة' : 'كوين'} من خزينة العائلة؟',
+            'هل تريد شراء "${item.name}" مقابل $actualCost ${item.currency == 'family_points' ? 'نقطة' : 'نجمة'} من خزينة العائلة؟',
             style: const TextStyle(color: Colors.white70)),
         actions: [
           TextButton(
@@ -494,7 +494,7 @@ class _FamilyStorePageState extends State<FamilyStorePage>
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  item.currency == 'family_gems' ? '💎' : '🪙',
+                  item.currency == 'family_points' ? '🍎' : '🪙',
                   style: const TextStyle(fontSize: 12),
                 ),
                 if (hasSale) ...[
@@ -714,11 +714,11 @@ class _FamilyStorePageState extends State<FamilyStorePage>
                                 fontSize: 11)),
                         const SizedBox(width: 2),
                         Icon(
-                            item.currency == 'family_gems'
-                                ? Icons.diamond
-                                : Icons.monetization_on,
+                            item.currency == 'family_points'
+                                ? Icons.circle
+                                : Icons.stars_rounded,
                             size: 12,
-                            color: item.currency == 'family_gems'
+                            color: item.currency == 'family_points'
                                 ? Colors.cyan
                                 : Colors.amber),
                       ],
@@ -982,9 +982,9 @@ class _FamilyStorePageState extends State<FamilyStorePage>
                           ),
                           const SizedBox(width: 4),
                           Icon(
-                            currency == 'family_gems'
-                                ? Icons.diamond
-                                : Icons.monetization_on,
+                            currency == 'family_points'
+                                ? Icons.circle
+                                : Icons.stars_rounded,
                             size: 12,
                             color: Colors.white,
                           ),

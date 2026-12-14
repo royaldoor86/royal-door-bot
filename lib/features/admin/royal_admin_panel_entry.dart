@@ -27,7 +27,7 @@ class RoyalAdminPanelEntry extends StatelessWidget {
 
       if (isAdmin ||
           isOwner ||
-          ['admin', 'owner', 'developer'].contains(role)) {
+          ['admin', 'owner', 'developer', 'manager'].contains(role)) {
         return true;
       }
     }

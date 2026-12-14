@@ -34,8 +34,12 @@ class FcmService {
     // 2. Initialize local notifications
     const AndroidInitializationSettings initializationSettingsAndroid =
         AndroidInitializationSettings('@mipmap/ic_launcher');
-    const InitializationSettings initializationSettings =
-        InitializationSettings(android: initializationSettingsAndroid);
+    const DarwinInitializationSettings initializationSettingsDarwin =
+        DarwinInitializationSettings();
+    const InitializationSettings initializationSettings = InitializationSettings(
+      android: initializationSettingsAndroid,
+      iOS: initializationSettingsDarwin,
+    );
 
     await _localNotifications.initialize(
       initializationSettings,
@@ -60,14 +64,36 @@ class FcmService {
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>()
         ?.createNotificationChannel(_channel);
+      await _localNotifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestNotificationsPermission();
+      await _localNotifications
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin>()
+        ?.requestPermissions(alert: true, badge: true, sound: true);
 
     // 3. Try to register token multiple times if failed
     _tryRegisterToken();
+    _messaging.onTokenRefresh.listen((_) => registerTokenForCurrentUser());
 
     // 4. Foreground listener
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       RemoteNotification? notification = message.notification;
       if (notification != null) {
+        final data = EnhancedNotificationData.fromMap(message.data);
+        List<AndroidNotificationAction> actions = [];
+        
+        for (var action in data.actions) {
+          actions.add(
+            AndroidNotificationAction(
+              action.id,
+              action.label,
+              showsUserInterface: true,
+            ),
+          );
+        }
+
         _localNotifications.show(
           notification.hashCode,
           notification.title,
@@ -80,6 +106,14 @@ class FcmService {
               importance: Importance.max,
               priority: Priority.high,
               icon: '@mipmap/ic_launcher',
+              actions: actions,
+              channelShowBadge: true,
+            ),
+            iOS: const DarwinNotificationDetails(
+              presentAlert: true,
+              presentBadge: true,
+              presentSound: true,
+              categoryIdentifier: 'general',
             ),
           ),
           payload: json.encode(message.data),
@@ -91,7 +125,7 @@ class FcmService {
       // Use enhanced router for new notification types
       final type = message.data['type'];
       if (type != null && 
-          ['message', 'friendRequest', 'like', 'battle', 'story', 'dailyPost']
+          ['message', 'friendRequest', 'like', 'battle', 'story', 'dailyPost', 'game_invite']
               .contains(type)) {
         NotificationRouterService.handleNotificationTap(message.data);
       } else {
@@ -156,8 +190,12 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
   const AndroidInitializationSettings initializationSettingsAndroid =
       AndroidInitializationSettings('@mipmap/ic_launcher');
-  const InitializationSettings initializationSettings =
-      InitializationSettings(android: initializationSettingsAndroid);
+  const DarwinInitializationSettings initializationSettingsDarwin =
+      DarwinInitializationSettings();
+  const InitializationSettings initializationSettings = InitializationSettings(
+    android: initializationSettingsAndroid,
+    iOS: initializationSettingsDarwin,
+  );
 
   await flutterLocalNotificationsPlugin.initialize(initializationSettings);
 
@@ -179,6 +217,19 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   AndroidNotification? android = message.notification?.android;
 
   if (notification != null && android != null) {
+    final data = EnhancedNotificationData.fromMap(message.data);
+    List<AndroidNotificationAction> actions = [];
+    
+    for (var action in data.actions) {
+      actions.add(
+        AndroidNotificationAction(
+          action.id,
+          action.label,
+          showsUserInterface: true,
+        ),
+      );
+    }
+
     await flutterLocalNotificationsPlugin.show(
       notification.hashCode,
       notification.title,
@@ -193,8 +244,16 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
           icon: '@mipmap/ic_launcher',
           playSound: true,
           enableVibration: true,
+          actions: actions,
+          channelShowBadge: true,
+        ),
+        iOS: const DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
         ),
       ),
+      payload: json.encode(message.data),
     );
   }
 }

@@ -144,6 +144,7 @@ class PrivacyService {
     return _firestore
         .collection('stories')
         .where('expiresAt', isGreaterThan: now)
+      .where('privacy', isEqualTo: 'public')
         .orderBy('createdAt', descending: true);
   }
 
@@ -182,6 +183,7 @@ class PrivacyService {
   static Query<Map<String, dynamic>> getVisiblePostsQuery(String viewerId) {
     return _firestore
         .collection('posts')
+      .where('privacy', isEqualTo: 'public')
         .orderBy('createdAt', descending: true);
   }
 

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../app_theme.dart';
 import '../theme/reusable_widgets.dart';
 import 'auth/login_page.dart';
@@ -14,7 +14,6 @@ class SecuritySettingsPage extends StatefulWidget {
 }
 
 class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   final TextEditingController _currentPasswordController =
@@ -109,23 +108,31 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
           try {
             final user = _auth.currentUser;
             if (user != null) {
-              // حذف بيانات المستخدم من Firestore
-              await _db.collection('users').doc(user.uid).delete();
-
-              // حذف الحساب من Firebase Auth
-              await user.delete();
+              await FirebaseFunctions.instanceFor(region: 'us-central1')
+                  .httpsCallable('deleteOwnAccount')
+                  .call();
 
               if (mounted) {
-                Navigator.of(context).pushAndRemoveUntil(
+                Navigator.of(this.context).pushAndRemoveUntil(
                   MaterialPageRoute(builder: (context) => const LoginPage()),
                   (route) => false,
                 );
               }
             }
+          } on FirebaseFunctionsException catch (e) {
+            if (mounted) {
+              setState(() => _isLoading = false);
+              final message = e.code == 'failed-precondition'
+                  ? 'انتهت صلاحية التحقق من هويتك. سجّل الخروج ثم ادخل مجدداً، وبعدها أعد محاولة حذف الحساب.'
+                  : 'فشل حذف الحساب: ${e.message ?? e.code}';
+              ScaffoldMessenger.of(this.context).showSnackBar(
+                SnackBar(content: Text(message)),
+              );
+            }
           } catch (e) {
             if (mounted) {
               setState(() => _isLoading = false);
-              ScaffoldMessenger.of(context).showSnackBar(
+              ScaffoldMessenger.of(this.context).showSnackBar(
                 SnackBar(content: Text('فشل حذف الحساب: $e')),
               );
             }

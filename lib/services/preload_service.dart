@@ -152,14 +152,10 @@ class PreloadService {
     final hasSupportedExtension =
         supportedExtensions.any((ext) => cleanUrl.endsWith(ext));
 
-    // إذا لم يكن هناك امتداد واضح، تحقق من وجود معامل alt=media في Firebase Storage
+    // لا نرسل ملفات Storage مجهولة النوع إلى Flutter decoder؛ بعض الهدايا
+    // القديمة محفوظة كبيانات غير صورية رغم أن الرابط يحتوي على alt=media.
     if (!hasSupportedExtension) {
-      if (!url.contains('firebasestorage')) {
-        debugPrint(
-            '⚠️ PreloadService: Skipping image without supported extension: $url');
-        return;
-      }
-      // لروابط Firebase Storage بدون امتداد، حاول التحميل لكن مع معالجة أخطاء محسنة
+      return;
     }
 
     try {

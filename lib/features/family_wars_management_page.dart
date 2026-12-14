@@ -1071,7 +1071,7 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
 
   void _showAddPointsDialog(FamilyWarModel war) {
     final pointsController = TextEditingController();
-    String selectedCurrency = 'coins'; // 'coins' or 'gems'
+    String selectedCurrency = 'stars'; // 'stars' or 'points'
 
     showDialog(
       context: context,
@@ -1102,8 +1102,8 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
                     }
                     final userData =
                         snapshot.data!.data() as Map<String, dynamic>?;
-                    final coins = (userData?['coins'] ?? 0).toInt();
-                    final gems = (userData?['gems'] ?? 0).toInt();
+                    final stars = (userData?['stars'] ?? 0).toInt();
+                    final points = (userData?['points'] ?? 0).toInt();
 
                     return Container(
                       padding: const EdgeInsets.all(12),
@@ -1117,10 +1117,10 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
                           Flexible(
                             child: Column(
                               children: [
-                                const Text('كوينز 💰',
+                                const Text('نجوم ⭐',
                                     style: TextStyle(
                                         color: Colors.amber, fontSize: 12)),
-                                Text('$coins',
+                                Text('$stars',
                                     style: const TextStyle(
                                         color: Colors.white,
                                         fontWeight: FontWeight.bold)),
@@ -1130,10 +1130,10 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
                           Flexible(
                             child: Column(
                               children: [
-                                const Text('جواهر 💎',
+                                const Text('نقاط 🍎',
                                     style: TextStyle(
                                         color: Colors.cyan, fontSize: 12)),
-                                Text('$gems',
+                                Text('$points',
                                     style: const TextStyle(
                                         color: Colors.white,
                                         fontWeight: FontWeight.bold)),
@@ -1155,12 +1155,12 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
                 Column(
                   children: [
                     RadioListTile<String>(
-                      title: const Text('كوينز 💰',
+                      title: const Text('نجوم ⭐',
                           style: TextStyle(color: Colors.white)),
-                      subtitle: const Text('ضعيفة (5 كوينز = 1 نقطة)',
+                      subtitle: const Text('ضعيفة (5 نجوم = 1 نقطة)',
                           style:
                               TextStyle(color: Colors.white38, fontSize: 11)),
-                      value: 'coins',
+                      value: 'stars',
                       groupValue: selectedCurrency,
                       onChanged: (value) =>
                           setDialogState(() => selectedCurrency = value!),
@@ -1169,12 +1169,12 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
                       dense: true,
                     ),
                     RadioListTile<String>(
-                      title: const Text('جواهر 💎',
+                      title: const Text('نقاط 🍎',
                           style: TextStyle(color: Colors.white)),
-                      subtitle: const Text('قوية (1 جوهرة = 1 نقطة)',
+                      subtitle: const Text('قوية (1 نقطة = 1 نقطة)',
                           style:
                               TextStyle(color: Colors.white38, fontSize: 11)),
-                      value: 'gems',
+                      value: 'points',
                       groupValue: selectedCurrency,
                       onChanged: (value) =>
                           setDialogState(() => selectedCurrency = value!),
@@ -1190,9 +1190,9 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
                   keyboardType: TextInputType.number,
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
-                    labelText: selectedCurrency == 'coins'
-                        ? 'عدد الكوينز'
-                        : 'عدد الجواهر',
+                    labelText: selectedCurrency == 'stars'
+                        ? 'عدد النجوم'
+                        : 'عدد النقاط',
                     labelStyle: const TextStyle(color: Colors.amber),
                     filled: true,
                     fillColor: Colors.white.withValues(alpha: 0.05),
@@ -1206,23 +1206,23 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: selectedCurrency == 'gems'
+                    color: selectedCurrency == 'points'
                         ? Colors.cyan.withValues(alpha: 0.1)
                         : Colors.amber.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: selectedCurrency == 'gems'
+                      color: selectedCurrency == 'points'
                           ? Colors.cyan
                           : Colors.amber,
                       width: 1,
                     ),
                   ),
                   child: Text(
-                    selectedCurrency == 'gems'
-                        ? 'قوة النقاط: 1 جوهرة = 1 نقطة حرب'
-                        : 'قوة النقاط: 5 كوينز = 1 نقطة حرب',
+                    selectedCurrency == 'points'
+                        ? 'قوة النقاط: 1 نقطة = 1 نقطة حرب'
+                        : 'قوة النقاط: 5 نجوم = 1 نقطة حرب',
                     style: TextStyle(
-                      color: selectedCurrency == 'gems'
+                      color: selectedCurrency == 'points'
                           ? Colors.cyan
                           : Colors.amber,
                       fontSize: 12,
@@ -1255,9 +1255,9 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
                     Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text(selectedCurrency == 'gems'
-                            ? 'تم إضافة $amount جوهرة ($amount نقطة حرب)'
-                            : 'تم إضافة $amount كوينز (${(amount / 5).floor()} نقطة حرب)'),
+                        content: Text(selectedCurrency == 'points'
+                            ? 'تم إضافة $amount نقطة ($amount نقطة حرب)'
+                            : 'تم إضافة $amount نجوم (${(amount / 5).floor()} نقطة حرب)'),
                         backgroundColor: Colors.green,
                       ),
                     );
@@ -1275,7 +1275,7 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor:
-                    selectedCurrency == 'gems' ? Colors.cyan : Colors.amber,
+                    selectedCurrency == 'points' ? Colors.cyan : Colors.amber,
               ),
               child: const Text('إضافة'),
             ),

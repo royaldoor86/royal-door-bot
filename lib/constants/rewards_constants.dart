@@ -1,32 +1,29 @@
-/// ثوابت نظام المكافآت الملكية
+/// ثوابت نظام مكافآت الولاء الملكية
 class RewardsConstants {
   // أنواع العملات
-  static const String currencyGems = 'gems';
+  static const String currencyGems = 'points';
   static const String currencyStars = 'stars';
   static const String currencyRoyalPoints = 'royal_points';
 
   // أسماء الحقول في Firestore (المحفظة)
-  static const String walletGemsField = 'rewards_wallet_gems';
+  static const String walletGemsField = 'rewards_wallet_points';
   static const String walletStarsField = 'rewards_wallet_stars';
   static const String walletPointsField = 'rewards_wallet_points';
+    static const String rewardPointsField = 'rewardPoints';
+    static const String rewardStarsField = 'rewardStars';
 
   // مفاتيح الإعدادات (Config Keys)
-  static const String configExchangeRate = 'exchange_rate';
-  static const String configMinRedemption = 'min_redemption_amount';
   static const String configIsMaintenance = 'is_maintenance';
-  static const String configTransferFee = 'transfer_fee';
 
   // أسماء مجموعات Firestore
   static const String collectionActiveRewards = 'active_rewards';
   static const String collectionCompletedRewards = 'completed_rewards';
-  static const String collectionRedemptions = 'reward_redemptions';
   static const String collectionStats = 'reward_stats';
-  static const String collectionTransfers = 'reward_transfers';
   static const String collectionPackages = 'reward_packages';
+    static const String collectionLoyaltyPackages = 'loyalty_packages';
   static const String collectionConfig = 'reward_config';
   static const String collectionSettings = 'settings';
   static const String collectionAuditLogs = 'audit_logs';
-  static const String collectionOtpStorage = 'otp_storage';
   static const String collectionRateLimits = 'rate_limits';
   static const String collectionLeaderboard = 'reward_leaderboard';
   static const String collectionAchievements = 'user_achievements';
@@ -47,9 +44,6 @@ class RewardsConstants {
   static const String fieldUpdatedAt = 'updated_at';
 
   // حدود العمليات
-  static const double maxDailyRedemption = 500000.0;
-  static const double maxMonthlyRedemption = 5000000.0;
-  static const double minRedemptionAmount = 10000.0;
 
   // معايير OTP
   static const int otpLength = 6;
@@ -71,12 +65,9 @@ class RewardsConstants {
   // Audit Log
   static const String auditActionUserLogin = 'user_login';
   static const String auditActionUserLogout = 'user_logout';
-  static const String auditActionOtpSent = 'otp_sent';
-  static const String auditActionOtpVerified = 'otp_verified';
-  static const String auditActionOtpFailed = 'otp_verification_failed';
-  static const String auditActionRedemptionRequest = 'redemption_request';
-  static const String auditActionRedemptionApproved = 'redemption_approved';
-  static const String auditActionRedemptionRejected = 'redemption_rejected';
+    static const String auditActionOtpSent = 'otp_sent';
+    static const String auditActionOtpVerified = 'otp_verified';
+    static const String auditActionOtpFailed = 'otp_verification_failed';
   static const String auditActionRateLimitExceeded = 'rate_limit_exceeded';
   static const String auditActionEncryptionError = 'encryption_error';
   static const int auditLogMaxEntries = 10000;

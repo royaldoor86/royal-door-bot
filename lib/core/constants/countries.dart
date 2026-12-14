@@ -7,8 +7,8 @@ class CountriesDatabase {
       countryCode: 'IQ',
       countryName: 'العراق',
       dialCode: '+964',
-      phoneNumberFormat: r'^[0-9]{10,11}$', // تنسيق أكثر مرونة
-      phoneNumberLength: 10,
+      phoneNumberFormat: r'^[7][0-9]{9}$', // أرقام العراق تبدأ بـ 7 وتكون 10 أرقام
+      phoneNumberLengthRange: (10, 10), // 10 أرقام بالضبط
       smsProviders: ['twilio', 'firebase'],
       defaultProvider: 'firebase', // الاعتماد على فايربيس كافتراضي
       currencyCode: 'IQD',

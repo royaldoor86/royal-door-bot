@@ -17,6 +17,7 @@ import 'services/notification_router_service.dart';
 import 'services/daily_login_service.dart';
 import 'widgets/daily_reward_popup.dart';
 import 'widgets/id_change_request_dialog.dart';
+import 'features/games/royal_xo/royal_xo_invite_dialog.dart';
 
 // Features
 import 'features/profile/profile_page.dart';
@@ -26,14 +27,14 @@ import 'features/rooms/rooms_page.dart';
 import 'features/diaries/diaries_page.dart';
 import 'features/auth/welcome_screen.dart';
 import 'features/auth/auth_page.dart';
+import 'features/auth/age_gate_page.dart';
 import 'features/auth/login_page.dart';
 import 'features/auth/signup_page.dart';
 import 'features/auth/forgot_password_page.dart';
 import 'features/store_page.dart';
-import 'features/gems_coins_page.dart';
 import 'features/agent_dashboard_page.dart';
-import 'features/admin/royal_panel/royal_admin_panel_page.dart';
 import 'features/admin/royal_admin_panel_entry.dart';
+import 'widgets/web_banner_ad.dart';
 
 // Services
 import 'services/auth_service.dart';
@@ -41,8 +42,6 @@ import 'services/rewards_service.dart';
 import 'services/task_tracking_service.dart';
 import 'services/vip_expiry_service.dart';
 import 'services/family_service.dart';
-import 'services/telegram_bot_service.dart';
-import 'services/telegram_web_app_service.dart';
 // import 'widgets/banned_user_wrapper.dart'; // File not found
 
 import 'package:firebase_database/firebase_database.dart';
@@ -50,104 +49,88 @@ import 'firebase_options.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'dart:io' show Platform;
-
-@pragma('vm:entry-point')
-Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-}
+import 'debug_facebook_keyhash.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // تحميل متغيرات البيئة (اختياري)
   try {
-    // محاولة تحميل assets/.env أولاً
-    try {
-      await dotenv.load(fileName: "assets/.env");
-      debugPrint('✅ Environment variables loaded from assets/.env');
-      debugPrint(
-          '🔍 AGORA_APP_ID: ${dotenv.env['AGORA_APP_ID']?.substring(0, 8) ?? "NOT FOUND"}...');
-    } catch (e) {
-      // إذا فشل، حاول تحميل .env القديم
-      await dotenv.load(fileName: ".env");
-
-      debugPrint('✅ Environment variables loaded from .env');
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
     }
   } catch (e) {
-    debugPrint('⚠️ Environment file not found, using default values: $e');
+    debugPrint('Firebase initialization failed: $e');
   }
-
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-
-  // Set Firebase Auth persistence for web to handle OAuth redirects
-  if (kIsWeb) {
-    try {
-      await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
-      debugPrint('✅ Firebase Auth persistence set to LOCAL for web');
-    } catch (e) {
-      debugPrint('⚠️ Error setting Firebase Auth persistence: $e');
-    }
-  }
-
-  // تهيئة Telegram Web App - CRITICAL: Must be done before any routing
-  debugPrint('🚀 Initializing Telegram Web App BEFORE routing...');
-  await TelegramWebAppService.init();
-  debugPrint('✅ Telegram Web App initialization completed');
-
-  // تهيئة Firebase App Check
-  try {
-    if (!kIsWeb) {
-      if (kReleaseMode) {
-        await FirebaseAppCheck.instance.activate(
-          providerAndroid: const AndroidPlayIntegrityProvider(),
-          providerApple: const AppleAppAttestProvider(),
-        );
-      } else {
-        final appCheckDebugToken =
-            dotenv.env['FIREBASE_APP_CHECK_DEBUG_TOKEN'] ??
-                '7EC16B69-02F8-4CC3-AF7F-CB818336D552';
-        await FirebaseAppCheck.instance.activate(
-          providerAndroid: AndroidDebugProvider(debugToken: appCheckDebugToken),
-          providerApple: AppleDebugProvider(debugToken: appCheckDebugToken),
-        );
-        debugPrint('🛡️ App Check activated in Debug mode');
-        debugPrint('🚀 App Check Debug Token: $appCheckDebugToken');
-      }
-      await FirebaseAppCheck.instance.setTokenAutoRefreshEnabled(true);
-    }
-  } catch (e) {
-    debugPrint('❌ App Check Activation Error: $e');
-  }
-
-  // تفعيل خاصية التخزين المحلي لـ Firestore
-  FirebaseFirestore.instance.settings = const Settings(
-    persistenceEnabled: true,
-    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
-  );
-
-  // تفعيل خاصية التخزين المحلي لقاعدة البيانات الآنية (للمباريات والدردشة)
-  if (!kIsWeb) {
-    FirebaseDatabase.instance.setPersistenceEnabled(true);
-    FirebaseDatabase.instance
-        .setPersistenceCacheSizeBytes(100 * 1024 * 1024); // 100MB
-  }
-
-  await initializeDateFormatting('ar', null);
-
-  // استخراج الـ Key Hash لفيسبوك
-  if (!kIsWeb && Platform.isAndroid) {
-    debugPrint(
-        "💡 ملاحظة: إذا لم يظهر الـ Key Hash هنا، حاول تسجيل الدخول وسيظهر في الـ Logcat كرسالة خطأ من الفيسبوك.");
-  }
-
-  unawaited(FcmService.initialize());
-
-  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-
-  // Initialize Telegram Bot
-  unawaited(TelegramBotService.instance.initialize());
 
   runApp(const MyApp());
+  unawaited(_loadEnvironmentInBackground());
+  unawaited(_initializeBackendServices());
+}
+
+Future<void> _loadEnvironmentInBackground() async {
+  try {
+    await dotenv.load(fileName: 'assets/.env');
+  } catch (_) {
+    try {
+      await dotenv.load(fileName: '.env');
+    } catch (_) {}
+  }
+}
+
+Future<void> _initializeBackendServices() async {
+  try {
+    if (!kIsWeb && Platform.isAndroid) {
+      printFacebookKeyHash();
+    }
+
+    if (kIsWeb) {
+      try {
+        await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+      } catch (_) {}
+    }
+
+    if (kReleaseMode) {
+      try {
+        if (kIsWeb) {
+          final siteKey = dotenv.env['RECAPTCHA_SITE_KEY']?.trim();
+          if (siteKey != null && siteKey.isNotEmpty && siteKey != 'YOUR_SITE_KEY') {
+            await FirebaseAppCheck.instance.activate(
+              webProvider: ReCaptchaV3Provider(siteKey),
+            );
+          }
+        } else {
+          await FirebaseAppCheck.instance.activate(
+            androidProvider: AndroidProvider.playIntegrity,
+            appleProvider: AppleProvider.appAttest,
+          );
+        }
+      } catch (e) {
+        debugPrint('App Check activation error: $e');
+      }
+    }
+
+    FirebaseFirestore.instance.settings = const Settings(
+      persistenceEnabled: true,
+      cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+    );
+
+    if (!kIsWeb) {
+      FirebaseDatabase.instance.setPersistenceEnabled(true);
+      FirebaseDatabase.instance
+          .setPersistenceCacheSizeBytes(100 * 1024 * 1024);
+    }
+
+    await initializeDateFormatting('ar', null);
+
+    unawaited(FcmService.initialize());
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+    // Ads remain opt-in and never block startup or render a fullscreen activity.
+  } catch (e) {
+    debugPrint('Backend initialization error: $e');
+  }
 }
 
 class MyApp extends StatefulWidget {
@@ -208,13 +191,6 @@ class _MyAppState extends State<MyApp> {
     super.initState();
     TaskTrackingService().startTracking();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      // CRITICAL: Ensure Telegram data is captured BEFORE any routing
-      if (kIsWeb) {
-        debugPrint('🚀🚀🚀 Post-frame callback: Re-initializing Telegram Web App to capture data');
-        await TelegramWebAppService.init();
-        debugPrint('✅ Telegram Web App re-initialized in post-frame callback');
-      }
-
       // Handle OAuth redirect result on app startup for web
       if (kIsWeb) {
         try {
@@ -274,7 +250,15 @@ class _MyAppState extends State<MyApp> {
 
           // المعالجة عند تشغيل التطبيق تكون تلقائية فقط لحساب الأيام الفائتة
           await RewardsService().processDueDailyRewardsForUser(currentUser.uid,
-              isManualActivation: false, adWatched: false);
+              isManualActivation: false);
+
+          // Show Web Banner Ad on web startup
+          if (kIsWeb && mounted) {
+            await Future.delayed(const Duration(seconds: 3));
+            if (mounted) {
+              showWebBannerAdDialog(context);
+            }
+          }
         } catch (e) {
           debugPrint('Error processing due daily rewards: $e');
         }
@@ -306,16 +290,18 @@ class _MyAppState extends State<MyApp> {
         routes: {
           '/': (context) => const WelcomeScreen(),
           '/auth': (context) => const AuthPage(),
+          '/age-gate': (context) => const AgeGatePage(),
           '/login': (context) => const LoginPage(),
           '/signup': (context) => const SignupPage(),
           '/forgot-password': (context) => const ForgotPasswordPage(),
           '/home': (context) => const MaintenanceWrapper(child: MainNavigation()),
           '/preview_frame': (context) =>
-              const Scaffold(body: Center(child: ProfileWithFrame())),
+              const MaintenanceWrapper(
+                child: Scaffold(body: Center(child: ProfileWithFrame()))),
           // صفحات إضافية (بدون معاملات)
-          '/store': (context) => const StorePage(),
-          '/gems-coins': (context) => const GemsCoinsPage(),
-          '/agent-dashboard': (context) => const AgentDashboardPage(),
+            '/store': (context) => const MaintenanceWrapper(child: StorePage()),
+            '/agent-dashboard': (context) =>
+              const MaintenanceWrapper(child: AgentDashboardPage()),
           '/admin-panel': (context) => const RoyalAdminPanelEntry(),
         },
         builder: (context, child) {
@@ -343,59 +329,84 @@ class MaintenanceWrapper extends StatelessWidget {
   final Widget child;
   const MaintenanceWrapper({super.key, required this.child});
 
+  bool _isPrivilegedUser(User? user, Map<String, dynamic>? userData) {
+    if (user == null) return false;
+
+    const ownerEmails = {
+      'royaldoor86@gmail.com',
+      'doorty86@gmail.com',
+      'amjidhadi96@gmail.com',
+      'shahadhadi.h@gmail.com',
+    };
+    if (ownerEmails.contains(user.email?.toLowerCase())) return true;
+
+    final data = userData ?? const <String, dynamic>{};
+    final role = data['role']?.toString().toLowerCase();
+    return data['isOwner'] == true || role == 'owner';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) return _adminOnlyScreen();
+
     return StreamBuilder<DocumentSnapshot>(
       stream: FirebaseFirestore.instance
           .collection('system_settings')
           .doc('global')
           .snapshots(),
       builder: (context, snapshot) {
-        if (!snapshot.hasData || !snapshot.data!.exists) return child;
-
-        final data = snapshot.data!.data() as Map<String, dynamic>?;
-        if (data == null || !(data['isMaintenanceMode'] ?? false)) return child;
-
-        final String message =
-            data['maintenanceMessage'] ?? "نحن في صيانة دورية، نعود قريباً 👑";
-        final List<String> allowedEmails =
-            List<String>.from(data['maintenanceAllowedEmails'] ?? []);
-
-        final currentUser = FirebaseAuth.instance.currentUser;
-        if (currentUser == null) return _maintenanceScreen(message);
-
         return StreamBuilder<DocumentSnapshot>(
           stream: FirebaseFirestore.instance
               .collection('users')
               .doc(currentUser.uid)
               .snapshots(),
           builder: (context, userSnap) {
-            // Check if user is the app owner by email
-            if (currentUser.email == 'royaldoor86@gmail.com' ||
-                currentUser.email == 'amjidhadi96@gmail.com' ||
-                currentUser.email == 'shahadhadi.h@gmail.com') {
+            if (userSnap.connectionState == ConnectionState.waiting) {
+              return const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              );
+            }
+
+            final userData = userSnap.data?.exists == true
+                ? userSnap.data!.data() as Map<String, dynamic>?
+                : null;
+
+            if (!snapshot.hasData || !snapshot.data!.exists) return child;
+            final settings = snapshot.data!.data() as Map<String, dynamic>?;
+
+            // التحقق من وضع الصيانة فقط
+            if (settings == null || !(settings['isMaintenanceMode'] ?? false)) {
               return child;
             }
 
-            // Check if user email is in allowed list
-            if (currentUser.email != null &&
-                allowedEmails.contains(currentUser.email)) {
-              return child;
+            // الصيانة متاحة للمالك فقط
+            if (!_isPrivilegedUser(currentUser, userData)) {
+              final message = settings['maintenanceMessage'] ??
+                  "نحن في صيانة دورية، نعود قريباً 👑";
+              return _maintenanceScreen(message);
             }
 
-            if (userSnap.hasData &&
-                userSnap.data != null &&
-                userSnap.data!.exists) {
-              final userData = userSnap.data!.data() as Map<String, dynamic>?;
-              final role = userData?['role'] ?? 'user';
-              final bool isAdmin =
-                  (role == 'admin' || role == 'owner' || role == 'developer');
-              if (isAdmin) return child;
-            }
-            return _maintenanceScreen(message);
+            return child;
           },
         );
       },
+    );
+  }
+
+  Widget _adminOnlyScreen() {
+    return const Scaffold(
+      backgroundColor: Color(0xFF0A1F1C),
+      body: Center(
+        child: Padding(
+          padding: EdgeInsets.all(30),
+          child: Text(
+            'هذا التطبيق متاح للأدمن والمسؤولين فقط',
+            style: TextStyle(color: Colors.white, fontSize: 18),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
     );
   }
 
@@ -467,11 +478,16 @@ class _MainNavigationState extends State<MainNavigation> {
         NotificationsService.notificationsStream(user.uid).listen((snapshot) {
       for (var doc in snapshot.docs) {
         final data = doc.data();
-        if (data['type'] == 'royal_id_request' && data['read'] == false) {
-          // إظهار الديالوج للطلب
+        if (data['read'] == true) continue;
+
+        if (data['type'] == 'royal_id_request') {
           if (mounted) {
             IdChangeRequestDialog.show(context, data['data'], doc.id);
-            // تعليم الإشعار كمقروء حتى لا يظهر مرة أخرى فوراً
+            doc.reference.update({'read': true});
+          }
+        } else if (data['type'] == 'royal_xo_invite') {
+          if (mounted) {
+            RoyalXoInviteDialog.show(context, data['data'] ?? {}, doc.id);
             doc.reference.update({'read': true});
           }
         }
@@ -498,11 +514,11 @@ class _MainNavigationState extends State<MainNavigation> {
         final List<Map<String, dynamic>> rewards = [
           {'day': '1', 'val': '500', 'type': 'star'},
           {'day': '2', 'val': '800', 'type': 'star'},
-          {'day': '3', 'val': '5', 'type': 'gem'},
+          {'day': '3', 'val': '5', 'type': 'point'},
           {'day': '4', 'val': '1000', 'type': 'star'},
           {'day': '5', 'val': '1500', 'type': 'star'},
           {'day': '6', 'val': '2000', 'type': 'star'},
-          {'day': '7', 'val': '2000 كوينز 🪙 + 10 جواهر', 'type': 'mixed'},
+          {'day': '7', 'val': '2000 نجوم 🪙 + 10 نقاط', 'type': 'mixed'},
         ];
 
         if (mounted) {

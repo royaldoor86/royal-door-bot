@@ -10,6 +10,7 @@ import '../../services/firestore_service.dart';
 import '../../services/privacy_service.dart';
 import '../../models/chat_model.dart';
 import '../../app_theme.dart';
+import '../../widgets/feature_lock_wrapper.dart';
 
 class StoryViewer extends StatefulWidget {
   final List<StoryModel> stories;
@@ -284,9 +285,11 @@ class _StoryViewerState extends State<StoryViewer> {
     final bool isOwner = uid == story.userId;
     final bool isLiked = story.likes.contains(uid);
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
+    return FeatureLockWrapper(
+      lockField: 'isMomentsLocked',
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
         backgroundColor: Colors.black,
         body: Stack(
           fit: StackFit.expand,
@@ -585,6 +588,7 @@ class _StoryViewerState extends State<StoryViewer> {
                 ),
               ),
           ],
+        ),
         ),
       ),
     );

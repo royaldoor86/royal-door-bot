@@ -118,9 +118,9 @@ class _FamilyAnalyticsPageState extends State<FamilyAnalyticsPage> {
               children: [
                 Expanded(
                   child: _StatCard(
-                    title: 'خزينة الجواهر',
+                    title: 'خزينة النقاط',
                     value: '${family['familyGems'] ?? 0}',
-                    icon: Icons.diamond,
+                    icon: Icons.circle,
                     color: Colors.cyanAccent,
                   ),
                 ),
@@ -729,7 +729,7 @@ class _ContributorStatTile extends StatelessWidget {
             ],
           ),
           title: Text(name, style: const TextStyle(color: Colors.white)),
-          trailing: Text('$contribution 💎',
+          trailing: Text('$contribution 🍎',
               style: const TextStyle(
                   color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
         );

@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../app_theme.dart';
 import '../services/firestore_service.dart';
-import '../models/user_model.dart';
 
 class BlockListPage extends StatefulWidget {
   const BlockListPage({super.key});
@@ -15,32 +14,72 @@ class BlockListPage extends StatefulWidget {
 class _BlockListPageState extends State<BlockListPage> {
   final FirestoreService _firestoreService = FirestoreService();
   final String _currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
+  late Future<List<Map<String, dynamic>>> _blockedUsersFuture;
 
-  void _unblockUser(UserModel user) {
+  @override
+  void initState() {
+    super.initState();
+    _blockedUsersFuture = _loadBlockedUsers();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadBlockedUsers() async {
+    if (_currentUserId.isEmpty) return [];
+    final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('getMyBlockedUsers')
+        .call();
+    final data = result.data;
+    if (data is! List) return [];
+    return data
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+  }
+
+  void _unblockUser(String userId, String name) {
+    final messenger = ScaffoldMessenger.of(context);
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1A1A1A),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('رفع الحظر', style: TextStyle(color: Colors.white)),
-        content: Text('هل أنت متأكد من رفع الحظر عن ${user.name}؟', style: const TextStyle(color: Colors.white70)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء', style: TextStyle(color: Colors.white24))),
-          ElevatedButton(
-            onPressed: () async {
-              await _firestoreService.unblockUser(_currentUserId, user.uid);
-              if (mounted) {
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم رفع الحظر بنجاح ✅')),
-                );
-              }
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.royalGold),
-            child: const Text('تأكيد', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
+      builder: (ctx) {
+        final dialogNavigator = Navigator.of(ctx);
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1A1A1A),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('رفع الحظر', style: TextStyle(color: Colors.white)),
+          content: Text('هل أنت متأكد من رفع الحظر عن $name؟',
+              style: const TextStyle(color: Colors.white70)),
+          actions: [
+            TextButton(
+              onPressed: dialogNavigator.pop,
+              child: const Text('إلغاء', style: TextStyle(color: Colors.white24)),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                try {
+                  await _firestoreService.unblockUser(_currentUserId, userId);
+                  if (!mounted) return;
+                  setState(() => _blockedUsersFuture = _loadBlockedUsers());
+                  dialogNavigator.pop();
+                  messenger.showSnackBar(
+                    const SnackBar(content: Text('تم رفع الحظر بنجاح ✅')),
+                  );
+                } catch (error) {
+                  if (mounted) {
+                    messenger.showSnackBar(
+                      SnackBar(content: Text('تعذر رفع الحظر: $error')),
+                    );
+                  }
+                }
+              },
+              style:
+                  ElevatedButton.styleFrom(backgroundColor: AppTheme.royalGold),
+              child: const Text('تأكيد',
+                  style: TextStyle(
+                      color: Colors.black, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -58,16 +97,35 @@ class _BlockListPageState extends State<BlockListPage> {
           iconTheme: const IconThemeData(color: Colors.white),
         ),
         body: AppTheme.background(
-          child: StreamBuilder<UserModel>(
-            stream: _firestoreService.streamUserData(_currentUserId),
+          child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: _blockedUsersFuture,
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator(color: AppTheme.royalGold));
               }
-              
-              final blockedUids = snapshot.data?.blockedUsers ?? [];
-              
-              if (blockedUids.isEmpty) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('تعذر تحميل قائمة الحظر',
+                          style: TextStyle(color: Colors.white70)),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: () => setState(
+                            () => _blockedUsersFuture = _loadBlockedUsers()),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('إعادة المحاولة'),
+                      ),
+                    ],
+                  ),
+                );
+              }
+
+              final blockedUsers = snapshot.data ?? [];
+
+              if (blockedUsers.isEmpty) {
                 return Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -82,37 +140,45 @@ class _BlockListPageState extends State<BlockListPage> {
 
               return ListView.builder(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                itemCount: blockedUids.length,
+                itemCount: blockedUsers.length,
                 itemBuilder: (context, index) {
-                  return FutureBuilder<DocumentSnapshot>(
-                    future: FirebaseFirestore.instance.collection('users').doc(blockedUids[index]).get(),
-                    builder: (context, userSnap) {
-                      if (!userSnap.hasData) return const SizedBox.shrink();
-                      final user = UserModel.fromMap(userSnap.data!.data() as Map<String, dynamic>, userSnap.data!.id);
-                      
-                      return Container(
-                        margin: const EdgeInsets.symmetric(vertical: 4),
-                        child: AppTheme.glassContainer(
-                          padding: const EdgeInsets.all(0),
-                          opacity: 0.03,
-                          child: Material(
-                            color: Colors.transparent,
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundImage: user.profilePic.isNotEmpty ? NetworkImage(user.profilePic) : null,
-                                child: user.profilePic.isEmpty ? const Icon(Icons.person) : null,
-                              ),
-                              title: Text(user.name, style: const TextStyle(color: Colors.white, fontSize: 14)),
-                              subtitle: Text('ID: ${user.royalId}', style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                              trailing: TextButton(
-                                onPressed: () => _unblockUser(user),
-                                child: const Text('رفع الحظر', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
-                              ),
-                            ),
+                  final user = blockedUsers[index];
+                  final userId = user['uid'] as String? ?? '';
+                  final name = user['name'] as String? ?? 'مستخدم';
+                  final photo = user['profilePic'] as String? ?? '';
+
+                  return Container(
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    child: AppTheme.glassContainer(
+                      padding: const EdgeInsets.all(0),
+                      opacity: 0.03,
+                      child: Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundImage: photo.isNotEmpty
+                                ? NetworkImage(photo)
+                                : null,
+                            child: photo.isEmpty ? const Icon(Icons.person) : null,
+                          ),
+                          title: Text(name,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 14)),
+                          subtitle: Text('ID: ${user['royalId'] ?? userId}',
+                              style: const TextStyle(
+                                  color: Colors.white38, fontSize: 12)),
+                          trailing: TextButton(
+                            onPressed: userId.isEmpty
+                                ? null
+                                : () => _unblockUser(userId, name),
+                            child: const Text('رفع الحظر',
+                                style: TextStyle(
+                                    color: Colors.redAccent,
+                                    fontWeight: FontWeight.bold)),
                           ),
                         ),
-                      );
-                    },
+                      ),
+                    ),
                   );
                 },
               );

@@ -5,7 +5,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/foundation.dart';
 import '../services/family_service.dart';
-import '../services/telegram_web_app_service.dart';
 import '../app_theme.dart';
 import '../models/family_invitation_model.dart';
 
@@ -105,14 +104,10 @@ class _FamilyInvitationPageState extends State<FamilyInvitationPage> {
     try {
       final message = 'انضم إلى عائلتي الملكية! 🏰\n\nاستخدم كود الدعوة: $_invitationCode\n\nأو انقر على الرابط: $_invitationLink';
       
-      if (kIsWeb && TelegramWebAppService.isTelegramWebApp()) {
-        TelegramWebAppService.shareText(message);
-      } else {
-        await Share.share(
+      await Share.share(
           message,
           subject: 'دعوة للانضمام إلى عائلة ملكية',
         );
-      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -271,7 +266,7 @@ class _FamilyInvitationPageState extends State<FamilyInvitationPage> {
                               SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                    'مكافأة: 2 جوهرة 💎 لكل دعوة ناجحة تضاف لخزينة العائلة',
+                                    'مكافأة: 2 نقطة 🍎 لكل دعوة ناجحة تضاف لخزينة العائلة',
                                     style: TextStyle(
                                         color: Colors.amber, fontSize: 12)),
                               ),

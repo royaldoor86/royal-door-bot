@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../services/storage_service.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
 import '../theme/design_tokens.dart';
 import '../theme/reusable_widgets.dart';
+import '../widgets/royal_frame_widget.dart' show IDAnimatedText;
 
 class CreateFamilyPage extends StatefulWidget {
   const CreateFamilyPage({super.key});
@@ -98,9 +100,12 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
                       ),
                       title: Text(room['name'] ?? 'غرفة بدون اسم',
                           style: const TextStyle(color: Colors.white)),
-                      subtitle: Text('ID: ${roomId.substring(0, 8)}',
-                          style: const TextStyle(
-                              color: Colors.white24, fontSize: 10)),
+                      subtitle: IDAnimatedText(
+                        idValue: roomId.substring(0, 8),
+                        style: const TextStyle(
+                            color: Colors.white24, fontSize: 10),
+                        iconSize: 10,
+                      ),
                       onTap: () {
                         setState(() {
                           _selectedRoomId = roomId;
@@ -144,7 +149,7 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
         title: const Text('مرسوم تأسيس عائلة',
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         content: Text(
-            'هل توافق على خصم $_familyCreationCost جوهرة 💎 مقابل تأسيس عائلة (${_nameController.text})؟',
+            'هل توافق على خصم $_familyCreationCost نقطة 🍎 لتفعيل العائلة (${_nameController.text})؟',
             style: const TextStyle(color: Colors.white70)),
         actions: [
           TextButton(
@@ -155,7 +160,7 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
                 backgroundColor: DesignTokens.primaryGold),
-            child: const Text('تأكيد الدفع',
+            child: const Text('تأكيد التفعيل',
                 style: TextStyle(
                     color: Colors.black, fontWeight: FontWeight.bold)),
           ),
@@ -168,16 +173,11 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
     setState(() => _isLoading = true);
 
     try {
-      final userRef =
-          FirebaseFirestore.instance.collection('users').doc(user.uid);
-
-      await FirebaseFirestore.instance.runTransaction((transaction) async {
-        final userSnap = await transaction.get(userRef);
-        final gemsValue = userSnap.data()?['gems'] ?? 0;
-        final currentGems = gemsValue is num ? gemsValue.toInt() : 0;
-        if (currentGems < _familyCreationCost) throw Exception('رصيد غير كافٍ');
-        transaction
-            .update(userRef, {'gems': currentGems - _familyCreationCost});
+      // خصم تكلفة تأسيس العائلة يتم في السيرفر
+      await FirebaseFunctions.instance.httpsCallable('debitUserCurrency').call({
+        'currency': 'points',
+        'amount': _familyCreationCost,
+        'reason': 'family_creation',
       });
 
       final logoUrl =
@@ -237,10 +237,10 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.diamond,
+                      const Icon(Icons.circle,
                           color: Colors.blueAccent, size: 20),
                       const SizedBox(width: 10),
-                      Text('تكلفة التأسيس: $_familyCreationCost جوهرة',
+                      Text('تفعيل العائلة: $_familyCreationCost نقطة',
                           style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold)),
@@ -325,7 +325,7 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
                 _isLoading
                     ? const RoyalLoadingIndicator()
                     : AppTheme.gradientButton(
-                        text: 'دفع الجواهر وتأسيس العائلة',
+                        text: 'تفعيل العائلة بالنقاط',
                         onPressed: _submitRequest),
                 const SizedBox(height: 50),
               ],

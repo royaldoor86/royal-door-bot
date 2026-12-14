@@ -562,7 +562,7 @@ class _FamilyEventsPageState extends State<FamilyEventsPage> {
                   descController.text,
                   startTime,
                   endTime,
-                  {'coins': 100, 'gems': 10},
+                  {'stars': 100, 'points': 10},
                 );
                 Navigator.pop(ctx);
               },

@@ -1,0 +1,6 @@
+// Unity Library - inherits plugins from parent project
+// No plugins block needed - managed by parent
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}

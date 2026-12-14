@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'dart:ui' as ui;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -9,19 +8,15 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import '../models/user_model.dart';
 import '../models/rewards_models.dart';
-import '../models/vip_model.dart';
 import '../services/rewards_service.dart';
-import '../services/vip_service.dart';
-import '../features/rewards_stats_page.dart';
-import 'package:lottie/lottie.dart';
+
 import '../constants/rewards_constants.dart';
-import 'royal_rewards_marketplace_page.dart';
-import 'rewards_leaderboard_page.dart';
 import 'rewards_inbox_page.dart';
 import '../services/notifications_service.dart';
 import 'package:audioplayers/audioplayers.dart';
-import 'package:confetti/confetti.dart';
 import '../widgets/feature_lock_wrapper.dart';
+import 'support_center_page.dart';
+import '../widgets/purchase_feedback.dart';
 
 class RewardsPage extends StatefulWidget {
   const RewardsPage({super.key});
@@ -35,11 +30,17 @@ class _RewardsPageState extends State<RewardsPage>
   late AnimationController _rotationController;
   late AnimationController _pulseController;
   late AnimationController _waveController;
+  late AnimationController _coinRiseController;
+  late AnimationController _coinBurstController;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final RewardsService _rewardsService = RewardsService();
+  final GlobalKey _walletKey = GlobalKey();
+  final GlobalKey _royalOrbKey = GlobalKey();
   bool _isProcessing = false;
   late AudioPlayer _audioPlayer;
-  late ConfettiController _confettiController;
+  Timer? _countdownTimer;
+  bool _isCoinAnimating = false;
+  bool _isCoinBurstAnimating = false;
 
   @override
   void initState() {
@@ -56,13 +57,21 @@ class _RewardsPageState extends State<RewardsPage>
       duration: const Duration(seconds: 3),
       vsync: this,
     );
+    _coinRiseController = AnimationController(
+      duration: const Duration(milliseconds: 900),
+      vsync: this,
+    );
+    _coinBurstController = AnimationController(
+      duration: const Duration(milliseconds: 1700),
+      vsync: this,
+    );
     _rotationController.repeat();
     _pulseController.repeat(reverse: true);
     _waveController.repeat();
     _audioPlayer = AudioPlayer();
-    _confettiController = ConfettiController(
-      duration: const Duration(seconds: 3),
-    );
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
     _runRewardsLifecycle();
   }
 
@@ -74,7 +83,6 @@ class _RewardsPageState extends State<RewardsPage>
       await _rewardsService.processDueDailyRewardsForUser(
         user.uid,
         isManualActivation: false,
-        adWatched: false,
       );
     } catch (_) {}
   }
@@ -84,8 +92,10 @@ class _RewardsPageState extends State<RewardsPage>
     _rotationController.dispose();
     _pulseController.dispose();
     _waveController.dispose();
+    _coinRiseController.dispose();
+    _coinBurstController.dispose();
     _audioPlayer.dispose();
-    _confettiController.dispose();
+    _countdownTimer?.cancel();
     super.dispose();
   }
 
@@ -101,6 +111,11 @@ class _RewardsPageState extends State<RewardsPage>
     return NumberFormat.decimalPattern('ar').format(number);
   }
 
+  String _gemsToDinar(num gems) {
+    final dinar = (gems / 500) * 1500;
+    return '${_formatNumber(dinar)} د.ع';
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
@@ -108,7 +123,7 @@ class _RewardsPageState extends State<RewardsPage>
     return Directionality(
       textDirection: ui.TextDirection.rtl,
       child: FeatureLockWrapper(
-        lockField: 'isHarvestLocked',
+        lockField: 'isLoyaltyLocked',
         child: StreamBuilder<DocumentSnapshot>(
           stream: user != null
               ? _db.collection('users').doc(user.uid).snapshots()
@@ -145,9 +160,10 @@ class _RewardsPageState extends State<RewardsPage>
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                             colors: [
-                              Color(0xFF0F2027),
-                              Color(0xFF203A43),
-                              Color(0xFF2C5364),
+                              Color(0xFF071A2B),
+                              Color(0xFF0D3040),
+                              Color(0xFF164B55),
+                              Color(0xFF081827),
                             ],
                           ),
                         ),
@@ -155,22 +171,7 @@ class _RewardsPageState extends State<RewardsPage>
 
                       _buildStarField(),
 
-                      Align(
-                        alignment: Alignment.topCenter,
-                        child: ConfettiWidget(
-                          confettiController: _confettiController,
-                          blastDirectionality: BlastDirectionality.explosive,
-                          shouldLoop: false,
-                          colors: const [
-                            Colors.amber,
-                            Colors.orange,
-                            Colors.yellow,
-                            Colors.white,
-                          ],
-                          numberOfParticles: 50,
-                          gravity: 0.1,
-                        ),
-                      ),
+                      if (_isCoinBurstAnimating) _buildCoinBurstOverlay(),
 
                       SafeArea(
                         child: StreamBuilder<List<ActiveReward>>(
@@ -178,190 +179,110 @@ class _RewardsPageState extends State<RewardsPage>
                             userData.uid,
                           ),
                           builder: (context, rewardsSnapshot) {
-                            final activeRewards = rewardsSnapshot.data ?? [];
+                            final allRewards = rewardsSnapshot.data ?? [];
+                            final activeRewards = allRewards
+                                .where((reward) => reward.isActive)
+                                .where((reward) =>
+                                    !DateTime.now().isAfter(reward.endTime))
+                                .toList();
+                            final activePackagesCount = activeRewards.length;
                             double dailyGems = activeRewards.fold(
                               0,
                               (prev, item) => prev + item.dailyReward,
                             );
 
-                            return StreamBuilder<DocumentSnapshot>(
-                              stream: _db
-                                  .collection('users')
-                                  .doc(userData.uid)
-                                  .collection('harvest_status')
-                                  .doc('harvest')
-                                  .snapshots(),
-                              builder: (context, statusSnapshot) {
-                                final statusData = statusSnapshot.data?.data()
-                                    as Map<String, dynamic>?;
-                                // Calculate activation availability for Active Center Card (Visual only)
-                                bool isActiveStatus = false;
-                                if (statusData != null) {
-                                  final lastActivation =
-                                      statusData['lastActivation']
-                                          as Timestamp?;
-                                  if (lastActivation != null) {
-                                    final diff = DateTime.now().difference(
-                                      lastActivation.toDate(),
-                                    );
-                                    if (diff.inSeconds < 24 * 3600) {
-                                      isActiveStatus = true;
-                                    }
-                                  }
-                                }
+                            return Column(
+                              children: [
+                                // 1. TOP NAVIGATION (Advantages, Market, Stats)
+                                _buildTopNav(context),
 
-                                return Column(
-                                  children: [
-                                    // 1. TOP NAVIGATION (Advantages, Market, Stats)
-                                    _buildTopNav(context, userData),
-
-                                    if (isMaintenance)
-                                      Container(
-                                        width: double.infinity,
-                                        margin: const EdgeInsets.symmetric(
-                                          horizontal: 20,
-                                          vertical: 10,
-                                        ),
-                                        padding: const EdgeInsets.all(10),
-                                        decoration: BoxDecoration(
-                                          color: Colors.red.withValues(
-                                            alpha: 0.2,
-                                          ),
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                          border: Border.all(
-                                            color: Colors.red.withValues(
-                                              alpha: 0.5,
-                                            ),
-                                          ),
-                                        ),
-                                        child: const Row(
-                                          children: [
-                                            Icon(
-                                              Icons.warning,
-                                              color: Colors.redAccent,
-                                              size: 20,
-                                            ),
-                                            SizedBox(width: 10),
-                                            Text(
-                                              "النظام في وضع الصيانة حالياً. بعض الميزات معطلة.",
-                                              style: TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 11,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
+                                if (isMaintenance)
+                                  Container(
+                                    width: double.infinity,
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 20,
+                                      vertical: 10,
+                                    ),
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: Colors.red.withValues(
+                                        alpha: 0.2,
                                       ),
-
-                                    Expanded(
-                                      child: SingleChildScrollView(
-                                        physics: const BouncingScrollPhysics(),
-                                        child: Column(
-                                          children: [
-                                            const SizedBox(height: 10),
-                                            // 2. ROYAL TITLE
-                                            _buildRoyalTitle(),
-                                            const SizedBox(height: 30),
-
-                                            // 3. WALLET BALANCES
-                                            _buildWalletSection(userData),
-                                            const SizedBox(height: 40),
-
-                                            // 4. CENTRAL ROYAL ORB
-                                            _buildRoyalOrb(
-                                              dailyGems,
-                                              statusData,
-                                            ),
-                                            const SizedBox(height: 30),
-
-                                            // 5. ORB ACTIONS (Activation & Packages)
-                                            _buildOrbActions(
-                                              userData.uid,
-                                              statusData,
-                                              dailyGems,
-                                              isMaintenance,
-                                              userData,
-                                            ),
-                                            const SizedBox(height: 30),
-
-                                            // 6. ACTIVE REWARDS CENTER (New Royal Card)
-                                            _buildActiveCenterCard(
-                                              isActiveStatus,
-                                            ),
-                                            const SizedBox(height: 20),
-
-                                            // 7. MARKETPLACE CARD (ADDED BACK)
-                                            _buildMarketplacePromoCard(),
-                                            const SizedBox(height: 20),
-
-                                            // 8. HELP CENTER
-                                            _buildHelpCenterCard(),
-                                            const SizedBox(height: 20),
-
-                                            // 9. HARVEST HISTORY
-                                            _buildHarvestHistoryCard(
-                                              userData.uid,
-                                            ),
-                                            const SizedBox(height: 20),
-
-                                            // 10. COMPREHENSIVE STATISTICS DASHBOARD
-                                            _buildComprehensiveStatsCard(
-                                              userData.uid,
-                                            ),
-                                            const SizedBox(height: 20),
-
-                                            // 11. DETAILED STATISTICS
-                                            _buildStatisticsCard(userData.uid),
-                                            const SizedBox(height: 20),
-
-                                            // 12. ACHIEVEMENTS CARD
-                                            _buildAchievementsCard(
-                                              userData.uid,
-                                            ),
-                                            const SizedBox(height: 20),
-
-                                            // 13. VIP STATUS CARD
-                                            _buildVIPStatusCard(userData.uid),
-                                            const SizedBox(height: 20),
-
-                                            // 14. HARVEST COUNTDOWN TIMER
-                                            _buildHarvestCountdownTimer(
-                                              userData.uid,
-                                            ),
-                                            const SizedBox(height: 20),
-
-                                            // 15. SMART NOTIFICATIONS
-                                            _buildSmartNotificationsCard(
-                                              userData.uid,
-                                            ),
-                                            const SizedBox(height: 20),
-
-                                            // 16. LEADERBOARD CARD
-                                            _buildLeaderboardCard(),
-                                            const SizedBox(height: 20),
-
-                                            // 17. TIPS AND HINTS CARD
-                                            _buildTipsAndHintsCard(),
-                                            const SizedBox(height: 20),
-
-                                            // 18. TUTORIAL CARD
-                                            _buildTutorialCard(),
-                                            const SizedBox(height: 20),
-
-                                            // MISSED REWARD ALERT
-                                            _buildMissedRewardAlert(
-                                              userData.uid,
-                                            ),
-                                            const SizedBox(height: 60),
-                                          ],
+                                      borderRadius: BorderRadius.circular(
+                                        10,
+                                      ),
+                                      border: Border.all(
+                                        color: Colors.red.withValues(
+                                          alpha: 0.5,
                                         ),
                                       ),
                                     ),
-                                  ],
-                                );
-                              },
+                                    child: const Row(
+                                      children: [
+                                        Icon(
+                                          Icons.warning,
+                                          color: Colors.redAccent,
+                                          size: 20,
+                                        ),
+                                        SizedBox(width: 10),
+                                        Text(
+                                          "النظام في وضع الصيانة حالياً. بعض الميزات معطلة.",
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    physics: const BouncingScrollPhysics(),
+                                    child: Column(
+                                      children: [
+                                        const SizedBox(height: 10),
+                                        const SizedBox(height: 30),
+
+                                        // 3. WALLET BALANCES
+                                        _buildWalletSection(
+                                            userData, activePackagesCount),
+                                        const SizedBox(height: 40),
+
+                                        // 4. CENTRAL ROYAL ORB
+                                        _buildRoyalOrb(
+                                          dailyGems,
+                                          activePackagesCount,
+                                        ),
+                                        const SizedBox(height: 30),
+
+                                        // 4.5 NEXT GIFT COUNTDOWN
+                                        _buildNextGiftCountdown(activeRewards),
+                                        const SizedBox(height: 20),
+
+                                        // 5. ORB ACTIONS (Activation & Packages)
+                                        _buildOrbActions(
+                                          userData.uid,
+                                          isMaintenance,
+                                          userData,
+                                          activeRewards,
+                                        ),
+                                        const SizedBox(height: 30),
+
+                                        // 6. SMART NOTIFICATIONS
+                                        _buildSmartNotificationsCard(
+                                          userData.uid,
+                                        ),
+                                        const SizedBox(height: 20),
+
+                                        // 7. HELP CENTER
+                                        _buildHelpCenterCard(),
+                                        const SizedBox(height: 60),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
                             );
                           },
                         ),
@@ -373,6 +294,129 @@ class _RewardsPageState extends State<RewardsPage>
             );
           },
         ),
+      ),
+    );
+  }
+
+  Widget _buildNextGiftCountdown(List<ActiveReward> activeRewards) {
+    final now = DateTime.now();
+    DateTime? nextClaimAt;
+    var readyNow = false;
+
+    for (final reward in activeRewards) {
+      if (!reward.isActive || now.isAfter(reward.endTime)) continue;
+      if (reward.lastRewardDate == null) {
+        readyNow = true;
+        break;
+      }
+      final candidate =
+          reward.lastRewardDate!.add(const Duration(hours: 24));
+      if (!candidate.isAfter(now)) {
+        readyNow = true;
+        break;
+      }
+      if (nextClaimAt == null || candidate.isBefore(nextClaimAt)) {
+        nextClaimAt = candidate;
+      }
+    }
+
+    if (!readyNow && nextClaimAt == null) {
+      return const SizedBox.shrink();
+    }
+
+    final remaining = readyNow
+        ? Duration.zero
+        : nextClaimAt!.difference(now);
+    final progress = readyNow
+        ? 1.0
+        : (1 - remaining.inSeconds / const Duration(hours: 24).inSeconds)
+            .clamp(0.0, 1.0);
+    final hours = remaining.inHours;
+    final minutes = remaining.inMinutes % 60;
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 32),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: readyNow
+              ? Colors.greenAccent.withValues(alpha: 0.4)
+              : Colors.white10,
+        ),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: (readyNow ? Colors.greenAccent : Colors.amberAccent)
+                      .withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  readyNow ? Icons.card_giftcard_rounded : Icons.hourglass_top_rounded,
+                  color: readyNow ? Colors.greenAccent : Colors.amberAccent,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'الهدية التالية',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        fontFamily: 'Orbitron',
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      readyNow
+                          ? 'جاهزة للاستلام الآن'
+                          : 'متبقي $hours ساعة و $minutes دقيقة',
+                      style: TextStyle(
+                        color: readyNow
+                            ? Colors.greenAccent
+                            : Colors.white54,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                '${(progress * 100).toStringAsFixed(0)}%',
+                style: TextStyle(
+                  color: readyNow ? Colors.greenAccent : Colors.amberAccent,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  fontFamily: 'Orbitron',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 5,
+              backgroundColor: Colors.white.withValues(alpha: 0.08),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                readyNow ? Colors.greenAccent : Colors.amberAccent,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -416,7 +460,7 @@ class _RewardsPageState extends State<RewardsPage>
                 ),
                 SizedBox(height: 4),
                 Text(
-                  "تعرف على كيفية مضاعفة مكافآتك الملكية",
+                  "تعرف على كيفية زيادة هدايا الولاء الملكية",
                   style: TextStyle(color: Colors.white38, fontSize: 11),
                 ),
               ],
@@ -428,385 +472,6 @@ class _RewardsPageState extends State<RewardsPage>
               Icons.arrow_forward_ios,
               color: Colors.white24,
               size: 16,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHarvestHistoryCard(String uid) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
-      margin: const EdgeInsets.symmetric(horizontal: 20),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white10),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.cyanAccent.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: const Icon(
-              Icons.history,
-              color: Colors.cyanAccent,
-              size: 24,
-            ),
-          ),
-          const SizedBox(width: 15),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "سجل المكافآت",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    fontFamily: 'Orbitron',
-                  ),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  "عرض تاريخ مكافآتك الملكية السابقة",
-                  style: TextStyle(color: Colors.white38, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            onPressed: () => _showHarvestHistoryDialog(uid),
-            icon: const Icon(
-              Icons.arrow_forward_ios,
-              color: Colors.white24,
-              size: 16,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showHarvestHistoryDialog(String uid) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF0F2027),
-        title: const Text(
-          'سجل المكافآت 📊',
-          style: TextStyle(
-            color: Colors.cyanAccent,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          height: 400,
-          child: StreamBuilder<QuerySnapshot>(
-            stream: _db
-                .collection('users')
-                .doc(uid)
-                .collection('harvest_stats')
-                .where('type', isEqualTo: 'harvest')
-                .orderBy('timestamp', descending: true)
-                .limit(20)
-                .snapshots(),
-            builder: (context, snapshot) {
-              if (!snapshot.hasData) {
-                return const Center(
-                  child: CircularProgressIndicator(color: Colors.cyanAccent),
-                );
-              }
-              if (snapshot.data!.docs.isEmpty) {
-                return const Center(
-                  child: Text(
-                    'لا يوجد سجل مكافآت ملكية بعد',
-                    style: TextStyle(color: Colors.white38),
-                  ),
-                );
-              }
-              return ListView.builder(
-                itemCount: snapshot.data!.docs.length,
-                itemBuilder: (context, index) {
-                  final doc = snapshot.data!.docs[index];
-                  final data = doc.data() as Map<String, dynamic>;
-                  final amount = data['amount'] ?? 0;
-                  final timestamp = data['timestamp'] as Timestamp?;
-                  final date = timestamp != null
-                      ? DateFormat(
-                          'yyyy/MM/dd HH:mm',
-                        ).format(timestamp.toDate())
-                      : 'غير معروف';
-                  return ListTile(
-                    leading: const Icon(
-                      Icons.diamond,
-                      color: Colors.cyanAccent,
-                      size: 20,
-                    ),
-                    title: Text(
-                      '+${_formatNumber(amount)} جوهرة',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    subtitle: Text(
-                      date,
-                      style: const TextStyle(
-                        color: Colors.white38,
-                        fontSize: 12,
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إغلاق', style: TextStyle(color: Colors.white24)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatisticsCard(String uid) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
-      margin: const EdgeInsets.symmetric(horizontal: 20),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white10),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.greenAccent.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: const Icon(
-              Icons.bar_chart,
-              color: Colors.greenAccent,
-              size: 24,
-            ),
-          ),
-          const SizedBox(width: 15),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "إحصائيات مفصلة",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    fontFamily: 'Orbitron',
-                  ),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  "عرض إجمالي مكافآتك الملكية منذ البداية",
-                  style: TextStyle(color: Colors.white38, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            onPressed: () => _showStatisticsDialog(uid),
-            icon: const Icon(
-              Icons.arrow_forward_ios,
-              color: Colors.white24,
-              size: 16,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showStatisticsDialog(String uid) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF0F2027),
-        title: const Text(
-          'إحصائيات مفصلة �',
-          style: TextStyle(
-            color: Colors.greenAccent,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          height: 500,
-          child: FutureBuilder<QuerySnapshot>(
-            future: _db
-                .collection('users')
-                .doc(uid)
-                .collection('harvest_stats')
-                .orderBy('timestamp', descending: true)
-                .limit(1000)
-                .get(),
-            builder: (context, snapshot) {
-              if (!snapshot.hasData) {
-                return const Center(
-                  child: CircularProgressIndicator(color: Colors.greenAccent),
-                );
-              }
-
-              final docs = snapshot.data!.docs;
-              if (docs.isEmpty) {
-                return const Center(
-                  child: Text(
-                    'لا توجد بيانات مكافآت ملكية بعد',
-                    style: TextStyle(color: Colors.white70),
-                  ),
-                );
-              }
-
-              double totalHarvest = 0;
-              int harvestCount = 0;
-              double maxHarvest = 0;
-              List<double> harvestValues = [];
-
-              for (var doc in docs) {
-                final data = doc.data() as Map<String, dynamic>;
-                if (data['type'] == 'harvest') {
-                  final amount = (data['amount'] as num).toDouble();
-                  totalHarvest += amount;
-                  harvestCount++;
-                  harvestValues.add(amount);
-                  if (amount > maxHarvest) maxHarvest = amount;
-                }
-              }
-
-              final avgHarvest =
-                  harvestCount > 0 ? totalHarvest / harvestCount : 0;
-
-              return SingleChildScrollView(
-                child: Column(
-                  children: [
-                    _statItem(
-                      'إجمالي المكافآت',
-                      _formatNumber(totalHarvest),
-                      Icons.account_balance_wallet,
-                      Colors.greenAccent,
-                    ),
-                    _statItem(
-                      'عدد مرات المكافآت',
-                      harvestCount.toString(),
-                      Icons.history,
-                      Colors.blueAccent,
-                    ),
-                    _statItem(
-                      'أعلى مكافأة',
-                      _formatNumber(maxHarvest),
-                      Icons.trending_up,
-                      Colors.amber,
-                    ),
-                    _statItem(
-                      'متوسط المكافآت',
-                      _formatNumber(avgHarvest),
-                      Icons.analytics,
-                      Colors.purpleAccent,
-                    ),
-                    const SizedBox(height: 20),
-                    const Divider(color: Colors.white10),
-                    const SizedBox(height: 20),
-                    const Text(
-                      'رسم بياني للمكافآت الملكية',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 15),
-                    SizedBox(
-                      height: 150,
-                      child: _buildHarvestChart(harvestValues),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إغلاق', style: TextStyle(color: Colors.white24)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHarvestChart(List<double> values) {
-    if (values.isEmpty) {
-      return const Center(
-        child: Text('لا توجد بيانات', style: TextStyle(color: Colors.white38)),
-      );
-    }
-
-    final maxValue = values.reduce((a, b) => a > b ? a : b);
-    final chartValues = values.take(10).toList(); // Show last 10 harvests
-
-    return CustomPaint(
-      size: const Size(double.infinity, 150),
-      painter: _HarvestChartPainter(chartValues, maxValue),
-    );
-  }
-
-  Widget _statItem(String label, String value, IconData icon, Color color) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(width: 15),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(color: Colors.white38, fontSize: 12),
-                ),
-                Text(
-                  value,
-                  style: TextStyle(
-                    color: color,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    fontFamily: 'Orbitron',
-                  ),
-                ),
-              ],
             ),
           ),
         ],
@@ -854,7 +519,7 @@ class _RewardsPageState extends State<RewardsPage>
                 ),
                 SizedBox(height: 4),
                 Text(
-                  "تفعيل تنبيهات قبل وقت المكافآت الملكية",
+                  "تفعيل تنبيهات قبل وقت هدايا الولاء الملكية",
                   style: TextStyle(color: Colors.white38, fontSize: 11),
                 ),
               ],
@@ -873,10 +538,29 @@ class _RewardsPageState extends State<RewardsPage>
     );
   }
 
-  void _showSmartNotificationsDialog(String uid) {
+  Future<void> _showSmartNotificationsDialog(String uid) async {
+    final isScheduled =
+        await NotificationsService.isHarvestReminderScheduled();
+    DateTime? nextAt;
+    try {
+      final settingsDoc = await _db
+          .collection('users')
+          .doc(uid)
+          .collection('settings')
+          .doc('rewards_notifications')
+          .get();
+      final settings = settingsDoc.data();
+      if (settings?['smartNotificationsEnabled'] == true) {
+        nextAt =
+            (settings?['nextNotificationAt'] as Timestamp?)?.toDate();
+      }
+    } catch (_) {}
+    if (!mounted) return;
+
+    final enabled = isScheduled;
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF0F2027),
         title: const Text(
           'تنبيهات ذكية 🔔',
@@ -889,11 +573,40 @@ class _RewardsPageState extends State<RewardsPage>
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  enabled
+                      ? Icons.notifications_active
+                      : Icons.notifications_off_outlined,
+                  color: enabled ? Colors.greenAccent : Colors.white38,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  enabled ? 'التنبيهات مفعّلة' : 'التنبيهات غير مفعّلة',
+                  style: TextStyle(
+                    color: enabled ? Colors.greenAccent : Colors.white70,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            if (enabled && nextAt != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'موعد التنبيه القادم: ${_formatDateTime(nextAt)}',
+                style: const TextStyle(color: Colors.white54, fontSize: 11),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            const SizedBox(height: 14),
             const Text(
-              'تفعيل التنبيهات الذكية سيقوم بإرسال إشعار قبل انتهاء وقت المكافآت الملكية بـ 30 دقيقة.',
+              'سيصلك إشعار على جهازك عند جاهزية هدية الولاء بعد 24 ساعة من آخر استلام.',
               style: TextStyle(color: Colors.white70),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
             const Text(
               'الميزات:',
               style: TextStyle(
@@ -903,45 +616,151 @@ class _RewardsPageState extends State<RewardsPage>
             ),
             const SizedBox(height: 10),
             _notificationFeature(
-              'تنبيه قبل 30 دقيقة من وقت المكافآت الملكية',
+              'إشعار عند جاهزية هدية الولاء بعد 24 ساعة',
               Icons.timer,
             ),
             _notificationFeature(
-              'تنبيه قبل 1 ساعة من وقت المكافآت الملكية',
-              Icons.access_time,
-            ),
-            _notificationFeature('تنبيه عند اقتراب وقت المكافآت', Icons.alarm),
+                'حفظ تفضيل التنبيهات لحسابك', Icons.cloud_done),
           ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('إغلاق', style: TextStyle(color: Colors.white24)),
           ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('تم تفعيل التنبيهات الذكية ✅'),
-                  backgroundColor: Colors.green,
+          if (enabled)
+            ElevatedButton(
+              onPressed: () => _disableSmartNotifications(uid, dialogContext),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent.withValues(alpha: 0.8),
+              ),
+              child: const Text(
+                'إيقاف',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
                 ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.orangeAccent,
-            ),
-            child: const Text(
-              'تفعيل الآن',
-              style: TextStyle(
-                color: Colors.black,
-                fontWeight: FontWeight.bold,
+              ),
+            )
+          else
+            ElevatedButton(
+              onPressed: () => _enableSmartNotifications(uid, dialogContext),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orangeAccent,
+              ),
+              child: const Text(
+                'تفعيل الآن',
+                style: TextStyle(
+                  color: Colors.black,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
+  }
+
+  Future<void> _enableSmartNotifications(
+      String uid, BuildContext dialogContext) async {
+    try {
+      var nextNotificationAt = DateTime.now().add(const Duration(hours: 24));
+      final activeRewards = await _db
+          .collection('users')
+          .doc(uid)
+          .collection(RewardsConstants.collectionActiveRewards)
+          .where('status', isEqualTo: 'active')
+          .get();
+
+      for (final doc in activeRewards.docs) {
+        final lastRewardDate =
+            (doc.data()['lastRewardDate'] as Timestamp?)?.toDate();
+        if (lastRewardDate != null) {
+          final candidate = lastRewardDate.add(const Duration(hours: 24));
+          if (candidate.isAfter(DateTime.now()) &&
+              candidate.isBefore(nextNotificationAt)) {
+            nextNotificationAt = candidate;
+          }
+        }
+      }
+
+      final scheduled = await NotificationsService.scheduleHarvestReminder(
+        scheduledAt: nextNotificationAt,
+      );
+      if (!scheduled) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'تعذر جدولة التنبيه — تأكد من السماح بالإشعارات من إعدادات الجهاز'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+        return;
+      }
+
+      await _db
+          .collection('users')
+          .doc(uid)
+          .collection('settings')
+          .doc('rewards_notifications')
+          .set({
+        'smartNotificationsEnabled': true,
+        'nextNotificationAt': Timestamp.fromDate(nextNotificationAt),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      if (!mounted) return;
+      if (dialogContext.mounted) Navigator.pop(dialogContext);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              'تم تفعيل التنبيهات وجدولتها — موعدها: ${_formatDateTime(nextNotificationAt)}'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تعذر تفعيل التنبيهات: $error'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
+  }
+
+  Future<void> _disableSmartNotifications(
+      String uid, BuildContext dialogContext) async {
+    try {
+      await NotificationsService.cancelHarvestReminder();
+      await _db
+          .collection('users')
+          .doc(uid)
+          .collection('settings')
+          .doc('rewards_notifications')
+          .set({
+        'smartNotificationsEnabled': false,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      if (!mounted) return;
+      if (dialogContext.mounted) Navigator.pop(dialogContext);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تم إيقاف تنبيهات هدايا الولاء'),
+          backgroundColor: Colors.orangeAccent,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تعذر إيقاف التنبيهات: $error'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   Widget _notificationFeature(String text, IconData icon) {
@@ -962,79 +781,7 @@ class _RewardsPageState extends State<RewardsPage>
     );
   }
 
-  Widget _buildMarketplacePromoCard() {
-    return GestureDetector(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const RoyalRewardsMarketplacePage()),
-      ),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 20),
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF1E3C72), Color(0xFF2A5298)],
-          ),
-          borderRadius: BorderRadius.circular(25),
-          border: Border.all(
-            color: Colors.blueAccent.withValues(alpha: 0.3),
-            width: 1.5,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.2),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.storefront_rounded,
-                color: Colors.amber,
-                size: 30,
-              ),
-            ),
-            const SizedBox(width: 20),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "سوق بيع الباقات الملكية",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    "اعرض باقاتك للبيع أو اشترِ باقات بأسعار مميزة",
-                    style: TextStyle(color: Colors.white70, fontSize: 11),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(
-              Icons.arrow_forward_ios,
-              color: Colors.white54,
-              size: 18,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTopNav(BuildContext context, UserModel userData) {
+  Widget _buildTopNav(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       child: Row(
@@ -1045,13 +792,6 @@ class _RewardsPageState extends State<RewardsPage>
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  _navActionIcon(
-                    Icons.refresh,
-                    () => setState(() {}),
-                    size: 22,
-                    color: Colors.white70,
-                  ),
-                  const SizedBox(width: 5),
                   _navActionIcon(
                     Icons.mail_outline_rounded,
                     () => Navigator.push(
@@ -1064,43 +804,13 @@ class _RewardsPageState extends State<RewardsPage>
                     color: Colors.white70,
                   ),
                   const SizedBox(width: 5),
-                  _navActionIcon(
-                    Icons.card_giftcard_rounded,
-                    () => _showGiftingDialog(userData),
-                    size: 22,
-                    color: Colors.pinkAccent,
-                  ),
-                  const SizedBox(width: 5),
-                  _navActionIcon(
-                    Icons.emoji_events_outlined,
-                    () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const RewardsLeaderboardPage(),
-                      ),
-                    ),
-                    size: 22,
-                    color: Colors.amber,
-                  ),
-                  const SizedBox(width: 5),
-                  _navActionIcon(
-                    Icons.storefront_rounded,
-                    () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const RoyalRewardsMarketplacePage(),
-                      ),
-                    ),
-                    size: 22,
-                    color: Colors.amber,
-                  ),
                 ],
               ),
             ),
           ),
           const SizedBox(width: 10),
           const Text(
-            "المكافآت الملكية",
+            "مكافآت الولاء الملكية",
             style: TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.bold,
@@ -1110,19 +820,16 @@ class _RewardsPageState extends State<RewardsPage>
           ),
           const SizedBox(width: 10),
           _navActionIcon(
-            Icons.bar_chart_rounded,
-            () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const RewardsStatsPage()),
-            ),
-            size: 24,
-            color: Colors.amber,
-          ),
-          _navActionIcon(
             Icons.arrow_forward_ios,
             () => Navigator.pop(context),
             size: 18,
             color: Colors.white,
+          ),
+          _navActionIcon(
+            Icons.info_outline,
+            _showRoyalRewardsNotice,
+            size: 19,
+            color: Colors.white70,
           ),
         ],
       ),
@@ -1143,555 +850,154 @@ class _RewardsPageState extends State<RewardsPage>
     );
   }
 
-  Widget _buildActiveCenterCard(bool isActive) {
+  void _showRoyalRewardsNotice() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('تنبيه مكافآت الولاء الملكية'),
+        content: const Text(
+          'النقاط والعملات وهدايا الولاء الملكية مجانية وافتراضية داخل التطبيق فقط. يحصل المستخدم عليها من نشاطه داخل التطبيق، مثل تسجيل الدخول وتوثيق البريد الإلكتروني ورقم الهاتف، ويمكن استخدامها لاستلام هدايا وموضوعات داخل التطبيق فقط. لا تملك أي قيمة نقدية خارج التطبيق، ولا يمكن سحبها أو استبدالها بأموال. التطبيق لا يستهدف الأطفال دون سن 13 عاماً.',
+          textAlign: TextAlign.right,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('فهمت'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWalletSection(UserModel userData, int activePackagesCount) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-      padding: const EdgeInsets.all(20),
+      key: _walletKey,
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
           colors: [
-            const Color(0xFF004D40).withValues(alpha: 0.4),
-            const Color(0xFF00251A).withValues(alpha: 0.6),
+            const Color(0xFF1E3A8A).withValues(alpha: 0.7),
+            const Color(0xFF3B82F6).withValues(alpha: 0.5),
+            const Color(0xFF1E40AF).withValues(alpha: 0.7),
           ],
         ),
-        borderRadius: BorderRadius.circular(25),
-        border: Border.all(
-          color: Colors.tealAccent.withValues(alpha: 0.3),
-          width: 1.5,
-        ),
+        borderRadius: BorderRadius.circular(16),
+        border:
+            Border.all(color: Colors.white.withValues(alpha: 0.15), width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.26),
+            color: Colors.blue.withValues(alpha: 0.2),
             blurRadius: 15,
             offset: const Offset(0, 5),
           ),
         ],
       ),
-      child: Column(
+      child: Row(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.verified_user,
-                  color: Colors.amber,
-                  size: 20,
-                ),
-              ),
-              const Text(
-                "مركز المكافآت النشط",
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  fontFamily: 'Orbitron',
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.greenAccent.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: Colors.greenAccent.withValues(alpha: 0.5),
-                  ),
-                ),
-                child: Row(
+          // Gems - Prominent
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
                     Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: Colors.greenAccent,
-                        shape: BoxShape.circle,
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(8),
                       ),
+                      child: const Icon(Icons.diamond,
+                          color: Colors.amber, size: 16),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     const Text(
-                      "نشط",
-                      style: TextStyle(
-                        color: Colors.greenAccent,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      "الجواهر",
+                      style: TextStyle(color: Colors.white70, fontSize: 11),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 15),
-          const Text(
-            "لماذا المكافآت النشطة؟ ✨",
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            "طوّر محفظتك الرقمية للحصول على عوائد دورية تراكمية. استبدل جواهرك الآن لتفعيل ميزة \"النمو التلقائي\" واستمتع بمكافآت حصرية تضاف إلى رصيدك كل 30 يوماً.",
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white70, fontSize: 11, height: 1.4),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: const Column(
-                    children: [
-                      Text(
-                        "إجمالي المكافآت",
-                        style: TextStyle(color: Colors.white54, fontSize: 10),
-                      ),
-                      SizedBox(height: 5),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.diamond,
-                            color: Colors.cyanAccent,
-                            size: 14,
-                          ),
-                          SizedBox(width: 5),
-                          Text(
-                            "جارية",
-                            style: TextStyle(
-                              color: Colors.greenAccent,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 15),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: const Column(
-                    children: [
-                      Text(
-                        "التحديث القادم",
-                        style: TextStyle(color: Colors.white54, fontSize: 10),
-                      ),
-                      SizedBox(height: 5),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.timer_outlined,
-                            color: Colors.cyanAccent,
-                            size: 14,
-                          ),
-                          SizedBox(width: 5),
-                          Text(
-                            "خلال 30 يوم",
-                            style: TextStyle(
-                              color: Colors.cyanAccent,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              fontFamily: 'Orbitron',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRoyalTitle() {
-    return Column(
-      children: [
-        ShaderMask(
-          shaderCallback: (bounds) => const LinearGradient(
-            colors: [Colors.amber, Colors.orangeAccent, Colors.amber],
-          ).createShader(bounds),
-          child: const Text(
-            "المكافآت الملكية",
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 32,
-              fontWeight: FontWeight.w900,
-              fontFamily: 'Orbitron',
-              letterSpacing: 2,
-            ),
-          ),
-        ),
-        const Text(
-          "نظام المكافآت الملكية المتطور",
-          style: TextStyle(
-            color: Colors.white54,
-            fontSize: 13,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildWalletSection(UserModel userData) {
-    // حساب النجوم بناءً على سعر الجواهر (1 جوهرة = 2.6 نجمة)
-    const gemsToStarsRate = 2.6;
-    final calculatedStars = (userData.rewardGems * gemsToStarsRate).toInt();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        children: [
-          Expanded(
-            child: _glassWalletCard(
-              "النجوم الملكية",
-              _formatNumber(calculatedStars),
-              Icons.stars,
-              Colors.amber,
-            ),
-          ),
-          const SizedBox(width: 15),
-          Expanded(
-            child: _glassWalletCard(
-              "الجواهر الملكية",
-              _formatNumber(userData.rewardGems),
-              Icons.diamond,
-              Colors.cyanAccent,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _glassWalletCard(
-    String label,
-    String value,
-    IconData icon,
-    Color color,
-  ) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.05),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: color.withValues(alpha: 0.3), width: 1.5),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, color: color, size: 18),
-                  const SizedBox(width: 8),
-                  Text(
-                    label,
-                    style: const TextStyle(color: Colors.white70, fontSize: 11),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              FittedBox(
-                child: Text(
-                  value,
+                const SizedBox(height: 6),
+                Text(
+                  _formatNumber(userData.loyaltyGems.toDouble()),
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: Colors.amber,
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
                     fontFamily: 'Orbitron',
                   ),
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          // Dinar Value & Active Packages
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.inventory_2_outlined,
+                        color: Colors.white70, size: 14),
+                    const SizedBox(width: 6),
+                    Text(
+                      "$activePackagesCount باقة",
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              // الدينار العراقي
+              Text(
+                '${_formatNumber(userData.loyaltyDinarBalance)} د.ع',
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildRoyalOrb(double dailyGems, Map<String, dynamic>? statusData) {
+  Widget _buildRoyalOrb(double dailyGems, int activePackagesCount) {
     return Center(
+      key: _royalOrbKey,
       child: AnimatedBuilder(
         animation: _pulseController,
         builder: (context, child) {
-          bool isWaiting = false;
-          double progress = 0;
-          if (statusData != null) {
-            final lastActivation = statusData['lastActivation'] as Timestamp?;
-            if (lastActivation != null) {
-              final diff = DateTime.now().difference(lastActivation.toDate());
-              if (diff.inSeconds < 24 * 3600) {
-                isWaiting = true;
-                progress = diff.inSeconds / (24 * 3600);
-              }
-            }
-          }
-
-          return Container(
-            width: 280,
-            height: 280,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: (isWaiting ? Colors.orange : Colors.purpleAccent)
-                      .withValues(alpha: 0.3 * _pulseController.value),
-                  blurRadius: 50,
-                  spreadRadius: 15,
-                ),
-                BoxShadow(
-                  color: (isWaiting ? Colors.orange : Colors.purpleAccent)
-                      .withValues(alpha: 0.1),
-                  blurRadius: 80,
-                  spreadRadius: 30,
-                ),
-              ],
-            ),
+          return SizedBox(
+            width: 320,
+            height: 320,
             child: Stack(
               alignment: Alignment.center,
               children: [
-                // Outer Glow Ring
-                AnimatedBuilder(
-                  animation: _rotationController,
-                  builder: (context, child) => Transform.rotate(
-                    angle: -_rotationController.value * 2 * math.pi,
-                    child: Container(
-                      width: 270,
-                      height: 270,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color:
-                              (isWaiting ? Colors.orange : Colors.purpleAccent)
-                                  .withValues(alpha: 0.2),
-                          width: 1,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // Progress Ring
-                if (isWaiting)
-                  Positioned.fill(
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: CircularProgressIndicator(
-                        value: progress,
-                        strokeWidth: 4,
-                        backgroundColor: Colors.white10,
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          Colors.orangeAccent,
-                        ),
-                      ),
-                    ),
-                  ),
-                // Rotating Ring with Particles
-                AnimatedBuilder(
-                  animation: _rotationController,
-                  builder: (context, child) => Transform.rotate(
-                    angle: _rotationController.value * 2 * math.pi,
-                    child: Container(
-                      width: 250,
-                      height: 250,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white10, width: 2),
-                      ),
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            top: 0,
-                            left: 125,
-                            child: Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: Colors.amber,
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.amber.withValues(alpha: 0.5),
-                                    blurRadius: 10,
-                                    spreadRadius: 5,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            bottom: 0,
-                            right: 125,
-                            child: Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: Colors.cyanAccent,
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.cyanAccent.withValues(
-                                      alpha: 0.5,
-                                    ),
-                                    blurRadius: 8,
-                                    spreadRadius: 3,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                // Main Orb with 3D Effect
-                Container(
-                  width: 200,
-                  height: 200,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: isWaiting
-                          ? [
-                              const Color(0xFF232526),
-                              const Color(0xFF414345),
-                              const Color(0xFF232526),
-                            ] // Dull Gray for waiting
-                          : [
-                              const Color(0xFF16222A),
-                              const Color(0xFF3A6073),
-                              const Color(0xFF16222A),
-                            ], // Active Blue
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: isWaiting
-                            ? Colors.orange.withValues(alpha: 0.3)
-                            : Colors.purpleAccent.withValues(alpha: 0.4),
-                        blurRadius: 20,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: ClipOval(
-                    child: AnimatedBuilder(
-                      animation: _waveController,
-                      builder: (context, child) => CustomPaint(
-                        painter: WavePainter(
-                          animationValue: _waveController.value,
-                          color: isWaiting
-                              ? Colors.grey.withValues(alpha: 0.3)
-                              : Colors.purpleAccent.withValues(alpha: 0.4),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // Inner Glow
-                Container(
-                  width: 180,
-                  height: 180,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        (isWaiting ? Colors.orange : Colors.purpleAccent)
-                            .withValues(alpha: 0.1),
-                        Colors.transparent,
-                      ],
-                      stops: const [0, 1],
-                    ),
-                  ),
-                ),
-                // Text
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _formatNumber(dailyGems),
-                      style: TextStyle(
-                        color: isWaiting ? Colors.white38 : Colors.white,
-                        fontSize: 36,
-                        fontWeight: FontWeight.w900,
-                        fontFamily: 'Orbitron',
-                        shadows: [
-                          Shadow(
-                            color: (isWaiting
-                                    ? Colors.orange
-                                    : Colors.purpleAccent)
-                                .withValues(alpha: 0.5),
-                            blurRadius: 10,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      isWaiting ? "جاري التجهيز" : "جاهز للمكافآت الملكية",
-                      style: TextStyle(
-                        color: isWaiting ? Colors.white24 : Colors.greenAccent,
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        shadows: [
-                          Shadow(
-                            color:
-                                (isWaiting ? Colors.orange : Colors.greenAccent)
-                                    .withValues(alpha: 0.5),
-                            blurRadius: 5,
-                            offset: const Offset(0, 1),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (isWaiting)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          "${(progress * 100).toInt()}% مكتمل",
-                          style: const TextStyle(
-                            color: Colors.orangeAccent,
-                            fontSize: 11,
-                            fontFamily: 'Orbitron',
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+                // الحلقة الخارجية المقسمة من المرجع
+                _buildGlowingRing(300),
+                // حلقة الدائرة الوسطى الشفافة
+                _buildShadowCircle(226, 0, 0.10, false),
+                // خمس كوينزات موزعة حول الدائرة الوسطى
+                _buildRotatingCoins(false),
+                // الدائرة الداخلية الزرقاء
+                _buildWaterCircle(168, dailyGems, activePackagesCount),
               ],
             ),
           );
@@ -1700,49 +1006,307 @@ class _RewardsPageState extends State<RewardsPage>
     );
   }
 
+  // الدائرة مع الظلال الغامقة
+  Widget _buildShadowCircle(
+      double size, double progress, double baseAlpha, bool isWaiting) {
+    final shadowIntensity = baseAlpha + (progress * 0.3);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.black.withValues(alpha: shadowIntensity),
+        border: Border.all(
+          color: (isWaiting ? Colors.orange : Colors.purple)
+              .withValues(alpha: 0.4),
+          width: 2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: (isWaiting ? Colors.orange : Colors.purple)
+                .withValues(alpha: 0.3),
+            blurRadius: 25,
+            spreadRadius: 8,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // الحلقة المضيئة الخارجية المقسمة
+  Widget _buildGlowingRing(double size) {
+    return AnimatedBuilder(
+      animation: Listenable.merge([_pulseController, _rotationController]),
+      builder: (context, child) {
+        final pulseScale = 1 + (_pulseController.value * 0.018);
+        return Transform.scale(
+          scale: pulseScale,
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: CustomPaint(
+              painter: SegmentedRoyalRingPainter(
+                pulse: _pulseController.value,
+                rotation: _rotationController.value,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildWaterCircle(
+    double size,
+    double dailyGems,
+    int activePackagesCount,
+  ) {
+    const fillProgress = 0.55;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.blue.withValues(alpha: 0.82),
+            Colors.cyan.withValues(alpha: 0.66),
+            Colors.purple.withValues(alpha: 0.54),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.3),
+          width: 2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.blue.withValues(alpha: 0.4),
+            blurRadius: 20,
+            spreadRadius: 8,
+          ),
+        ],
+      ),
+      child: ClipOval(
+        child: Stack(
+          children: [
+            AnimatedBuilder(
+              animation: _waveController,
+              builder: (context, child) => CustomPaint(
+                painter: WaterWavePainter(
+                  animationValue: _waveController.value,
+                  progress: fillProgress,
+                  color: Colors.white.withValues(alpha: 0.3),
+                ),
+                size: Size(size, size),
+              ),
+            ),
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    "إجمالي الهدايا اليومية",
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '${_formatNumber(dailyGems)} د.ع',
+                      maxLines: 1,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                        fontFamily: 'Orbitron',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '$activePackagesCount باقات نشطة',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // خمس عملات ذهبية تدور حول الدائرة الوسطى
+  Widget _buildRotatingCoins(bool isWaiting) {
+    return SizedBox(
+      width: 320,
+      height: 320,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_rotationController, _coinRiseController]),
+        builder: (context, child) {
+          return Stack(
+            alignment: Alignment.center,
+            children: List.generate(5, (index) {
+              final orbitAngle = (_rotationController.value * 2 * math.pi) +
+                  (index * 2 * math.pi / 5);
+              const orbitRadius = 112.0;
+              final baseX = math.cos(orbitAngle) * orbitRadius;
+              final baseY = math.sin(orbitAngle) * orbitRadius;
+
+              if (_isCoinAnimating) {
+                final progress = _coinRiseController.value;
+                final gatherX = baseX * (1 - progress);
+                final gatherY = baseY * (1 - progress);
+                final lift = -70 * progress;
+                final scale = 1 + (0.42 * progress);
+                return Transform.translate(
+                  offset: Offset(gatherX, gatherY + lift),
+                  child: Transform.scale(
+                    scale: scale,
+                    child: Transform.rotate(
+                      angle: progress * math.pi * 3,
+                      child: Opacity(
+                        opacity: (1 - progress * 0.15).clamp(0.0, 1.0),
+                        child: _buildGoldCoin(),
+                      ),
+                    ),
+                  ),
+                );
+              }
+
+              return Transform.translate(
+                offset: Offset(baseX, baseY),
+                child: Transform.rotate(
+                  angle: orbitAngle + math.pi / 2,
+                  child: _buildGoldCoin(),
+                ),
+              );
+            }),
+          );
+        },
+      ),
+    );
+  }
+
+  // عملة ذهبية مفصلة
+  Widget _buildGoldCoin() {
+    return Container(
+      width: 18,
+      height: 18,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          colors: [
+            Colors.amber.shade50,
+            Colors.amber.shade200,
+            Colors.amber.shade400,
+            Colors.orange.shade700,
+          ],
+          stops: const [0.0, 0.25, 0.65, 1.0],
+        ),
+        border: Border.all(color: Colors.amber.shade700, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.amber.withValues(alpha: 0.55),
+            blurRadius: 7,
+            spreadRadius: 1,
+          ),
+        ],
+      ),
+      child: Center(
+        child: Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.amber.shade800, width: 0.8),
+          ),
+          child: Center(
+            child: Text(
+              'د',
+              style: TextStyle(
+                color: Colors.amber.shade900,
+                fontSize: 7,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildOrbActions(
     String uid,
-    Map<String, dynamic>? statusData,
-    double dailyGems,
     bool isMaintenance,
     UserModel userData,
+    List<ActiveReward> activeRewards,
   ) {
     return AnimatedBuilder(
       animation: _pulseController,
       builder: (context, child) {
-        bool isWaiting = false;
-        if (statusData != null) {
-          final lastActivation = statusData['lastActivation'] as Timestamp?;
-          if (lastActivation != null) {
-            final diff = DateTime.now().difference(lastActivation.toDate());
-            if (diff.inSeconds < 24 * 3600) isWaiting = true;
-          }
-        }
-
-        bool canActivate =
-            !isWaiting && (dailyGems > 0) && !isMaintenance && !_isProcessing;
+        final now = DateTime.now();
+        final readyRewards = activeRewards.where((reward) {
+          if (!reward.isActive || now.isAfter(reward.endTime)) return false;
+          if (reward.lastRewardDate == null) return true;
+          return !now
+              .isBefore(reward.lastRewardDate!.add(const Duration(hours: 24)));
+        }).toList();
+        final hasActiveRewards = activeRewards.any(
+          (reward) => reward.isActive && !now.isAfter(reward.endTime),
+        );
+        final ownedPackageIds = activeRewards
+            .where((reward) => reward.isActive && !now.isAfter(reward.endTime))
+            .map((reward) =>
+                reward.metadata?['loyaltyPackageId']?.toString() ?? '')
+            .where((id) => id.isNotEmpty)
+            .toSet();
+        final canActivate =
+            readyRewards.isNotEmpty && !isMaintenance && !_isProcessing;
 
         return Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             _actionButton(
-              icon: isWaiting
-                  ? Icons.timer_outlined
-                  : (_isProcessing ? Icons.sync : Icons.bolt),
-              label: isWaiting
-                  ? "انتظار"
-                  : (_isProcessing ? "جاري..." : "تفعيل العداد"),
-              color: isWaiting ? Colors.orangeAccent : Colors.deepPurpleAccent,
-              onTap: !canActivate ? null : () => _onActivateWithAd(uid),
-              countdown: isWaiting ? _getCountdownText(statusData) : null,
+              icon: _isProcessing
+                  ? Icons.sync
+                  : (canActivate ? Icons.bolt : Icons.timer_outlined),
+              label: _isProcessing
+                  ? 'جاري...'
+                  : canActivate
+                      ? 'استلام الهدية'
+                      : hasActiveRewards
+                          ? 'انتظار الاستلام'
+                          : 'لا توجد باقة',
+              color:
+                  canActivate ? Colors.deepPurpleAccent : Colors.orangeAccent,
+              onTap: !canActivate ? null : () => _onActivate(uid),
               isPulse: canActivate,
             ),
-            const SizedBox(width: 40),
+            const SizedBox(width: 18),
             _actionButton(
               icon: Icons.shopping_bag_rounded,
-              label: "الباقات",
+              label: 'المفعلة',
               color: Colors.amber,
-              onTap: () => _onOpenStore(userData),
+              onTap: () => _showActivePackagesDialog(userData),
+            ),
+            const SizedBox(width: 18),
+            _actionButton(
+              icon: Icons.storefront_rounded,
+              label: 'المتجر',
+              color: Colors.cyanAccent,
+              onTap: () =>
+                  _showPackageStoreDialog(userData, ownedPackageIds),
             ),
           ],
         );
@@ -1755,7 +1319,6 @@ class _RewardsPageState extends State<RewardsPage>
     required String label,
     required Color color,
     VoidCallback? onTap,
-    String? countdown,
     bool isPulse = false,
   }) {
     return Column(
@@ -1791,29 +1354,15 @@ class _RewardsPageState extends State<RewardsPage>
         ),
         const SizedBox(height: 10),
         Text(
-          countdown ?? label,
+          label,
           style: TextStyle(
-            color: countdown != null ? Colors.orangeAccent : Colors.white,
+            color: Colors.white,
             fontSize: 11,
             fontWeight: FontWeight.bold,
-            fontFamily: countdown != null ? 'Orbitron' : null,
           ),
         ),
       ],
     );
-  }
-
-  String _getCountdownText(Map<String, dynamic>? statusData) {
-    if (statusData == null) return "00:00:00";
-    final lastActivation = statusData['lastActivation'] as Timestamp?;
-    if (lastActivation == null) return "00:00:00";
-    final diff = DateTime.now().difference(lastActivation.toDate());
-    final wait = const Duration(hours: 24) - diff;
-    if (wait.isNegative) return "00:00:00";
-    final hours = wait.inHours.toString().padLeft(2, '0');
-    final minutes = (wait.inMinutes % 60).toString().padLeft(2, '0');
-    final seconds = (wait.inSeconds % 60).toString().padLeft(2, '0');
-    return "$hours:$minutes:$seconds";
   }
 
   Widget _buildStarField() {
@@ -1843,15 +1392,45 @@ class _RewardsPageState extends State<RewardsPage>
 
   // --- Actions & Helpers ---
 
-  void _onActivateWithAd(String uid) {
+  void _onActivate(String uid) {
     HapticFeedback.mediumImpact();
     _playSound();
     _activateDailyReward(uid);
   }
 
+  Future<void> _triggerCoinBurst() async {
+    if (!mounted) return;
+    setState(() => _isCoinBurstAnimating = true);
+    await _coinBurstController.forward(from: 0);
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    if (mounted) {
+      setState(() => _isCoinBurstAnimating = false);
+    }
+  }
+
   Future<void> _activateDailyReward(String uid) async {
     if (_isProcessing) return;
     setState(() => _isProcessing = true);
+
+    // التحقق من وجود باقات نشطة
+    final activeRewards = await _db
+        .collection('users')
+        .doc(uid)
+        .collection('active_rewards')
+        .get();
+
+    if (activeRewards.docs.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تحتاج إلى باقة نشطة لتفعيل العداد'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+      setState(() => _isProcessing = false);
+      return;
+    }
 
     // التحقق من حالة الحظر
     final userDoc = await _db.collection('users').doc(uid).get();
@@ -1869,375 +1448,254 @@ class _RewardsPageState extends State<RewardsPage>
     }
 
     try {
-      final totalHarvested =
+      setState(() {
+        _isCoinAnimating = true;
+      });
+      _coinRiseController.forward(from: 0);
+      await Future.delayed(const Duration(milliseconds: 650));
+
+      final totalLoyaltyReward =
           await _rewardsService.processDueDailyRewardsForUser(
         uid,
         isManualActivation: true,
-        adWatched: true,
       );
 
-      if (totalHarvested > 0) {
-        _showSuccessAnimation(totalHarvested);
-        // جدولة تنبيه للمرة القادمة
+      setState(() {
+        _isCoinAnimating = false;
+      });
+      _coinRiseController.reset();
+
+      await _triggerCoinBurst();
+
+      if (totalLoyaltyReward > 0) {
+        _showSuccessAnimation(totalLoyaltyReward);
         NotificationsService.scheduleHarvestReminder();
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content:
-                  Text('لا توجد مكافآت مستحقة حالياً أو تم استلامها مسبقاً'),
-              backgroundColor: Colors.blueGrey,
+              content: Text('تمت معالجة مكافأة الولاء بنجاح'),
+              backgroundColor: Colors.green,
             ),
           );
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.redAccent),
-        );
+        showPurchaseError(context, e, fallback: 'حدث خطأ');
       }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
   }
 
-  void _onOpenStore(UserModel userData) {
-    HapticFeedback.selectionClick();
-    _showPackageStoreDialog(userData);
-  }
-
-  void _showPackageStoreDialog(UserModel userData) {
-    final packages = [
-      {
-        'name': 'الدر',
-        'cost': 38500,
-        'total': 40400,
-        'color': Colors.amber,
-        'icon': Icons.diamond,
-      },
-      {
-        'name': 'المرجان',
-        'cost': 77000,
-        'total': 80800,
-        'color': Colors.orange,
-        'icon': Icons.favorite,
-      },
-      {
-        'name': 'العقيق',
-        'cost': 115000,
-        'total': 121000,
-        'color': Colors.redAccent,
-        'icon': Icons.stars,
-      },
-      {
-        'name': 'الكريستال',
-        'cost': 192000,
-        'total': 201600,
-        'color': Colors.cyanAccent,
-        'icon': Icons.auto_awesome,
-      },
-      {
-        'name': 'الزبرجد',
-        'cost': 288000,
-        'total': 302400,
-        'color': Colors.greenAccent,
-        'icon': Icons.brightness_high,
-      },
-      {
-        'name': 'اللؤلؤ',
-        'cost': 385000,
-        'total': 404200,
-        'color': Colors.white,
-        'icon': Icons.circle,
-      },
-      {
-        'name': 'الفيروز',
-        'cost': 462000,
-        'total': 484600,
-        'color': Colors.tealAccent,
-        'icon': Icons.diamond_sharp,
-      },
-      {
-        'name': 'الماس',
-        'cost': 500000,
-        'total': 525000,
-        'color': Colors.blueAccent,
-        'icon': Icons.diamond_outlined,
-      },
-      {
-        'name': 'الزمرد',
-        'cost': 538000,
-        'total': 565000,
-        'color': Colors.green,
-        'icon': Icons.pentagon,
-      },
-      {
-        'name': 'الياقوت',
-        'cost': 577000,
-        'total': 606000,
-        'color': Colors.red,
-        'icon': Icons.favorite_border,
-      },
-    ];
+  void _showActivePackagesDialog(UserModel userData) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        padding: EdgeInsets.only(
-          top: 20,
-          left: 20,
-          right: 20,
-          bottom: MediaQuery.of(context).padding.bottom + 20,
-        ),
-        decoration: const BoxDecoration(
-          color: Color(0xFF0F2027),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white12,
-                borderRadius: BorderRadius.circular(10),
-              ),
+      builder: (sheetContext) => LayoutBuilder(
+        builder: (context, constraints) {
+          final screen = MediaQuery.sizeOf(context);
+          final safeBottom = MediaQuery.paddingOf(context).bottom;
+          final sheetHeight =
+              (screen.height * 0.92).clamp(420.0, screen.height - 24);
+          return Container(
+            height: sheetHeight,
+            padding: EdgeInsets.fromLTRB(12, 10, 12, 18 + safeBottom),
+            decoration: const BoxDecoration(
+              color: Color(0xFF0F2027),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
             ),
-            const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'مركز المكافآت الملكية 👑',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Orbitron',
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => _showPackageComparisonDialog(packages),
-                  child: const Text(
-                    'مقارنة الباقات',
-                    style: TextStyle(color: Colors.cyanAccent, fontSize: 12),
-                  ),
-                ),
-              ],
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _db
+                  .collection('users')
+                  .doc(uid)
+                  .collection('active_rewards')
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: Colors.amber),
+                  );
+                }
+                final activeRewards = snapshot.data!.docs;
+                if (activeRewards.isEmpty) {
+                  return const Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.inventory_2_outlined,
+                            size: 60, color: Colors.white24),
+                        SizedBox(height: 16),
+                        Text(
+                          'لا توجد باقات نشطة حالياً',
+                          style: TextStyle(color: Colors.white60, fontSize: 16),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                return ListView.separated(
+                  itemCount: activeRewards.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    final reward =
+                        activeRewards[index].data() as Map<String, dynamic>;
+                    return _buildActivePackageCard(reward);
+                  },
+                );
+              },
             ),
-            const SizedBox(height: 15),
-            SizedBox(
-              height: MediaQuery.of(context).size.height * 0.7,
-              child: ListView.separated(
-                physics: const BouncingScrollPhysics(),
-                itemCount: packages.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 10),
-                itemBuilder: (context, index) =>
-                    _buildPackageCard(packages[index], userData),
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildPackageCard(Map<String, dynamic> plan, UserModel userData) {
-    final color = plan['color'] as Color;
-    final cost = (plan['cost'] as num).toDouble();
-    final total = (plan['total'] as num).toDouble();
-    final daily = (total / 30).toDouble();
-    final netProfit = total - cost;
-    final canAfford = userData.rewardGems >= cost;
+  Widget _buildActivePackageCard(Map<String, dynamic> reward) {
+    final name = reward['packageName']?.toString() ?? 'باقة غير معروفة';
+    final total = (reward['totalReward'] as num?)?.toDouble() ?? 0;
+    final daily = (reward['dailyReward'] as num?)?.toDouble() ?? 0;
+    final start = (reward['startTime'] as Timestamp?)?.toDate() ??
+        (reward['activatedAt'] as Timestamp?)?.toDate() ??
+        DateTime.now();
+    final end = (reward['endTime'] as Timestamp?)?.toDate() ??
+        start.add(const Duration(days: 30));
+    final now = DateTime.now();
+    final maxClaimsValue = (reward['maxClaims'] as num?)?.toInt() ?? 30;
+    final maxClaims = maxClaimsValue > 0 ? maxClaimsValue : 30;
+    final claimed =
+        ((reward['claimedDays'] as num?)?.toInt() ?? 0).clamp(0, maxClaims);
+    final remainingClaims = maxClaims - claimed;
+    final progress = claimed / maxClaims;
+    final daysLeft =
+        end.difference(now).isNegative ? 0 : end.difference(now).inDays;
+    final lastClaim = (reward['lastRewardDate'] as Timestamp?)?.toDate();
+    final nextClaim = lastClaim?.add(const Duration(hours: 24));
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
+    return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(25),
-        border: Border.all(color: color.withValues(alpha: 0.2), width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha: 0.1),
-            blurRadius: 10,
-            spreadRadius: 1,
-          ),
-        ],
+        gradient: LinearGradient(
+          colors: [
+            Colors.amber.withValues(alpha: 0.15),
+            Colors.orange.withValues(alpha: 0.07),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.amber.withValues(alpha: 0.32)),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.3),
-                      blurRadius: 8,
-                      spreadRadius: 1,
-                    ),
-                  ],
+                  color: Colors.amber.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(plan['icon'] as IconData, color: color, size: 28),
+                child: const Icon(Icons.workspace_premium,
+                    color: Colors.amber, size: 21),
               ),
-              const SizedBox(width: 15),
+              const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      plan['name'].toString(),
-                      style: TextStyle(
-                        color: color,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                        fontFamily: 'Orbitron',
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.calendar_today,
-                          color: Colors.white38,
-                          size: 12,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          "صلاحية 30 يوم",
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.5),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  const Text(
-                    "سعر الشراء",
-                    style: TextStyle(color: Colors.white38, fontSize: 9),
-                  ),
-                  Row(
-                    children: [
-                      const Icon(Icons.diamond, color: Colors.amber, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
-                        _formatNumber(cost),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          fontFamily: 'Orbitron',
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Divider(color: Colors.white10, height: 1),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _packageStatWithIcon(
-                "النمو اليومي",
-                "+${_formatNumber(daily.toInt())}",
-                Colors.cyanAccent,
-                Icons.trending_up,
-              ),
-              _packageStatWithIcon(
-                "الإجمالي",
-                _formatNumber(total),
-                Colors.amber,
-                Icons.account_balance_wallet,
-              ),
-              _packageStatWithIcon(
-                "الربح",
-                "+${_formatNumber(netProfit.toInt())}",
-                Colors.greenAccent,
-                Icons.attach_money,
-              ),
-            ],
-          ),
-          const SizedBox(height: 15),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: canAfford ? () => _purchase(userData.uid, plan) : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: canAfford ? color : Colors.white10,
-                foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                elevation: canAfford ? 5 : 0,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (canAfford) ...[
-                    const Icon(Icons.shopping_cart, size: 18),
-                    const SizedBox(width: 8),
-                  ],
-                  Text(
-                    canAfford ? "شراء وتفعيل الباقة" : "رصيد جواهر غير كافٍ",
+                child: Text(name,
                     style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold)),
               ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.green.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text('$daysLeft يوم',
+                    style: const TextStyle(
+                        color: Colors.greenAccent,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                  child: _buildDetailItem(
+                      'المجموع', '${_formatNumber(total)} د.ع', Colors.amber)),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: _buildDetailItem('الهدية اليومية',
+                      '${_formatNumber(daily)} د.ع', Colors.cyanAccent)),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: _buildDetailItem('الاستلامات', '$claimed / $maxClaims',
+                      Colors.greenAccent)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(
+              value: progress,
+              backgroundColor: Colors.white10,
+              valueColor: const AlwaysStoppedAnimation<Color>(Colors.amber),
+              minHeight: 7,
             ),
           ),
+          const SizedBox(height: 8),
+          Text(
+            'تم استلام $claimed من $maxClaims • متبقٍ $remainingClaims',
+            style: const TextStyle(color: Colors.white70, fontSize: 10),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            nextClaim == null
+                ? 'الهدية التالية: جاهزة الآن'
+                : now.isBefore(nextClaim)
+                    ? 'الهدية التالية: ${_formatDateTime(nextClaim)}'
+                    : 'الهدية التالية: جاهزة الآن',
+            style: const TextStyle(color: Colors.white70, fontSize: 10),
+          ),
+          if (lastClaim != null) ...[
+            const SizedBox(height: 3),
+            Text('آخر استلام: ${_formatDateTime(lastClaim)}',
+                style: const TextStyle(color: Colors.white38, fontSize: 9)),
+          ],
         ],
       ),
     );
   }
 
-  Widget _packageStatWithIcon(
-    String label,
-    String value,
-    Color color,
-    IconData icon,
-  ) {
+  String _formatDateTime(DateTime date) {
+    final h = date.hour.toString().padLeft(2, '0');
+    final m = date.minute.toString().padLeft(2, '0');
+    return '${date.year}/${date.month}/${date.day} $h:$m';
+  }
+
+  Widget _buildDetailItem(String label, String value, Color color) {
     return Column(
       children: [
-        Row(
-          children: [
-            Icon(icon, color: color, size: 12),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white38, fontSize: 9),
-            ),
-          ],
+        Text(
+          label,
+          style: const TextStyle(color: Colors.white60, fontSize: 9),
         ),
         const SizedBox(height: 4),
         Text(
           value,
           style: TextStyle(
             color: color,
+            fontSize: 14,
             fontWeight: FontWeight.bold,
-            fontSize: 13,
             fontFamily: 'Orbitron',
           ),
         ),
@@ -2245,9 +1703,407 @@ class _RewardsPageState extends State<RewardsPage>
     );
   }
 
-  Future<void> _purchase(String uid, Map<String, dynamic> plan) async {
-    Navigator.pop(context);
+  void _showPackageStoreDialog(
+      UserModel userData, Set<String> ownedPackageIds) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => LayoutBuilder(
+        builder: (context, constraints) {
+          final screen = MediaQuery.sizeOf(context);
+          final safeBottom = MediaQuery.paddingOf(context).bottom;
+          final sheetHeight =
+              (screen.height * 0.92).clamp(420.0, screen.height - 24);
+          return Container(
+            height: sheetHeight,
+            padding: EdgeInsets.fromLTRB(12, 10, 12, 18 + safeBottom),
+            decoration: const BoxDecoration(
+              color: Color(0xFF0F2027),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+            ),
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _db
+                  .collection('loyalty_packages')
+                  .where('isActive', isEqualTo: true)
+                  .orderBy('sortOrder')
+                  .snapshots(),
+              builder: (context, snapshot) {
+                final docs = snapshot.data?.docs ?? [];
+                return Column(
+                  children: [
+                    Container(
+                        width: 42,
+                        height: 4,
+                        decoration: BoxDecoration(
+                            color: Colors.white24,
+                            borderRadius: BorderRadius.circular(8))),
+                    const SizedBox(height: 18),
+                    const Text('مركز مكافآت الولاء الملكية',
+                        style: TextStyle(
+                            color: Colors.amber,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            fontFamily: 'Orbitron')),
+                    const SizedBox(height: 16),
+                    Expanded(
+                      child: docs.isEmpty
+                          ? const Center(
+                              child: Text('لا توجد باقات ولاء متاحة حالياً',
+                                  style: TextStyle(color: Colors.white54)))
+                          : LayoutBuilder(
+                              builder: (context, gridConstraints) {
+                                final width = gridConstraints.maxWidth;
+                                final columns = width >= 650
+                                    ? 3
+                                    : width >= 330
+                                        ? 2
+                                        : 1;
+                                final cardAspect = columns == 1
+                                    ? 1.18
+                                    : columns == 2
+                                        ? 0.70
+                                        : 0.68;
+                                return GridView.builder(
+                                  padding: EdgeInsets.fromLTRB(
+                                    2,
+                                    2,
+                                    2,
+                                    28 + safeBottom,
+                                  ),
+                                  physics: const BouncingScrollPhysics(),
+                                  gridDelegate:
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: columns,
+                                    crossAxisSpacing: 10,
+                                    mainAxisSpacing: 12,
+                                    childAspectRatio: cardAspect,
+                                  ),
+                                  itemCount: docs.length,
+                                  itemBuilder: (context, index) {
+                                    final data = docs[index].data();
+                                    return _buildPackageCard({
+                                      'packageId': docs[index].id,
+                                      'name': data['name'] ?? 'باقة ولاء',
+                                      'priceDinar': data['priceDinar'] ?? 0,
+                                      'cost':
+                                          data['gems'] ?? data['points'] ?? 0,
+                                      'total': data['totalReward'] ??
+                                          data['stars'] ??
+                                          0,
+                                      'daily': data['dailyReward'] ?? 0,
+                                      'percentage': data['percentage'] ?? 0,
+                                      'duration': 30,
+                                      'contentType':
+                                          data['contentType'] ?? 'text',
+                                      'text': data['text'],
+                                      'imageUrl': data['imageUrl'],
+                                      'color': _packageColor(data['color']),
+                                      'icon': Icons.workspace_premium,
+                                    }, userData,
+                                        ownedPackageIds.contains(docs[index].id));
+                                  },
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
 
+  Widget _buildPackageCard(Map<String, dynamic> plan, UserModel userData,
+      bool isOwned) {
+    final color = plan['color'] as Color;
+    final cost = (plan['cost'] as num).toDouble();
+    final daily = (plan['daily'] as num).toDouble();
+    final total = (plan['total'] as num).toDouble();
+    final percentage = (plan['percentage'] as num).toDouble();
+    final canAfford = userData.loyaltyGems >= cost;
+
+    final imageUrl = plan['imageUrl'];
+    final hasImage = plan['contentType'] == 'image' &&
+        imageUrl is String &&
+        imageUrl.isNotEmpty;
+
+    return GestureDetector(
+      onTap: () => _showPackageDetails(userData, plan, isOwned),
+      child: Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            const Color(0xFF153D55),
+            color.withValues(alpha: 0.22),
+            const Color(0xFF081A2A),
+          ],
+        ),
+        border: Border.all(color: color.withValues(alpha: 0.48), width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.16),
+            blurRadius: 16,
+            offset: const Offset(0, 7),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 5,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (hasImage)
+                    Image.network(imageUrl, fit: BoxFit.cover)
+                  else
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          colors: [
+                            color.withValues(alpha: 0.22),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                      child: Text(
+                        plan['text']?.toString().trim().isNotEmpty == true
+                            ? plan['text'].toString()
+                            : 'باقة ولاء ملكية',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          height: 1.35,
+                        ),
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Color(0xCC071A2B)],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    right: 8,
+                    child: Text(
+                      plan['name'].toString(),
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _packageInfoRow(Icons.diamond, 'التفعيل',
+                      '${_formatNumber(cost)} جوهرة • ${_gemsToDinar(cost)}'),
+                  _packageInfoRow(Icons.auto_awesome, 'الهدية اليومية',
+                      '${_formatNumber(daily)} د.ع'),
+                  if (percentage > 0)
+                    _packageInfoRow(Icons.percent, 'النسبة',
+                        '${_formatNumber(percentage)}%'),
+                  _packageInfoRow(Icons.account_balance_wallet, 'المجموع',
+                      _formatNumber(total)),
+                  _packageInfoRow(Icons.calendar_month, 'المدة', '30 يومًا'),
+                  const SizedBox(height: 5),
+                  SizedBox(
+                    height: 34,
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: isOwned
+                          ? () => _showPackageDetails(userData, plan, true)
+                          : (canAfford
+                              ? () =>
+                                  _showPackageDetails(userData, plan, false)
+                              : null),
+                      icon: Icon(
+                          isOwned
+                              ? Icons.check_circle_outline
+                              : Icons.visibility_rounded,
+                          size: 16),
+                      label: Text(
+                        isOwned
+                            ? 'مفعلة'
+                            : canAfford
+                                ? 'عرض وتفعيل'
+                                : 'رصيد غير كافٍ',
+                        style: const TextStyle(
+                            fontSize: 10, fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor:
+                            isOwned ? Colors.white12 : (canAfford ? color : Colors.white12),
+                        foregroundColor: isOwned
+                            ? Colors.white54
+                            : (canAfford ? Colors.black : Colors.white38),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(11)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      ),
+    );
+  }
+
+  Widget _packageInfoRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Row(
+        children: [
+          Icon(icon, size: 12, color: Colors.amber),
+          const SizedBox(width: 5),
+          Text('$label: ',
+              style: const TextStyle(color: Colors.white54, fontSize: 9)),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.left,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 9,
+                  fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showPackageDetails(
+      UserModel userData, Map<String, dynamic> plan, bool isOwned) async {
+    final cost = (plan['cost'] as num).toDouble();
+    final priceDinar = (plan['priceDinar'] as num?)?.toDouble() ?? 0;
+    final remainingGems = userData.loyaltyGems - cost;
+    final percentage = (plan['percentage'] as num).toDouble();
+    final description = plan['text']?.toString().trim() ?? '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF0F2027),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Text(plan['name'].toString(),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                color: Colors.amber, fontWeight: FontWeight.bold)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (description.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    description,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white60, fontSize: 12),
+                  ),
+                ),
+              _packageInfoRow(
+                Icons.sell_outlined,
+                'السعر',
+                '${_formatNumber(priceDinar)} د.ع',
+              ),
+              _packageInfoRow(
+                Icons.diamond,
+                'تكلفة التفعيل',
+                '${_formatNumber(cost)} جوهرة (${_gemsToDinar(cost)})',
+              ),
+              _packageInfoRow(
+                Icons.account_balance_wallet_outlined,
+                'رصيدك الحالي',
+                '${_formatNumber(userData.loyaltyGems)} جوهرة',
+              ),
+              _packageInfoRow(
+                Icons.account_balance_wallet,
+                'الرصيد بعد التفعيل',
+                '${_formatNumber(remainingGems)} جوهرة',
+              ),
+              _packageInfoRow(Icons.auto_awesome, 'الهدية اليومية',
+                  '${_formatNumber(plan['daily'])} د.ع'),
+              _packageInfoRow(Icons.account_balance_wallet, 'مجموع 30 يومًا',
+                  '${_formatNumber(plan['total'])} د.ع'),
+              if (percentage > 0)
+                _packageInfoRow(Icons.percent, 'نسبة الباقة',
+                    '${_formatNumber(percentage)}%'),
+              _packageInfoRow(Icons.calendar_month, 'مدة الباقة', '30 يومًا'),
+              _packageInfoRow(Icons.replay, 'عدد الاستلامات', '30 استلامًا'),
+              if (isOwned)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'هذه الباقة مفعلة بالفعل ضمن باقاتك النشطة',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: Colors.greenAccent,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(isOwned ? 'إغلاق' : 'رجوع')),
+          if (!isOwned)
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: plan['color'] as Color),
+              child: const Text('تأكيد التفعيل'),
+            ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _activatePackage(userData, plan);
+  }
+
+  Future<void> _activatePackage(
+      UserModel userData, Map<String, dynamic> plan) async {
     // Show loading indicator
     showDialog(
       context: context,
@@ -2258,14 +2114,11 @@ class _RewardsPageState extends State<RewardsPage>
     );
 
     try {
-      await _rewardsService.purchaseReward(
-        packageName: plan['name'].toString(),
-        rewardAmount: (plan['cost'] as num).toDouble(),
-        totalReward: (plan['total'] as num).toDouble(),
-        dailyReward: ((plan['total'] as num) / 30).toDouble(),
-        durationDays: 30,
-        paymentMethod: 'gems',
-      );
+      final packageId = plan['packageId']?.toString();
+      if (packageId == null || packageId.isEmpty) {
+        throw StateError('معرف باقة الولاء غير موجود');
+      }
+      await _rewardsService.purchaseLoyaltyPackage(packageId);
 
       if (mounted) {
         Navigator.pop(context); // Dismiss loading
@@ -2277,12 +2130,17 @@ class _RewardsPageState extends State<RewardsPage>
     } catch (e) {
       if (mounted) {
         Navigator.pop(context); // Dismiss loading
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('خطأ في عملية الشراء: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
+        final alreadyActive = e.toString().contains('مفعلة بالفعل');
+        if (alreadyActive) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('هذه الباقة مفعلة بالفعل ضمن باقاتك النشطة'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        } else {
+          showPurchaseError(context, e, fallback: 'خطأ في تفعيل الهدية');
+        }
       }
     }
   }
@@ -2299,7 +2157,33 @@ class _RewardsPageState extends State<RewardsPage>
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Lottie.asset('assets/lottie/frame.json', width: 150, repeat: false),
+            StreamBuilder<DocumentSnapshot>(
+              stream: _db
+                  .collection('users')
+                  .doc(FirebaseAuth.instance.currentUser?.uid)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return const SizedBox.shrink();
+                }
+                final userData = UserModel.fromMap(
+                  snapshot.data!.data() as Map<String, dynamic>,
+                  snapshot.data!.id,
+                );
+                return CircleAvatar(
+                  radius: 50,
+                  backgroundColor: Colors.white10,
+                  backgroundImage: userData.profilePic.isNotEmpty
+                      ? NetworkImage(userData.profilePic)
+                      : null,
+                  child: userData.profilePic.isEmpty
+                      ? const Icon(Icons.person,
+                          size: 50, color: Colors.white24)
+                      : null,
+                );
+              },
+            ),
+            const SizedBox(height: 15),
             const Text(
               'تهانينا! 👑',
               style: TextStyle(
@@ -2339,166 +2223,6 @@ class _RewardsPageState extends State<RewardsPage>
     );
   }
 
-  void _showPackageComparisonDialog(List<Map<String, dynamic>> packages) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF0F2027),
-        title: const Text(
-          'مقارنة الباقات 📊',
-          style: TextStyle(
-            color: Colors.cyanAccent,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          height: 400,
-          child: ListView.builder(
-            itemCount: packages.length,
-            itemBuilder: (context, index) {
-              final package = packages[index];
-              final cost = (package['cost'] as num).toDouble();
-              final total = (package['total'] as num).toDouble();
-              final daily = (total / 30).toDouble();
-              final roi = ((total - cost) / cost * 100).toStringAsFixed(1);
-
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.03),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white10),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          package['icon'] as IconData,
-                          color: package['color'] as Color,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          package['name'].toString(),
-                          style: TextStyle(
-                            color: package['color'] as Color,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _comparisonItem('التكلفة', _formatNumber(cost)),
-                        _comparisonItem('الإجمالي', _formatNumber(total)),
-                        _comparisonItem('اليومي', _formatNumber(daily)),
-                        _comparisonItem('العائد', '$roi%'),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إغلاق', style: TextStyle(color: Colors.white24)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _comparisonItem(String label, String value) {
-    return Column(
-      children: [
-        Text(label, style: const TextStyle(color: Colors.white38, fontSize: 9)),
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 11,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMissedRewardAlert(String uid) {
-    return StreamBuilder<QuerySnapshot>(
-      stream: _db
-          .collection('users')
-          .doc(uid)
-          .collection('harvest_stats')
-          .where('type', isEqualTo: 'missed_harvest_penalty')
-          .where('isRead', isEqualTo: false)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-          return const SizedBox();
-        }
-        final docId = snapshot.data!.docs.first.id;
-        return Container(
-          margin: const EdgeInsets.symmetric(horizontal: 20),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.red.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(15),
-            border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text(
-                  'تنبيه: لقد فقدت مكافآت بسبب عدم تفعيل العداد يدوياً.',
-                  style: TextStyle(color: Colors.white70, fontSize: 11),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(
-                  Icons.close,
-                  color: Colors.redAccent,
-                  size: 18,
-                ),
-                onPressed: () async {
-                  await _db
-                      .collection('users')
-                      .doc(uid)
-                      .collection('harvest_stats')
-                      .doc(docId)
-                      .update({'isRead': true});
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _launchURL(String url) async {
-    final Uri uri = Uri.parse(url);
-    try {
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      }
-    } catch (e) {
-      debugPrint("Error launching URL: $e");
-    }
-  }
-
   void _showInstructionsDialog(BuildContext context) {
     showModalBottomSheet(
       context: context,
@@ -2513,7 +2237,8 @@ class _RewardsPageState extends State<RewardsPage>
           right: 25,
           bottom: MediaQuery.of(context).padding.bottom + 25,
         ),
-        child: Column(
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
@@ -2526,7 +2251,7 @@ class _RewardsPageState extends State<RewardsPage>
               ),
             ),
             const Text(
-              "دليل المكافآت الملكية 👑",
+              "دليل مكافآت الولاء الملكية 👑",
               style: TextStyle(
                 color: Colors.amber,
                 fontSize: 18,
@@ -2536,273 +2261,114 @@ class _RewardsPageState extends State<RewardsPage>
             ),
             const SizedBox(height: 15),
             const Text(
-              "هنا يمكنك تفعيل عداد المكافآت الملكية كل 24 ساعة لاستلام نمو النجوم من الباقات النشطة بالمزايا الملكية.",
+              "هنا يمكنك تفعيل عداد مكافآت الولاء الملكية كل 24 ساعة لاستلام نمو النجوم من الباقات النشطة بالمزايا الملكية.",
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white70, fontSize: 14),
             ),
             const SizedBox(height: 10),
             const Text(
-              "تأكد من العودة يومياً لتفعيل المكافآت الملكية يدوياً لضمان عدم ضياع النمو اليومي.",
+              "تأكد من العودة يومياً لتفعيل مكافآت الولاء الملكية يدوياً لضمان عدم ضياع المكافأة اليومية.",
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white38, fontSize: 12),
             ),
             const SizedBox(height: 30),
             const Divider(color: Colors.white10),
             const SizedBox(height: 15),
+            // ملاحظة تحويل وشحن الجواهر عبر الوكيل العام
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.amber.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(
+                  color: Colors.amber.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.info_outline,
+                          color: Colors.amberAccent, size: 18),
+                      SizedBox(width: 8),
+                      Text(
+                        'ملاحظة مهمة',
+                        style: TextStyle(
+                          color: Colors.amberAccent,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _helpBullet(
+                    'تحويل الجواهر: يمكنك تحويل جواهر الولاء إلى مستخدم آخر عبر الوكيل العام للتطبيق في وسائل الدعم، مع خصم عمولة 5% من قيمة الجواهر المحوّلة.',
+                  ),
+                  const SizedBox(height: 8),
+                  _helpBullet(
+                    'شحن مستخدم آخر: يمكنك شحن مستخدم آخر عبر الوكيل العام بإعطائه الآيدي الملكي للمستخدم المراد شحنه، وسيقوم الوكيل بتفعيل العداد له.',
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
             const Text(
               "هل تحتاج إلى مساعدة إضافية؟",
               style: TextStyle(color: Colors.white60, fontSize: 13),
             ),
             const SizedBox(height: 15),
-            ElevatedButton.icon(
-              onPressed: () => _launchURL("https://t.me/royaldoor_bot"),
-              icon: const Icon(Icons.smart_toy_rounded, color: Colors.black),
-              label: const Text(
-                "تواصل مع بوت الدعم الفني",
-                style:
-                    TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.cyanAccent,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(15),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const SupportCenterPage(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.support_agent),
+                label: const Text('فتح الدعم والمساعدة'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.amber,
+                  foregroundColor: Colors.black,
                 ),
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  void _showGiftingDialog(UserModel userData) {
-    final TextEditingController idController = TextEditingController();
-    final TextEditingController amountController = TextEditingController();
-    String selectedCurrency = 'gems';
-
-    showDialog(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF0F2027),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: Colors.pinkAccent, width: 1),
-          ),
-          title: const Text(
-            'إرسال هدية ملكية 🎁',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'حول رصيدك لأي مستخدم في المملكة فوراً',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-                const SizedBox(height: 20),
-                _giftField(
-                  idController,
-                  'الآيدي الملكي (Royal ID)',
-                  Icons.person_search,
-                ),
-                const SizedBox(height: 15),
-                _giftField(
-                  amountController,
-                  'المبلغ',
-                  Icons.account_balance_wallet,
-                  isNumber: true,
-                ),
-                const SizedBox(height: 15),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: DropdownButton<String>(
-                    value: selectedCurrency,
-                    dropdownColor: const Color(0xFF0F2027),
-                    underline: const SizedBox(),
-                    isExpanded: true,
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'gems',
-                        child: Text(
-                          'جواهر 💎',
-                          style: TextStyle(color: Colors.white),
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: 'stars',
-                        child: Text(
-                          'نجوم ⭐',
-                          style: TextStyle(color: Colors.white),
-                        ),
-                      ),
-                    ],
-                    onChanged: (val) =>
-                        setDialogState(() => selectedCurrency = val!),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'سيتم استقطاع 5% رسوم لدعم صندوق المملكة',
-                  style: TextStyle(color: Colors.pinkAccent, fontSize: 10),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text(
-                'إلغاء',
-                style: TextStyle(color: Colors.white54),
-              ),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final amount = double.tryParse(amountController.text) ?? 0;
-                if (amount <= 0 || idController.text.isEmpty) return;
-
-                Navigator.pop(context);
-                _processGift(
-                  idController.text,
-                  amount,
-                  currency: selectedCurrency,
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.pinkAccent,
-              ),
-              child: const Text(
-                'إرسال الآن',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );
   }
 
-  Widget _giftField(
-    TextEditingController controller,
-    String label,
-    IconData icon, {
-    bool isNumber = false,
-  }) {
-    return TextField(
-      controller: controller,
-      keyboardType: isNumber ? TextInputType.number : TextInputType.text,
-      style: const TextStyle(color: Colors.white),
-      decoration: InputDecoration(
-        prefixIcon: Icon(icon, color: Colors.pinkAccent, size: 18),
-        labelText: label,
-        labelStyle: const TextStyle(color: Colors.white38, fontSize: 12),
-        enabledBorder: OutlineInputBorder(
-          borderSide: const BorderSide(color: Colors.white10),
-          borderRadius: BorderRadius.circular(15),
+  Widget _helpBullet(String text) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 5),
+          child: Icon(Icons.circle, size: 6, color: Colors.amberAccent),
         ),
-        focusedBorder: OutlineInputBorder(
-          borderSide: const BorderSide(color: Colors.pinkAccent),
-          borderRadius: BorderRadius.circular(15),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.5),
+          ),
         ),
-        filled: true,
-        fillColor: Colors.white.withValues(alpha: 0.02),
-      ),
+      ],
     );
-  }
-
-  Future<void> _processGift(
-    String targetId,
-    double amount, {
-    required String currency,
-  }) async {
-    // التحقق من الرصيد قبل الإرسال
-    final currentUserId = FirebaseAuth.instance.currentUser!.uid;
-    final userDoc = await _db.collection('users').doc(currentUserId).get();
-    final userData = userDoc.data();
-
-    if (userData == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('خطأ: لم يتم العثور على بياناتك'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
-      return;
-    }
-
-    double currentBalance = 0;
-    if (currency == 'gems') {
-      currentBalance = (userData['rewardGems'] ??
-              userData['harvestWallet'] ??
-              userData['rewards_wallet_gems'] ??
-              userData['harvest_wallet'] ??
-              0)
-          .toDouble();
-    } else if (currency == 'stars') {
-      currentBalance = (userData['rewardStars'] ??
-              userData['starsHarvestWallet'] ??
-              userData['rewards_wallet_stars'] ??
-              userData['harvest_stars_wallet'] ??
-              0)
-          .toDouble();
-    }
-
-    if (currentBalance < amount) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('رصيدك غير كافٍ لإرسال هذه الهدية'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
-      return;
-    }
-
-    try {
-      await _rewardsService.transferRoyalGifts(
-        senderId: currentUserId,
-        recipientRoyalId: targetId,
-        amount: amount,
-        currency: currency,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم إرسال الهدية بنجاح! 🎁'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('خطأ في الإرسال: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
-    }
   }
 
   void _showSuccessAnimation(double reward) {
-    _triggerHeavyImpact();
+    HapticFeedback.heavyImpact();
     _playSound();
-    _confettiController.play();
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -2810,9 +2376,35 @@ class _RewardsPageState extends State<RewardsPage>
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Lottie.asset('assets/lottie/frame.json', width: 150),
+            StreamBuilder<DocumentSnapshot>(
+              stream: _db
+                  .collection('users')
+                  .doc(FirebaseAuth.instance.currentUser?.uid)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return const SizedBox.shrink();
+                }
+                final userData = UserModel.fromMap(
+                  snapshot.data!.data() as Map<String, dynamic>,
+                  snapshot.data!.id,
+                );
+                return CircleAvatar(
+                  radius: 50,
+                  backgroundColor: Colors.white10,
+                  backgroundImage: userData.profilePic.isNotEmpty
+                      ? NetworkImage(userData.profilePic)
+                      : null,
+                  child: userData.profilePic.isEmpty
+                      ? const Icon(Icons.person,
+                          size: 50, color: Colors.white24)
+                      : null,
+                );
+              },
+            ),
+            const SizedBox(height: 15),
             const Text(
-              'تم استلام المكافآت الملكية بنجاح! 🎉',
+              'تم استلام مكافآت الولاء الملكية بنجاح! 🎉',
               style: TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.bold,
@@ -2820,7 +2412,7 @@ class _RewardsPageState extends State<RewardsPage>
               ),
             ),
             Text(
-              '+${_formatNumber(reward)} جوهرة',
+              '+${_formatNumber(reward)} د.ع دينار ولاء',
               style: const TextStyle(
                 color: Colors.amber,
                 fontFamily: 'Orbitron',
@@ -2830,7 +2422,6 @@ class _RewardsPageState extends State<RewardsPage>
             const SizedBox(height: 20),
             ElevatedButton(
               onPressed: () {
-                _triggerSelectionFeedback();
                 Navigator.pop(context);
               },
               child: const Text('استمرار'),
@@ -2841,1347 +2432,63 @@ class _RewardsPageState extends State<RewardsPage>
     );
   }
 
-  Widget _buildComprehensiveStatsCard(String userId) {
-    return StreamBuilder<QuerySnapshot>(
-      stream: _db
-          .collection('users')
-          .doc(userId)
-          .collection('active_rewards')
-          .snapshots(),
-      builder: (context, activeSnapshot) {
-        final activeRewards = activeSnapshot.data?.docs ?? [];
-        final activeCount = activeRewards.length;
+  Widget _buildCoinBurstOverlay() {
+    final orbBox =
+        _royalOrbKey.currentContext?.findRenderObject() as RenderBox?;
+    final walletBox =
+        _walletKey.currentContext?.findRenderObject() as RenderBox?;
 
-        return StreamBuilder<QuerySnapshot>(
-          stream: _db
-              .collection('users')
-              .doc(userId)
-              .collection('completed_rewards')
-              .snapshots(),
-          builder: (context, completedSnapshot) {
-            final completedRewards = completedSnapshot.data?.docs ?? [];
-            final completedCount = completedRewards.length;
+    final start = orbBox == null
+        ? Offset(MediaQuery.of(context).size.width / 2, 430)
+        : orbBox.localToGlobal(orbBox.size.center(Offset.zero));
+    final end = walletBox == null
+        ? Offset(MediaQuery.of(context).size.width * 0.78, 160)
+        : walletBox.localToGlobal(
+            Offset(walletBox.size.width * 0.18, walletBox.size.height * 0.55));
 
-            return StreamBuilder<DocumentSnapshot>(
-              stream: _db.collection('users').doc(userId).snapshots(),
-              builder: (context, userSnapshot) {
-                if (!userSnapshot.hasData) return const SizedBox();
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _coinBurstController,
+        builder: (context, child) {
+          final progress = _coinBurstController.value;
+          return SizedBox.expand(
+            child: Stack(
+              children: List.generate(24, (index) {
+                final random = math.Random(index * 97 + 31);
+                final angle = random.nextDouble() * math.pi * 2;
+                final scatter = 35 + random.nextDouble() * 125;
+                final delay = (index % 6) * 0.025;
+                final t = ((progress - delay) / (1 - delay)).clamp(0.0, 1.0);
+                final dx = end.dx - start.dx;
+                final dy = end.dy - start.dy;
 
-                final userData =
-                    userSnapshot.data!.data() as Map<String, dynamic>?;
-                final totalGems =
-                    (userData?['rewardGems'] ?? userData?['harvestWallet'] ?? 0)
-                        .toDouble();
-                final totalStars = (userData?['rewardStars'] ??
-                        userData?['starsHarvestWallet'] ??
-                        0)
-                    .toDouble();
+                final spreadX =
+                    math.cos(angle) * scatter * math.sin(t * math.pi);
+                final spreadY =
+                    math.sin(angle) * scatter * math.sin(t * math.pi);
+                final arc = -100 * math.sin(t * math.pi);
+                final left = start.dx - 14 + dx * t + spreadX;
+                final top = start.dy - 14 + dy * t + spreadY + arc;
+                final scale =
+                    0.55 + (0.55 * math.sin(t * math.pi)) + (t * 0.15);
 
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 500),
-                  curve: Curves.easeInOut,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [
-                        Color(0xFF1A237E),
-                        Color(0xFF311B92),
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: Colors.purpleAccent.withValues(alpha: 0.3),
-                      width: 1,
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(
-                              Icons.analytics_outlined,
-                              color: Colors.purpleAccent,
-                              size: 28,
-                            ),
-                            SizedBox(width: 12),
-                            Text(
-                              'لوحة الإحصائيات الشاملة',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildStatItem(
-                                '💎 الجواهر',
-                                _formatNumber(totalGems),
-                                Colors.amber,
-                              ),
-                            ),
-                            Expanded(
-                              child: _buildStatItem(
-                                '⭐ النجوم',
-                                _formatNumber(totalStars),
-                                Colors.purpleAccent,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 15),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildStatItem(
-                                '📦 باقات نشطة',
-                                '$activeCount',
-                                Colors.greenAccent,
-                              ),
-                            ),
-                            Expanded(
-                              child: _buildStatItem(
-                                '✅ باقات مكتملة',
-                                '$completedCount',
-                                Colors.blueAccent,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                return Positioned(
+                  left: left,
+                  top: top,
+                  child: Transform.scale(
+                    scale: scale,
+                    child: Transform.rotate(
+                      angle: t * math.pi * (3 + index % 3),
+                      child: Opacity(
+                        opacity: (1 - math.max(0.0, t - 0.82) * 5)
+                            .clamp(0.0, 1.0)
+                            .toDouble(),
+                        child: _buildGoldCoinSmall(),
+                      ),
                     ),
                   ),
                 );
-              },
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildStatItem(String label, String value, Color color) {
-    return Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: color.withValues(alpha: 0.3), width: 1),
-      ),
-      child: Column(
-        children: [
-          Text(label,
-              style: const TextStyle(color: Colors.white70, fontSize: 12)),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: TextStyle(
-              color: color,
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAchievementsCard(String userId) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF1A237E), Color(0xFF311B92)],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: Colors.purpleAccent.withValues(alpha: 0.3),
-          width: 1,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(
-                  Icons.emoji_events_outlined,
-                  color: Colors.amber,
-                  size: 28,
-                ),
-                SizedBox(width: 12),
-                Text(
-                  'الإنجازات',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            StreamBuilder<QuerySnapshot>(
-              stream: _db
-                  .collection('users')
-                  .doc(userId)
-                  .collection('user_achievements')
-                  .snapshots(),
-              builder: (context, snapshot) {
-                if (!snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(
-                      color: Colors.purpleAccent,
-                    ),
-                  );
-                }
-
-                final achievements = snapshot.data!.docs;
-                if (achievements.isEmpty) {
-                  return const Center(
-                    child: Text(
-                      'لا توجد إنجازات بعد',
-                      style: TextStyle(color: Colors.white70),
-                    ),
-                  );
-                }
-
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: achievements.map((doc) {
-                    final achievement = doc.data() as Map<String, dynamic>;
-                    final title = achievement['title'] ?? '';
-                    final icon = achievement['icon'] ?? '🏆';
-                    final status = achievement['status'] ?? 'locked';
-                    final isUnlocked =
-                        status == 'unlocked' || status == 'claimed';
-
-                    return AnimatedCard(
-                      onTap: () {
-                        _triggerSelectionFeedback();
-                        _showAchievementDetails(achievement);
-                      },
-                      child: Container(
-                        width: 80,
-                        height: 80,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: isUnlocked
-                                ? [
-                                    Colors.amber.withValues(alpha: 0.3),
-                                    Colors.orange.withValues(alpha: 0.1),
-                                  ]
-                                : [
-                                    Colors.grey.withValues(alpha: 0.2),
-                                    Colors.grey.withValues(alpha: 0.1),
-                                  ],
-                          ),
-                          borderRadius: BorderRadius.circular(15),
-                          border: Border.all(
-                            color: isUnlocked
-                                ? Colors.amber.withValues(alpha: 0.5)
-                                : Colors.grey.withValues(alpha: 0.3),
-                            width: 2,
-                          ),
-                          boxShadow: isUnlocked
-                              ? [
-                                  BoxShadow(
-                                    color: Colors.amber.withValues(alpha: 0.3),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ]
-                              : [],
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _buildAchievementIcon(icon, isUnlocked),
-                            const SizedBox(height: 4),
-                            Text(
-                              title.length > 8
-                                  ? '${title.substring(0, 8)}...'
-                                  : title,
-                              style: TextStyle(
-                                color: isUnlocked
-                                    ? Colors.white
-                                    : Colors.grey.withValues(alpha: 0.7),
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAchievementIcon(String icon, bool isUnlocked) {
-    if (icon.length <= 2) {
-      // It's an emoji
-      return Text(
-        icon,
-        style: TextStyle(
-          fontSize: 32,
-          color: isUnlocked ? null : Colors.grey.withValues(alpha: 0.5),
-        ),
-      );
-    } else {
-      // It might be an icon name
-      IconData iconData = Icons.emoji_events_outlined;
-      if (icon == 'event_available') iconData = Icons.event_available;
-      if (icon == 'workspace_premium') iconData = Icons.workspace_premium;
-      if (icon == 'stars') iconData = Icons.stars;
-      if (icon == 'diamond') iconData = Icons.diamond;
-
-      return Icon(
-        iconData,
-        size: 32,
-        color: isUnlocked ? Colors.amber : Colors.grey.withValues(alpha: 0.5),
-      );
-    }
-  }
-
-  void _showAchievementDetails(Map<String, dynamic> achievement) {
-    final title = achievement['title'] ?? '';
-    final description = achievement['description'] ?? '';
-    final icon = achievement['icon'] ?? '🏆';
-    final rewardGems = achievement['rewardGems'] ?? 0;
-    final rewardStars = achievement['rewardStars'] ?? 0;
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF0F2027),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(icon, style: const TextStyle(fontSize: 64)),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              description,
-              style: const TextStyle(color: Colors.white70, fontSize: 14),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            if (rewardGems > 0 || rewardStars > 0)
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (rewardGems > 0)
-                      Text(
-                        '+$rewardGems 💎',
-                        style: const TextStyle(
-                          color: Colors.amber,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    if (rewardGems > 0 && rewardStars > 0)
-                      const SizedBox(width: 16),
-                    if (rewardStars > 0)
-                      Text(
-                        '+$rewardStars ⭐',
-                        style: const TextStyle(
-                          color: Colors.purpleAccent,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () {
-                _triggerSelectionFeedback();
-                Navigator.pop(context);
-              },
-              child: const Text('إغلاق'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildVIPStatusCard(String userId) {
-    return FutureBuilder<VIPStatus>(
-      future: VIPService.getUserVIPStatus(userId),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return const Center(
-            child: CircularProgressIndicator(color: Colors.purpleAccent),
-          );
-        }
-
-        final vipStatus = snapshot.data!;
-        final isVIP = vipStatus.isActive && !vipStatus.isExpired;
-
-        return Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: isVIP
-                  ? [
-                      vipStatus.levelColor.withValues(alpha: 0.3),
-                      vipStatus.levelColor.withValues(alpha: 0.1),
-                    ]
-                  : ([const Color(0xFF1A237E), const Color(0xFF311B92)]),
-            ),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isVIP
-                  ? vipStatus.levelColor
-                  : Colors.purpleAccent.withValues(alpha: 0.3),
-              width: 2,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      vipStatus.levelIcon,
-                      style: const TextStyle(fontSize: 32),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            isVIP
-                                ? 'حالة VIP: ${vipStatus.levelName}'
-                                : 'حالة VIP: غير VIP',
-                            style: TextStyle(
-                              color:
-                                  isVIP ? vipStatus.levelColor : Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          if (isVIP && vipStatus.expiresAt != null)
-                            Text(
-                              'ينتهي خلال ${vipStatus.daysUntilExpiry} يوم',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (!isVIP)
-                      ElevatedButton(
-                        onPressed: () => _showVIPPackagesDialog(),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.amber,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 8,
-                          ),
-                        ),
-                        child: const Text(
-                          'ترقية',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                      ),
-                  ],
-                ),
-                if (isVIP)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'المزايا الحالية:',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        _buildVIPBenefit(
-                          'مكافأة المكافآت الملكية',
-                          '${(vipStatus.harvestBonus * 100).toInt()}%',
-                        ),
-                        _buildVIPBenefit(
-                          'مكافأة التحويل',
-                          '${(vipStatus.conversionBonus * 100).toInt()}%',
-                        ),
-                        _buildVIPBenefit(
-                          'الحد الأقصى للباقات',
-                          '${vipStatus.maxActivePackages}',
-                        ),
-                        _buildVIPBenefit(
-                          'نقاط النشاط',
-                          '${vipStatus.activityPoints}',
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildVIPBenefit(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
-          ),
-          Text(
-            value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showVIPPackagesDialog() {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF1A050E),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: Colors.amber, width: 2),
-        ),
-        title: const Text(
-          'اختر باقة VIP',
-          style: TextStyle(color: Colors.amber, fontSize: 20),
-          textAlign: TextAlign.center,
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          height: 400,
-          child: ListView.builder(
-            itemCount: VIPPackages.defaultPackages.length,
-            itemBuilder: (context, index) {
-              final package = VIPPackages.defaultPackages[index];
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      package.levelColor.withValues(alpha: 0.2),
-                      package.levelColor.withValues(alpha: 0.05),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(
-                    color: package.levelColor.withValues(alpha: 0.5),
-                    width: 1,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          package.levelIcon,
-                          style: const TextStyle(fontSize: 28),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                package.name,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                '${package.price} جوهرة',
-                                style: TextStyle(
-                                  color: package.levelColor,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    ...package.benefits.map(
-                      (benefit) => Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.check_circle,
-                                color: Colors.green, size: 16),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                benefit,
-                                style: const TextStyle(
-                                    color: Colors.white70, fontSize: 12),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: () async {
-                          Navigator.pop(context);
-                          await _purchaseVIPPackage(package);
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: package.levelColor,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        child: const Text(
-                          'شراء',
-                          style: TextStyle(
-                              color: Colors.black, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _purchaseVIPPackage(VIPPackage package) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => const Center(
-        child: CircularProgressIndicator(color: Colors.amberAccent),
-      ),
-    );
-
-    try {
-      await VIPService.purchaseVIPPackage(user.uid, package);
-
-      if (mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('تم شراء ${package.name} بنجاح! 🎉'),
-            backgroundColor: Colors.green,
-          ),
-        );
-        setState(() {}); // Refresh UI
-      }
-    } catch (e) {
-      if (mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل الشراء: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
-    }
-  }
-
-  Widget _buildHarvestCountdownTimer(String userId) {
-    return StreamBuilder<QuerySnapshot>(
-      stream: _db
-          .collection('users')
-          .doc(userId)
-          .collection('active_rewards')
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return const SizedBox();
-        }
-
-        final rewards = snapshot.data!.docs;
-        if (rewards.isEmpty) {
-          return const SizedBox();
-        }
-
-        return Container(
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF1A237E), Color(0xFF311B92)],
-            ),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: Colors.greenAccent.withValues(alpha: 0.3),
-              width: 1,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(
-                      Icons.timer_outlined,
-                      color: Colors.greenAccent,
-                      size: 28,
-                    ),
-                    SizedBox(width: 12),
-                    Text(
-                      'مؤقت المكافآت الملكية',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: rewards.length,
-                  itemBuilder: (context, index) {
-                    final reward =
-                        rewards[index].data() as Map<String, dynamic>;
-                    final packageName = reward['packageName'] ?? 'Unknown';
-                    final lastRewardDate =
-                        (reward['lastRewardDate'] as Timestamp?)?.toDate();
-                    final dailyReward =
-                        (reward['dailyReward'] as num?)?.toDouble() ?? 0.0;
-
-                    if (lastRewardDate == null) {
-                      return _buildCountdownItem(
-                        packageName,
-                        dailyReward,
-                        'متاح الآن',
-                        true,
-                      );
-                    }
-
-                    final nextAvailable = lastRewardDate.add(
-                      const Duration(hours: 24),
-                    );
-                    final now = DateTime.now();
-                    final isAvailable = now.isAfter(nextAvailable);
-
-                    if (isAvailable) {
-                      return _buildCountdownItem(
-                        packageName,
-                        dailyReward,
-                        'متاح الآن',
-                        true,
-                      );
-                    }
-
-                    final remaining = nextAvailable.difference(now);
-                    return _buildCountdownItem(
-                      packageName,
-                      dailyReward,
-                      _formatDuration(remaining),
-                      false,
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildCountdownItem(
-    String packageName,
-    double reward,
-    String timeText,
-    bool isAvailable,
-  ) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: isAvailable
-            ? Colors.greenAccent.withValues(alpha: 0.2)
-            : Colors.white.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(
-          color: isAvailable
-              ? Colors.greenAccent.withValues(alpha: 0.5)
-              : Colors.white.withValues(alpha: 0.1),
-          width: 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  packageName,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '+${_formatNumber(reward)} 💎',
-                  style: const TextStyle(color: Colors.amber, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            timeText,
-            style: TextStyle(
-              color: isAvailable ? Colors.greenAccent : Colors.white70,
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _formatDuration(Duration duration) {
-    final hours = duration.inHours;
-    final minutes = duration.inMinutes % 60;
-    final seconds = duration.inSeconds % 60;
-    return '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
-  }
-
-  Widget _buildLeaderboardCard() {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF1A237E), Color(0xFF311B92)],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: Colors.orangeAccent.withValues(alpha: 0.3),
-          width: 1,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(
-                  Icons.leaderboard_outlined,
-                  color: Colors.orangeAccent,
-                  size: 28,
-                ),
-                SizedBox(width: 12),
-                Text(
-                  'المتصدرون',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            StreamBuilder<QuerySnapshot>(
-              stream: _db
-                  .collection('users')
-                  .orderBy('totalHarvested', descending: true)
-                  .limit(10)
-                  .snapshots(),
-              builder: (context, snapshot) {
-                if (!snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(
-                      color: Colors.orangeAccent,
-                    ),
-                  );
-                }
-
-                final users = snapshot.data!.docs;
-                if (users.isEmpty) {
-                  return const Center(
-                    child: Text(
-                      'لا توجد بيانات بعد',
-                      style: TextStyle(color: Colors.white70),
-                    ),
-                  );
-                }
-
-                return ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: users.length,
-                  itemBuilder: (context, index) {
-                    final userData =
-                        users[index].data() as Map<String, dynamic>;
-                    final username =
-                        userData['username'] ?? 'مستخدم ${index + 1}';
-                    final totalHarvested = userData['totalHarvested'] ?? 0;
-                    final rank = index + 1;
-
-                    Color rankColor;
-                    IconData rankIcon;
-                    if (rank == 1) {
-                      rankColor = Colors.amber;
-                      rankIcon = Icons.emoji_events;
-                    } else if (rank == 2) {
-                      rankColor = Colors.grey;
-                      rankIcon = Icons.emoji_events;
-                    } else if (rank == 3) {
-                      rankColor = Colors.brown;
-                      rankIcon = Icons.emoji_events;
-                    } else {
-                      rankColor = Colors.white70;
-                      rankIcon = Icons.person;
-                    }
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.05),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.1),
-                          width: 1,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: rankColor.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Center(
-                              child: Icon(rankIcon, color: rankColor, size: 18),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  username,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                Text(
-                                  'المرتبة #$rank',
-                                  style: TextStyle(
-                                    color: rankColor,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            '${_formatNumber(totalHarvested)} 💎',
-                            style: const TextStyle(
-                              color: Colors.amber,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTipsAndHintsCard() {
-    final tips = [
-      {
-        'icon': '💎',
-        'title': 'المكافآت الملكية اليومية',
-        'description': 'احصل على مكافآتك الملكية كل 24 ساعة لزيادة أرباحك',
-      },
-      {
-        'icon': '📦',
-        'title': 'شراء الباقات',
-        'description': 'استثمر في الباقات للحصول على أرباح يومية لمدة 31 يوماً',
-      },
-      {
-        'icon': '⭐',
-        'title': 'تحويل النجوم',
-        'description': 'بعد 31 يوماً، يتم تحويل الباقة تلقائياً إلى نجوم',
-      },
-      {
-        'icon': '🏆',
-        'title': 'الإنجازات',
-        'description': 'أكمل المهام واحصل على مكافآت إضافية',
-      },
-      {
-        'icon': '👑',
-        'title': 'نظام VIP',
-        'description': 'احصل على عضوية VIP لمكافآت إضافية ومزايا خاصة',
-      },
-    ];
-
-    return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF1A237E), Color(0xFF311B92)],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: Colors.cyanAccent.withValues(alpha: 0.3),
-          width: 1,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(
-                  Icons.lightbulb_outline,
-                  color: Colors.cyanAccent,
-                  size: 28,
-                ),
-                SizedBox(width: 12),
-                Text(
-                  'نصائح وإرشادات',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: tips.length,
-              itemBuilder: (context, index) {
-                final tip = tips[index];
-                return AnimatedCard(
-                  onTap: () {
-                    _triggerSelectionFeedback();
-                  },
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(15),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(15),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.1),
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Text(
-                          tip['icon'] ?? '💡',
-                          style: const TextStyle(fontSize: 28),
-                        ),
-                        const SizedBox(width: 15),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                tip['title'] ?? '',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                tip['description'] ?? '',
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTutorialCard() {
-    return AnimatedCard(
-      onTap: () {
-        _triggerMediumImpact();
-        _showTutorialDialog();
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF1A237E), Color(0xFF311B92)],
-          ),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: Colors.pinkAccent.withValues(alpha: 0.3),
-            width: 1,
-          ),
-        ),
-        child: const Padding(
-          padding: EdgeInsets.all(20),
-          child: Row(
-            children: [
-              Icon(Icons.school_outlined, color: Colors.pinkAccent, size: 32),
-              SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'دليل المستخدم',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'تعلم كيفية استخدام التطبيق',
-                      style: TextStyle(color: Colors.white70, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.arrow_forward_ios, color: Colors.pinkAccent, size: 20),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _showTutorialDialog() {
-    final tutorialSteps = [
-      {
-        'title': 'مرحباً بك في نظام المكافآت الملكي',
-        'description':
-            'اكتشف كيفية كسب الجواهر والنجوم من خلال نظام المكافآت المتطور',
-        'icon': '👋',
-      },
-      {
-        'title': 'شراء الباقات',
-        'description':
-            'اختر من بين مجموعة متنوعة من الباقات وابدأ في كسب الأرباح اليومية',
-        'icon': '📦',
-      },
-      {
-        'title': 'المكافآت الملكية اليومية',
-        'description': 'احصل على مكافآتك الملكية كل 24 ساعة بعد مشاهدة الإعلان',
-        'icon': '💎',
-      },
-      {
-        'title': 'تحويل النجوم',
-        'description': 'بعد 31 يوماً، يتم تحويل الباقة تلقائياً إلى نجوم',
-        'icon': '⭐',
-      },
-      {
-        'title': 'الإنجازات',
-        'description': 'أكمل المهام واحصل على مكافآت إضافية',
-        'icon': '🏆',
-      },
-      {
-        'title': 'نظام VIP',
-        'description': 'احصل على عضوية VIP لمكافآت إضافية ومزايا خاصة',
-        'icon': '👑',
-      },
-    ];
-
-    int currentStep = 0;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) {
-          return AlertDialog(
-            backgroundColor: const Color(0xFF0F2027),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  tutorialSteps[currentStep]['icon'] ?? '',
-                  style: const TextStyle(fontSize: 64),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  tutorialSteps[currentStep]['title'] ?? '',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  tutorialSteps[currentStep]['description'] ?? '',
-                  style: const TextStyle(color: Colors.white70, fontSize: 14),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    if (currentStep > 0)
-                      TextButton(
-                        onPressed: () {
-                          _triggerSelectionFeedback();
-                          setState(() => currentStep--);
-                        },
-                        child: const Text('السابق'),
-                      ),
-                    Row(
-                      children: List.generate(
-                        tutorialSteps.length,
-                        (index) => Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: index == currentStep
-                                ? Colors.pinkAccent
-                                : Colors.grey.withValues(alpha: 0.5),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (currentStep < tutorialSteps.length - 1)
-                      ElevatedButton(
-                        onPressed: () {
-                          _triggerSelectionFeedback();
-                          setState(() => currentStep++);
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.pinkAccent,
-                        ),
-                        child: const Text('التالي'),
-                      )
-                    else
-                      ElevatedButton(
-                        onPressed: () {
-                          _triggerSelectionFeedback();
-                          Navigator.pop(context);
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.greenAccent,
-                        ),
-                        child: const Text('بدء'),
-                      ),
-                  ],
-                ),
-              ],
+              }),
             ),
           );
         },
@@ -4189,298 +2496,165 @@ class _RewardsPageState extends State<RewardsPage>
     );
   }
 
-  void _triggerMediumImpact() {
-    try {
-      HapticFeedback.mediumImpact();
-    } catch (e) {
-      debugPrint('Haptic feedback error: $e');
-    }
-  }
-
-  void _triggerHeavyImpact() {
-    try {
-      HapticFeedback.heavyImpact();
-    } catch (e) {
-      debugPrint('Haptic feedback error: $e');
-    }
-  }
-
-  void _triggerSelectionFeedback() {
-    try {
-      HapticFeedback.selectionClick();
-    } catch (e) {
-      debugPrint('Haptic feedback error: $e');
-    }
-  }
-}
-
-enum NotificationType { success, error, warning, info }
-
-class PageTransition {
-  static Widget slideTransition(Widget child) {
-    return AnimatedBuilder(
-      animation: const AlwaysStoppedAnimation(0.0),
-      builder: (context, child) {
-        return child!;
-      },
-      child: child,
+  Widget _buildGoldCoinSmall() {
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFFFF4A3), Color(0xFFFFC928), Color(0xFFE59A00)],
+        ),
+        border: Border.all(color: const Color(0xFFFFE082), width: 1.5),
+        boxShadow: const [
+          BoxShadow(color: Color(0x99FFC400), blurRadius: 10, spreadRadius: 1),
+        ],
+      ),
+      child: const Center(
+        child: Icon(Icons.diamond_rounded, size: 13, color: Color(0xFF8A5A00)),
+      ),
     );
   }
 
-  static Widget fadeTransition(Widget child) {
-    return AnimatedOpacity(
-      opacity: 1.0,
-      duration: const Duration(milliseconds: 300),
-      child: child,
-    );
-  }
-
-  static Widget scaleTransition(Widget child) {
-    return AnimatedScale(
-      scale: 1.0,
-      duration: const Duration(milliseconds: 300),
-      child: child,
-    );
-  }
-}
-
-class AnimatedCard extends StatefulWidget {
-  final Widget child;
-  final VoidCallback? onTap;
-  final Duration duration;
-
-  const AnimatedCard({
-    super.key,
-    required this.child,
-    this.onTap,
-    this.duration = const Duration(milliseconds: 200),
-  });
-
-  @override
-  State<AnimatedCard> createState() => _AnimatedCardState();
-}
-
-class _AnimatedCardState extends State<AnimatedCard>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _scaleAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(duration: widget.duration, vsync: this);
-    _scaleAnimation = Tween<double>(
-      begin: 1.0,
-      end: 0.95,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => _controller.forward(),
-      onTapUp: (_) => _controller.reverse(),
-      onTapCancel: () => _controller.reverse(),
-      onTap: widget.onTap,
-      child: ScaleTransition(scale: _scaleAnimation, child: widget.child),
-    );
-  }
-}
-
-class FadeInWidget extends StatefulWidget {
-  final Widget child;
-  final Duration duration;
-  final Duration delay;
-
-  const FadeInWidget({
-    super.key,
-    required this.child,
-    this.duration = const Duration(milliseconds: 500),
-    this.delay = Duration.zero,
-  });
-
-  @override
-  State<FadeInWidget> createState() => _FadeInWidgetState();
-}
-
-class _FadeInWidgetState extends State<FadeInWidget>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _fadeAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(duration: widget.duration, vsync: this);
-    _fadeAnimation = Tween<double>(
-      begin: 0.0,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeIn));
-
-    Future.delayed(widget.delay, () {
-      if (mounted) {
-        _controller.forward();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FadeTransition(opacity: _fadeAnimation, child: widget.child);
-  }
-}
-
-class SlideInWidget extends StatefulWidget {
-  final Widget child;
-  final Duration duration;
-  final Duration delay;
-  final SlideDirection direction;
-
-  const SlideInWidget({
-    super.key,
-    required this.child,
-    this.duration = const Duration(milliseconds: 500),
-    this.delay = Duration.zero,
-    this.direction = SlideDirection.up,
-  });
-
-  @override
-  State<SlideInWidget> createState() => _SlideInWidgetState();
-}
-
-class _SlideInWidgetState extends State<SlideInWidget>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<Offset> _slideAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(duration: widget.duration, vsync: this);
-
-    Offset beginOffset;
-    switch (widget.direction) {
-      case SlideDirection.up:
-        beginOffset = const Offset(0, 0.3);
-        break;
-      case SlideDirection.down:
-        beginOffset = const Offset(0, -0.3);
-        break;
-      case SlideDirection.left:
-        beginOffset = const Offset(0.3, 0);
-        break;
-      case SlideDirection.right:
-        beginOffset = const Offset(-0.3, 0);
-        break;
+  Color _packageColor(dynamic value) {
+    if (value is int) return Color(value);
+    final text = value?.toString().replaceAll('#', '').trim() ?? '';
+    if (text.length == 6) {
+      final parsed = int.tryParse(text, radix: 16);
+      if (parsed != null) return Color(0xFF000000 | parsed);
     }
-
-    _slideAnimation = Tween<Offset>(
-      begin: beginOffset,
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOut));
-
-    Future.delayed(widget.delay, () {
-      if (mounted) {
-        _controller.forward();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SlideTransition(position: _slideAnimation, child: widget.child);
+    return const Color(0xFFFFD700);
   }
 }
 
-enum SlideDirection { up, down, left, right }
-
-class WavePainter extends CustomPainter {
+class WaterWavePainter extends CustomPainter {
   final double animationValue;
+  final double progress;
   final Color color;
-  WavePainter({required this.animationValue, required this.color});
+  WaterWavePainter({
+    required this.animationValue,
+    required this.progress,
+    required this.color,
+  });
+
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
+
+    final centerX = size.width / 2;
+    final centerY = size.height / 2;
+    final radius = size.width / 2;
+
+    // حساب ارتفاع الماء بناءً على التقدم
+    final waterHeight = radius * (1 - progress);
+
     final path = Path();
-    final yOffset = size.height * 0.6;
-    path.moveTo(0, size.height);
-    for (double x = 0; x <= size.width; x++) {
-      double y = yOffset +
-          math.sin(
-                (x / size.width * 2 * math.pi) + (animationValue * 2 * math.pi),
-              ) *
-              12;
+    path.moveTo(centerX - radius, centerY + radius);
+
+    // رسم موجات الماء
+    for (double x = centerX - radius; x <= centerX + radius; x += 2) {
+      final normalizedX = (x - (centerX - radius)) / (2 * radius);
+      final waveOffset = math.sin(
+            (normalizedX * 4 * math.pi) + (animationValue * 2 * math.pi),
+          ) *
+          8;
+      final y = centerY + radius - waterHeight + waveOffset;
       path.lineTo(x, y);
     }
-    path.lineTo(size.width, size.height);
+
+    path.lineTo(centerX + radius, centerY + radius);
     path.close();
+
     canvas.drawPath(path, paint);
   }
 
   @override
-  bool shouldRepaint(covariant WavePainter oldDelegate) => true;
+  bool shouldRepaint(covariant WaterWavePainter oldDelegate) =>
+      animationValue != oldDelegate.animationValue ||
+      progress != oldDelegate.progress;
 }
 
-class _HarvestChartPainter extends CustomPainter {
-  final List<double> values;
-  final double maxValue;
+class SegmentedRoyalRingPainter extends CustomPainter {
+  final double pulse;
+  final double rotation;
 
-  _HarvestChartPainter(this.values, this.maxValue);
+  const SegmentedRoyalRingPainter({required this.pulse, required this.rotation});
+
+  static const _spectrum = <Color>[
+    Color(0xFFFF4F6D),
+    Color(0xFFFF9F43),
+    Color(0xFFFFD93D),
+    Color(0xFF42D392),
+    Color(0xFF28C7D9),
+    Color(0xFF4D8DFF),
+    Color(0xFF9B6BFF),
+    Color(0xFFFF5FC8),
+  ];
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (values.isEmpty) return;
+    final center = size.center(Offset.zero);
+    final radius = size.width * 0.47;
 
-    final paint = Paint()
-      ..color = Colors.greenAccent
+    final spectrumPosition = rotation * _spectrum.length;
+    final spectrumIndex = spectrumPosition.floor();
+    final spectrumBlend = spectrumPosition - spectrumIndex;
+    final glowColor = Color.lerp(
+      _spectrum[spectrumIndex % _spectrum.length],
+      _spectrum[(spectrumIndex + 1) % _spectrum.length],
+      spectrumBlend,
+    )!;
+    final glowPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
+      ..strokeWidth = 7
+      ..strokeCap = StrokeCap.round
+      ..color = glowColor.withValues(alpha: 0.42 + (pulse * 0.36))
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+    canvas.drawCircle(center, radius, glowPaint);
 
-    final fillPaint = Paint()
-      ..color = Colors.greenAccent.withValues(alpha: 0.2)
-      ..style = PaintingStyle.fill;
+    final ringPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 7
+      ..strokeCap = StrokeCap.round;
 
-    final barWidth = size.width / values.length;
-    final spacing = barWidth * 0.2;
-
-    for (int i = 0; i < values.length; i++) {
-      final value = values[i];
-      final normalizedValue = value / maxValue;
-      final barHeight = normalizedValue * (size.height - 20);
-      final x = i * barWidth + spacing / 2;
-      final y = size.height - barHeight;
-
-      // Draw bar
-      final barRect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(x, y, barWidth - spacing, barHeight),
-        const Radius.circular(4),
+    for (int i = 0; i < 12; i++) {
+      final segmentPosition = rotation * _spectrum.length + i;
+      final currentIndex = segmentPosition.floor();
+      final blend = segmentPosition - currentIndex;
+      final segmentColor = Color.lerp(
+        _spectrum[currentIndex % _spectrum.length],
+        _spectrum[(currentIndex + 1) % _spectrum.length],
+        blend,
+      )!;
+      final start = (i * math.pi * 2 / 12) -
+          math.pi / 2 +
+          (rotation * math.pi * 2);
+      final sweep = math.pi * 2 / 12 * 0.62;
+      ringPaint.color = segmentColor.withValues(
+        alpha: i.isEven ? 0.98 : 0.78,
       );
-
-      canvas.drawRRect(barRect, fillPaint);
-      canvas.drawRRect(barRect, paint);
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        start,
+        sweep,
+        false,
+        ringPaint,
+      );
     }
+
+    final innerPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = glowColor.withValues(alpha: 0.34);
+    canvas.drawCircle(center, radius - 13, innerPaint);
   }
 
   @override
-  bool shouldRepaint(covariant _HarvestChartPainter oldDelegate) => true;
+  bool shouldRepaint(covariant SegmentedRoyalRingPainter oldDelegate) {
+    return oldDelegate.pulse != pulse || oldDelegate.rotation != rotation;
+  }
 }

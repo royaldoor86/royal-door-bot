@@ -194,7 +194,7 @@ class StoreService {
 
       // إذا لم يكن هناك gemsPrice أو coinsPrice، أضفهما
       if (!data.containsKey('gemsPrice') || !data.containsKey('coinsPrice')) {
-        final gemsPrice = (price / 100).round(); // 1 جوهرة = 100 كوينز
+        final gemsPrice = (price / 100).round(); // 1 نقطة = 100 نجوم
         batch.update(doc.reference, {
           'gemsPrice': gemsPrice,
           'coinsPrice': price,

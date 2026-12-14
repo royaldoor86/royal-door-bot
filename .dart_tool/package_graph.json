@@ -5,7 +5,7 @@
   "packages": [
     {
       "name": "royaldoor",
-      "version": "1.0.0+15",
+      "version": "1.0.7+27",
       "dependencies": [
         "agora_rtc_engine",
         "agora_rtm",
@@ -45,6 +45,7 @@
         "flutter_chat_types",
         "flutter_dotenv",
         "flutter_facebook_auth",
+        "flutter_fortune_wheel",
         "flutter_image_compress",
         "flutter_link_previewer",
         "flutter_local_notifications",
@@ -56,6 +57,7 @@
         "flutter_svg",
         "fluttertoast",
         "gal",
+        "geolocator",
         "google_fonts",
         "google_mobile_ads",
         "google_sign_in",
@@ -78,15 +80,14 @@
         "pro_image_editor",
         "provider",
         "record",
+        "rxdart",
         "sensors_plus",
-        "sentry_flutter",
         "share_plus",
         "shared_preferences",
         "shimmer",
         "sign_in_with_apple",
         "socket_io_client",
         "stack_trace",
-        "teledart",
         "timezone",
         "url_launcher",
         "uuid",
@@ -100,7 +101,10 @@
         "build_runner",
         "flutter_launcher_icons",
         "flutter_lints",
-        "flutter_test"
+        "flutter_test",
+        "meta",
+        "mockito",
+        "mocktail"
       ]
     },
     {
@@ -116,7 +120,7 @@
     },
     {
       "name": "uuid",
-      "version": "4.5.3",
+      "version": "4.6.0",
       "dependencies": [
         "crypto",
         "fixnum"
@@ -130,6 +134,36 @@
         "platform",
         "plugin_platform_interface",
         "shared_preferences"
+      ]
+    },
+    {
+      "name": "meta",
+      "version": "1.19.0",
+      "dependencies": []
+    },
+    {
+      "name": "mocktail",
+      "version": "1.0.5",
+      "dependencies": [
+        "collection",
+        "matcher",
+        "test_api"
+      ]
+    },
+    {
+      "name": "mockito",
+      "version": "5.7.0",
+      "dependencies": [
+        "analyzer",
+        "build",
+        "code_builder",
+        "collection",
+        "dart_style",
+        "matcher",
+        "meta",
+        "path",
+        "source_gen",
+        "test_api"
       ]
     },
     {
@@ -147,7 +181,7 @@
     },
     {
       "name": "build_runner",
-      "version": "2.4.13",
+      "version": "2.15.1",
       "dependencies": [
         "analyzer",
         "args",
@@ -155,18 +189,17 @@
         "build",
         "build_config",
         "build_daemon",
-        "build_resolvers",
-        "build_runner_core",
-        "code_builder",
+        "built_collection",
+        "built_value",
         "collection",
+        "convert",
         "crypto",
         "dart_style",
-        "frontend_server_client",
         "glob",
         "graphs",
         "http_multi_server",
         "io",
-        "js",
+        "json_annotation",
         "logging",
         "meta",
         "mime",
@@ -174,12 +207,9 @@
         "path",
         "pool",
         "pub_semver",
-        "pubspec_parse",
         "shelf",
         "shelf_web_socket",
-        "stack_trace",
         "stream_transform",
-        "timing",
         "watcher",
         "web_socket_channel",
         "yaml"
@@ -211,8 +241,22 @@
       ]
     },
     {
+      "name": "rxdart",
+      "version": "0.28.0",
+      "dependencies": []
+    },
+    {
+      "name": "flutter_fortune_wheel",
+      "version": "1.3.2",
+      "dependencies": [
+        "flutter",
+        "flutter_hooks",
+        "quiver"
+      ]
+    },
+    {
       "name": "webview_flutter",
-      "version": "4.13.1",
+      "version": "4.14.1",
       "dependencies": [
         "flutter",
         "webview_flutter_android",
@@ -221,16 +265,8 @@
       ]
     },
     {
-      "name": "teledart",
-      "version": "0.6.1",
-      "dependencies": [
-        "http",
-        "json_annotation"
-      ]
-    },
-    {
       "name": "firebase_app_check",
-      "version": "0.4.4+1",
+      "version": "0.4.7",
       "dependencies": [
         "firebase_app_check_platform_interface",
         "firebase_app_check_web",
@@ -250,7 +286,7 @@
     },
     {
       "name": "pro_image_editor",
-      "version": "12.4.4",
+      "version": "12.11.1",
       "dependencies": [
         "flutter",
         "http",
@@ -343,7 +379,7 @@
     },
     {
       "name": "country_picker",
-      "version": "2.0.27",
+      "version": "2.0.28",
       "dependencies": [
         "collection",
         "flutter",
@@ -426,7 +462,7 @@
     },
     {
       "name": "gal",
-      "version": "2.3.2",
+      "version": "2.3.3",
       "dependencies": [
         "flutter"
       ]
@@ -480,16 +516,17 @@
     },
     {
       "name": "socket_io_client",
-      "version": "3.1.4",
+      "version": "3.1.6",
       "dependencies": [
         "logging",
         "socket_io_common",
-        "web"
+        "web",
+        "web_socket"
       ]
     },
     {
       "name": "dio",
-      "version": "5.9.2",
+      "version": "5.11.0",
       "dependencies": [
         "async",
         "collection",
@@ -512,7 +549,7 @@
     },
     {
       "name": "path_provider",
-      "version": "2.1.5",
+      "version": "2.1.6",
       "dependencies": [
         "flutter",
         "path_provider_android",
@@ -537,7 +574,7 @@
     },
     {
       "name": "cross_file",
-      "version": "0.3.5+2",
+      "version": "0.3.5+4",
       "dependencies": [
         "meta",
         "web"
@@ -545,7 +582,7 @@
     },
     {
       "name": "image_picker",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "dependencies": [
         "flutter",
         "image_picker_android",
@@ -614,7 +651,7 @@
     },
     {
       "name": "intl",
-      "version": "0.20.2",
+      "version": "0.20.3",
       "dependencies": [
         "clock",
         "meta",
@@ -623,7 +660,7 @@
     },
     {
       "name": "video_player",
-      "version": "2.11.1",
+      "version": "2.14.0",
       "dependencies": [
         "collection",
         "flutter",
@@ -643,7 +680,7 @@
     },
     {
       "name": "flutter_image_compress",
-      "version": "2.4.0",
+      "version": "2.5.1",
       "dependencies": [
         "flutter",
         "flutter_image_compress_common",
@@ -743,20 +780,6 @@
       ]
     },
     {
-      "name": "sentry_flutter",
-      "version": "8.14.2",
-      "dependencies": [
-        "collection",
-        "ffi",
-        "file",
-        "flutter",
-        "flutter_web_plugins",
-        "meta",
-        "package_info_plus",
-        "sentry"
-      ]
-    },
-    {
       "name": "phone_number",
       "version": "2.1.0",
       "dependencies": [
@@ -841,7 +864,7 @@
     },
     {
       "name": "lottie",
-      "version": "3.3.3",
+      "version": "3.5.1",
       "dependencies": [
         "archive",
         "flutter",
@@ -852,7 +875,7 @@
     },
     {
       "name": "flame",
-      "version": "1.37.0",
+      "version": "1.38.0",
       "dependencies": [
         "collection",
         "flutter",
@@ -870,7 +893,7 @@
     },
     {
       "name": "connectivity_plus",
-      "version": "7.1.1",
+      "version": "7.3.1",
       "dependencies": [
         "collection",
         "connectivity_plus_platform_interface",
@@ -883,7 +906,7 @@
     },
     {
       "name": "cloud_functions",
-      "version": "6.3.1",
+      "version": "6.4.0",
       "dependencies": [
         "cloud_functions_platform_interface",
         "cloud_functions_web",
@@ -894,7 +917,7 @@
     },
     {
       "name": "firebase_database",
-      "version": "12.4.1",
+      "version": "12.5.0",
       "dependencies": [
         "firebase_core",
         "firebase_core_platform_interface",
@@ -905,7 +928,7 @@
     },
     {
       "name": "firebase_analytics",
-      "version": "12.4.1",
+      "version": "12.5.0",
       "dependencies": [
         "firebase_analytics_platform_interface",
         "firebase_analytics_web",
@@ -916,7 +939,7 @@
     },
     {
       "name": "firebase_messaging",
-      "version": "16.2.2",
+      "version": "16.6.0",
       "dependencies": [
         "firebase_core",
         "firebase_core_platform_interface",
@@ -928,7 +951,7 @@
     },
     {
       "name": "firebase_storage",
-      "version": "13.4.1",
+      "version": "13.5.0",
       "dependencies": [
         "firebase_core",
         "firebase_core_platform_interface",
@@ -940,7 +963,7 @@
     },
     {
       "name": "cloud_firestore",
-      "version": "6.4.1",
+      "version": "6.9.0",
       "dependencies": [
         "cloud_firestore_platform_interface",
         "cloud_firestore_web",
@@ -953,7 +976,7 @@
     },
     {
       "name": "firebase_auth",
-      "version": "6.5.1",
+      "version": "6.6.1",
       "dependencies": [
         "firebase_auth_platform_interface",
         "firebase_auth_web",
@@ -965,7 +988,7 @@
     },
     {
       "name": "firebase_core",
-      "version": "4.9.0",
+      "version": "4.14.0",
       "dependencies": [
         "firebase_core_platform_interface",
         "firebase_core_web",
@@ -975,9 +998,10 @@
     },
     {
       "name": "file_picker",
-      "version": "8.3.7",
+      "version": "10.3.10",
       "dependencies": [
         "cross_file",
+        "dbus",
         "ffi",
         "flutter",
         "flutter_plugin_android_lifecycle",
@@ -1031,7 +1055,7 @@
     },
     {
       "name": "audio_session",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "dependencies": [
         "flutter",
         "flutter_web_plugins",
@@ -1041,7 +1065,7 @@
     },
     {
       "name": "just_audio",
-      "version": "0.10.5",
+      "version": "0.10.6",
       "dependencies": [
         "async",
         "audio_session",
@@ -1189,6 +1213,107 @@
       ]
     },
     {
+      "name": "test_api",
+      "version": "0.7.12",
+      "dependencies": [
+        "async",
+        "boolean_selector",
+        "collection",
+        "meta",
+        "source_span",
+        "stack_trace",
+        "stream_channel",
+        "string_scanner",
+        "term_glyph"
+      ]
+    },
+    {
+      "name": "matcher",
+      "version": "0.12.20",
+      "dependencies": [
+        "async",
+        "meta",
+        "stack_trace",
+        "term_glyph",
+        "test_api"
+      ]
+    },
+    {
+      "name": "collection",
+      "version": "1.19.1",
+      "dependencies": []
+    },
+    {
+      "name": "source_gen",
+      "version": "4.2.4",
+      "dependencies": [
+        "analyzer",
+        "async",
+        "build",
+        "dart_style",
+        "glob",
+        "path",
+        "pub_semver",
+        "source_span",
+        "yaml"
+      ]
+    },
+    {
+      "name": "dart_style",
+      "version": "3.1.9",
+      "dependencies": [
+        "analyzer",
+        "args",
+        "collection",
+        "package_config",
+        "path",
+        "pub_semver",
+        "source_span",
+        "yaml"
+      ]
+    },
+    {
+      "name": "code_builder",
+      "version": "4.12.0",
+      "dependencies": [
+        "built_collection",
+        "built_value",
+        "collection",
+        "matcher",
+        "meta"
+      ]
+    },
+    {
+      "name": "build",
+      "version": "4.0.7",
+      "dependencies": [
+        "analyzer",
+        "crypto",
+        "glob",
+        "logging",
+        "package_config",
+        "path"
+      ]
+    },
+    {
+      "name": "analyzer",
+      "version": "13.0.0",
+      "dependencies": [
+        "_fe_analyzer_shared",
+        "collection",
+        "convert",
+        "crypto",
+        "glob",
+        "meta",
+        "package_config",
+        "path",
+        "pub_semver",
+        "source_span",
+        "watcher",
+        "yaml"
+      ]
+    },
+    {
       "name": "yaml",
       "version": "3.1.3",
       "dependencies": [
@@ -1255,20 +1380,13 @@
       ]
     },
     {
-      "name": "timing",
-      "version": "1.0.2",
-      "dependencies": [
-        "json_annotation"
-      ]
-    },
-    {
       "name": "stream_transform",
       "version": "2.1.1",
       "dependencies": []
     },
     {
       "name": "shelf_web_socket",
-      "version": "2.0.1",
+      "version": "3.0.0",
       "dependencies": [
         "shelf",
         "stream_channel",
@@ -1285,17 +1403,6 @@
         "path",
         "stack_trace",
         "stream_channel"
-      ]
-    },
-    {
-      "name": "pubspec_parse",
-      "version": "1.5.0",
-      "dependencies": [
-        "checked_yaml",
-        "collection",
-        "json_annotation",
-        "pub_semver",
-        "yaml"
       ]
     },
     {
@@ -1323,11 +1430,6 @@
     {
       "name": "mime",
       "version": "2.0.0",
-      "dependencies": []
-    },
-    {
-      "name": "meta",
-      "version": "1.18.0",
       "dependencies": []
     },
     {
@@ -1370,145 +1472,56 @@
       ]
     },
     {
-      "name": "frontend_server_client",
-      "version": "4.0.0",
+      "name": "convert",
+      "version": "3.1.2",
       "dependencies": [
-        "async",
-        "path"
+        "typed_data"
       ]
     },
     {
-      "name": "dart_style",
-      "version": "2.3.6",
-      "dependencies": [
-        "analyzer",
-        "args",
-        "collection",
-        "path",
-        "pub_semver",
-        "source_span"
-      ]
-    },
-    {
-      "name": "collection",
-      "version": "1.19.1",
-      "dependencies": []
-    },
-    {
-      "name": "code_builder",
-      "version": "4.11.1",
+      "name": "built_value",
+      "version": "8.12.7",
       "dependencies": [
         "built_collection",
-        "built_value",
         "collection",
-        "matcher",
+        "fixnum",
         "meta"
       ]
     },
     {
-      "name": "build_runner_core",
-      "version": "7.3.2",
-      "dependencies": [
-        "async",
-        "build",
-        "build_config",
-        "build_resolvers",
-        "collection",
-        "convert",
-        "crypto",
-        "glob",
-        "graphs",
-        "json_annotation",
-        "logging",
-        "meta",
-        "package_config",
-        "path",
-        "pool",
-        "timing",
-        "watcher",
-        "yaml"
-      ]
-    },
-    {
-      "name": "build_resolvers",
-      "version": "2.4.2",
-      "dependencies": [
-        "analyzer",
-        "async",
-        "build",
-        "collection",
-        "convert",
-        "crypto",
-        "graphs",
-        "logging",
-        "package_config",
-        "path",
-        "pool",
-        "pub_semver",
-        "stream_transform",
-        "yaml"
-      ]
+      "name": "built_collection",
+      "version": "5.1.1",
+      "dependencies": []
     },
     {
       "name": "build_daemon",
-      "version": "4.1.1",
+      "version": "4.1.5",
       "dependencies": [
         "built_collection",
         "built_value",
         "crypto",
         "http_multi_server",
         "logging",
+        "package_config",
         "path",
         "pool",
+        "pub_semver",
         "shelf",
         "shelf_web_socket",
         "stream_transform",
         "watcher",
-        "web_socket_channel"
+        "web_socket_channel",
+        "yaml"
       ]
     },
     {
       "name": "build_config",
-      "version": "1.1.2",
+      "version": "1.3.2",
       "dependencies": [
         "checked_yaml",
         "json_annotation",
         "path",
-        "pubspec_parse",
-        "yaml"
-      ]
-    },
-    {
-      "name": "build",
-      "version": "2.4.1",
-      "dependencies": [
-        "analyzer",
-        "async",
-        "convert",
-        "crypto",
-        "glob",
-        "logging",
-        "meta",
-        "package_config",
-        "path"
-      ]
-    },
-    {
-      "name": "analyzer",
-      "version": "6.4.1",
-      "dependencies": [
-        "_fe_analyzer_shared",
-        "collection",
-        "convert",
-        "crypto",
-        "glob",
-        "meta",
-        "package_config",
-        "path",
-        "pub_semver",
-        "source_span",
-        "watcher",
-        "yaml"
+        "pubspec_parse"
       ]
     },
     {
@@ -1536,7 +1549,7 @@
     },
     {
       "name": "vector_math",
-      "version": "2.2.0",
+      "version": "2.4.2",
       "dependencies": []
     },
     {
@@ -1553,34 +1566,22 @@
       ]
     },
     {
-      "name": "matcher",
-      "version": "0.12.19",
+      "name": "quiver",
+      "version": "3.2.2",
       "dependencies": [
-        "async",
-        "meta",
-        "stack_trace",
-        "term_glyph",
-        "test_api"
+        "matcher"
       ]
     },
     {
-      "name": "test_api",
-      "version": "0.7.11",
+      "name": "flutter_hooks",
+      "version": "0.20.5",
       "dependencies": [
-        "async",
-        "boolean_selector",
-        "collection",
-        "meta",
-        "source_span",
-        "stack_trace",
-        "stream_channel",
-        "string_scanner",
-        "term_glyph"
+        "flutter"
       ]
     },
     {
       "name": "webview_flutter_wkwebview",
-      "version": "3.25.1",
+      "version": "3.26.0",
       "dependencies": [
         "flutter",
         "meta",
@@ -1599,7 +1600,7 @@
     },
     {
       "name": "webview_flutter_android",
-      "version": "4.12.0",
+      "version": "4.14.0",
       "dependencies": [
         "flutter",
         "meta",
@@ -1608,18 +1609,17 @@
     },
     {
       "name": "firebase_core_platform_interface",
-      "version": "7.0.1",
+      "version": "8.1.1",
       "dependencies": [
         "collection",
         "flutter",
-        "flutter_test",
         "meta",
         "plugin_platform_interface"
       ]
     },
     {
       "name": "firebase_app_check_web",
-      "version": "0.2.4+2",
+      "version": "0.2.6+1",
       "dependencies": [
         "_flutterfire_internals",
         "firebase_app_check_platform_interface",
@@ -1632,7 +1632,7 @@
     },
     {
       "name": "firebase_app_check_platform_interface",
-      "version": "0.4.0+1",
+      "version": "0.4.2+1",
       "dependencies": [
         "_flutterfire_internals",
         "firebase_core",
@@ -1648,7 +1648,7 @@
     },
     {
       "name": "equatable",
-      "version": "2.0.8",
+      "version": "2.1.0",
       "dependencies": [
         "collection",
         "meta"
@@ -1724,7 +1724,7 @@
     },
     {
       "name": "unified_analytics",
-      "version": "8.0.14",
+      "version": "8.0.16",
       "dependencies": [
         "clock",
         "convert",
@@ -1790,7 +1790,7 @@
     },
     {
       "name": "dbus",
-      "version": "0.7.12",
+      "version": "0.7.14",
       "dependencies": [
         "args",
         "ffi",
@@ -1807,7 +1807,7 @@
     },
     {
       "name": "wakelock_plus_platform_interface",
-      "version": "1.5.1",
+      "version": "1.6.0",
       "dependencies": [
         "flutter",
         "meta",
@@ -1871,7 +1871,7 @@
     },
     {
       "name": "permission_handler_platform_interface",
-      "version": "4.3.0",
+      "version": "4.4.0",
       "dependencies": [
         "flutter",
         "meta",
@@ -1880,7 +1880,7 @@
     },
     {
       "name": "permission_handler_windows",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "dependencies": [
         "flutter",
         "permission_handler_platform_interface"
@@ -1888,7 +1888,7 @@
     },
     {
       "name": "permission_handler_html",
-      "version": "0.1.3+5",
+      "version": "0.1.4+1",
       "dependencies": [
         "flutter",
         "flutter_web_plugins",
@@ -1898,10 +1898,11 @@
     },
     {
       "name": "permission_handler_apple",
-      "version": "9.4.7",
+      "version": "9.6.1",
       "dependencies": [
         "flutter",
-        "permission_handler_platform_interface"
+        "permission_handler_platform_interface",
+        "yaml"
       ]
     },
     {
@@ -1930,11 +1931,18 @@
     },
     {
       "name": "url_launcher_android",
-      "version": "6.3.30",
+      "version": "6.3.32",
       "dependencies": [
         "flutter",
         "meta",
         "url_launcher_platform_interface"
+      ]
+    },
+    {
+      "name": "web_socket",
+      "version": "1.0.1",
+      "dependencies": [
+        "web"
       ]
     },
     {
@@ -1946,7 +1954,7 @@
     },
     {
       "name": "dio_web_adapter",
-      "version": "2.1.2",
+      "version": "2.2.1",
       "dependencies": [
         "dio",
         "http_parser",
@@ -1976,7 +1984,7 @@
     },
     {
       "name": "path_provider_platform_interface",
-      "version": "2.1.2",
+      "version": "2.1.3",
       "dependencies": [
         "flutter",
         "platform",
@@ -1985,7 +1993,7 @@
     },
     {
       "name": "path_provider_linux",
-      "version": "2.2.1",
+      "version": "2.2.2",
       "dependencies": [
         "ffi",
         "flutter",
@@ -2066,9 +2074,10 @@
     },
     {
       "name": "shared_preferences_android",
-      "version": "2.4.23",
+      "version": "2.4.27",
       "dependencies": [
         "flutter",
+        "meta",
         "shared_preferences_platform_interface"
       ]
     },
@@ -2133,7 +2142,7 @@
     },
     {
       "name": "image_picker_android",
-      "version": "0.8.13+17",
+      "version": "0.8.13+19",
       "dependencies": [
         "flutter",
         "flutter_plugin_android_lifecycle",
@@ -2252,7 +2261,7 @@
     },
     {
       "name": "video_player_platform_interface",
-      "version": "6.7.0",
+      "version": "6.9.0",
       "dependencies": [
         "flutter",
         "plugin_platform_interface"
@@ -2260,7 +2269,7 @@
     },
     {
       "name": "video_player_avfoundation",
-      "version": "2.9.7",
+      "version": "2.11.0",
       "dependencies": [
         "flutter",
         "meta",
@@ -2269,15 +2278,16 @@
     },
     {
       "name": "video_player_android",
-      "version": "2.9.5",
+      "version": "2.12.0",
       "dependencies": [
         "flutter",
+        "meta",
         "video_player_platform_interface"
       ]
     },
     {
       "name": "flutter_image_compress_ohos",
-      "version": "0.0.3",
+      "version": "0.0.3+1",
       "dependencies": [
         "flutter",
         "flutter_image_compress_platform_interface"
@@ -2285,7 +2295,7 @@
     },
     {
       "name": "flutter_image_compress_macos",
-      "version": "1.0.3",
+      "version": "1.1.0",
       "dependencies": [
         "flutter",
         "flutter_image_compress_platform_interface"
@@ -2293,7 +2303,7 @@
     },
     {
       "name": "flutter_image_compress_web",
-      "version": "0.1.5",
+      "version": "0.1.5+1",
       "dependencies": [
         "flutter",
         "flutter_image_compress_platform_interface",
@@ -2303,7 +2313,7 @@
     },
     {
       "name": "flutter_image_compress_common",
-      "version": "1.0.6",
+      "version": "1.1.1",
       "dependencies": [
         "flutter",
         "flutter_image_compress_platform_interface"
@@ -2311,7 +2321,7 @@
     },
     {
       "name": "flutter_image_compress_platform_interface",
-      "version": "1.0.5",
+      "version": "1.1.0",
       "dependencies": [
         "cross_file",
         "flutter",
@@ -2320,7 +2330,7 @@
     },
     {
       "name": "vector_graphics_compiler",
-      "version": "1.2.3",
+      "version": "1.3.0",
       "dependencies": [
         "args",
         "meta",
@@ -2337,7 +2347,7 @@
     },
     {
       "name": "vector_graphics",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "dependencies": [
         "flutter",
         "http",
@@ -2353,7 +2363,7 @@
     },
     {
       "name": "flutter_cache_manager",
-      "version": "3.4.1",
+      "version": "3.4.2",
       "dependencies": [
         "clock",
         "collection",
@@ -2433,13 +2443,6 @@
       ]
     },
     {
-      "name": "quiver",
-      "version": "3.2.2",
-      "dependencies": [
-        "matcher"
-      ]
-    },
-    {
       "name": "dart_quill_delta",
       "version": "10.8.3",
       "dependencies": [
@@ -2461,17 +2464,6 @@
       "name": "asn1lib",
       "version": "1.6.5",
       "dependencies": []
-    },
-    {
-      "name": "sentry",
-      "version": "8.14.2",
-      "dependencies": [
-        "collection",
-        "http",
-        "meta",
-        "stack_trace",
-        "uuid"
-      ]
     },
     {
       "name": "local_auth_windows",
@@ -2563,7 +2555,7 @@
     },
     {
       "name": "sensors_plus_platform_interface",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "dependencies": [
         "flutter",
         "logging",
@@ -2589,7 +2581,7 @@
     },
     {
       "name": "ordered_set",
-      "version": "8.0.0",
+      "version": "8.0.1",
       "dependencies": []
     },
     {
@@ -2610,7 +2602,7 @@
     },
     {
       "name": "cloud_functions_web",
-      "version": "5.1.7",
+      "version": "5.1.13",
       "dependencies": [
         "cloud_functions_platform_interface",
         "firebase_core",
@@ -2622,7 +2614,7 @@
     },
     {
       "name": "cloud_functions_platform_interface",
-      "version": "6.0.1",
+      "version": "6.0.7",
       "dependencies": [
         "firebase_core",
         "flutter",
@@ -2632,7 +2624,7 @@
     },
     {
       "name": "firebase_database_web",
-      "version": "0.2.7+8",
+      "version": "0.2.7+14",
       "dependencies": [
         "collection",
         "firebase_core",
@@ -2644,7 +2636,7 @@
     },
     {
       "name": "firebase_database_platform_interface",
-      "version": "0.4.0+1",
+      "version": "0.4.0+7",
       "dependencies": [
         "_flutterfire_internals",
         "collection",
@@ -2656,7 +2648,7 @@
     },
     {
       "name": "firebase_analytics_web",
-      "version": "0.6.1+7",
+      "version": "0.6.1+13",
       "dependencies": [
         "_flutterfire_internals",
         "firebase_analytics_platform_interface",
@@ -2668,7 +2660,7 @@
     },
     {
       "name": "firebase_analytics_platform_interface",
-      "version": "6.0.1",
+      "version": "6.0.7",
       "dependencies": [
         "_flutterfire_internals",
         "firebase_core",
@@ -2679,7 +2671,7 @@
     },
     {
       "name": "firebase_messaging_web",
-      "version": "4.1.7",
+      "version": "4.2.5",
       "dependencies": [
         "_flutterfire_internals",
         "firebase_core",
@@ -2693,7 +2685,7 @@
     },
     {
       "name": "firebase_messaging_platform_interface",
-      "version": "4.7.11",
+      "version": "4.10.0",
       "dependencies": [
         "_flutterfire_internals",
         "firebase_core",
@@ -2704,7 +2696,7 @@
     },
     {
       "name": "firebase_storage_web",
-      "version": "3.11.7",
+      "version": "3.11.13",
       "dependencies": [
         "_flutterfire_internals",
         "async",
@@ -2720,7 +2712,7 @@
     },
     {
       "name": "firebase_storage_platform_interface",
-      "version": "6.0.1",
+      "version": "6.0.7",
       "dependencies": [
         "_flutterfire_internals",
         "collection",
@@ -2732,7 +2724,7 @@
     },
     {
       "name": "cloud_firestore_web",
-      "version": "5.4.1",
+      "version": "5.7.3",
       "dependencies": [
         "_flutterfire_internals",
         "cloud_firestore_platform_interface",
@@ -2745,7 +2737,7 @@
     },
     {
       "name": "cloud_firestore_platform_interface",
-      "version": "8.0.1",
+      "version": "8.0.7",
       "dependencies": [
         "_flutterfire_internals",
         "collection",
@@ -2757,7 +2749,7 @@
     },
     {
       "name": "firebase_auth_web",
-      "version": "6.2.1",
+      "version": "6.2.7",
       "dependencies": [
         "firebase_auth_platform_interface",
         "firebase_core",
@@ -2771,7 +2763,7 @@
     },
     {
       "name": "firebase_auth_platform_interface",
-      "version": "9.0.1",
+      "version": "9.0.7",
       "dependencies": [
         "_flutterfire_internals",
         "collection",
@@ -2784,7 +2776,7 @@
     },
     {
       "name": "firebase_core_web",
-      "version": "3.7.0",
+      "version": "3.11.0",
       "dependencies": [
         "firebase_core_platform_interface",
         "flutter",
@@ -2795,7 +2787,7 @@
     },
     {
       "name": "flutter_plugin_android_lifecycle",
-      "version": "2.0.34",
+      "version": "2.0.35",
       "dependencies": [
         "flutter"
       ]
@@ -2809,7 +2801,7 @@
     },
     {
       "name": "synchronized",
-      "version": "3.4.0+1",
+      "version": "3.4.1+1",
       "dependencies": []
     },
     {
@@ -2922,11 +2914,6 @@
       ]
     },
     {
-      "name": "rxdart",
-      "version": "0.28.0",
-      "dependencies": []
-    },
-    {
       "name": "just_audio_web",
       "version": "0.4.16",
       "dependencies": [
@@ -2998,6 +2985,11 @@
       "dependencies": []
     },
     {
+      "name": "term_glyph",
+      "version": "1.2.2",
+      "dependencies": []
+    },
+    {
       "name": "string_scanner",
       "version": "1.4.1",
       "dependencies": [
@@ -3014,39 +3006,30 @@
       ]
     },
     {
-      "name": "web_socket",
-      "version": "1.0.1",
+      "name": "boolean_selector",
+      "version": "2.1.2",
       "dependencies": [
-        "web"
-      ]
-    },
-    {
-      "name": "built_value",
-      "version": "8.12.6",
-      "dependencies": [
-        "built_collection",
-        "collection",
-        "fixnum",
-        "meta"
-      ]
-    },
-    {
-      "name": "built_collection",
-      "version": "5.1.1",
-      "dependencies": []
-    },
-    {
-      "name": "convert",
-      "version": "3.1.2",
-      "dependencies": [
-        "typed_data"
+        "source_span",
+        "string_scanner"
       ]
     },
     {
       "name": "_fe_analyzer_shared",
-      "version": "67.0.0",
+      "version": "100.0.0",
       "dependencies": [
-        "meta"
+        "meta",
+        "source_span"
+      ]
+    },
+    {
+      "name": "pubspec_parse",
+      "version": "1.5.0",
+      "dependencies": [
+        "checked_yaml",
+        "collection",
+        "json_annotation",
+        "pub_semver",
+        "yaml"
       ]
     },
     {
@@ -3070,21 +3053,8 @@
       ]
     },
     {
-      "name": "term_glyph",
-      "version": "1.2.2",
-      "dependencies": []
-    },
-    {
-      "name": "boolean_selector",
-      "version": "2.1.2",
-      "dependencies": [
-        "source_span",
-        "string_scanner"
-      ]
-    },
-    {
       "name": "_flutterfire_internals",
-      "version": "1.3.71",
+      "version": "1.3.77",
       "dependencies": [
         "collection",
         "firebase_core",
@@ -3127,7 +3097,7 @@
     },
     {
       "name": "objective_c",
-      "version": "9.4.1",
+      "version": "9.5.0",
       "dependencies": [
         "code_assets",
         "collection",
@@ -3140,7 +3110,7 @@
     },
     {
       "name": "jni_flutter",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "dependencies": [
         "flutter",
         "jni"
@@ -3148,11 +3118,12 @@
     },
     {
       "name": "jni",
-      "version": "1.0.0",
+      "version": "1.0.3",
       "dependencies": [
         "args",
         "collection",
         "ffi",
+        "jni_util",
         "meta",
         "package_config",
         "path",
@@ -3214,7 +3185,7 @@
     },
     {
       "name": "sqflite",
-      "version": "2.4.2+1",
+      "version": "2.4.3",
       "dependencies": [
         "flutter",
         "path",
@@ -3234,9 +3205,11 @@
     },
     {
       "name": "quill_native_bridge_ios",
-      "version": "0.0.1",
+      "version": "0.0.3",
       "dependencies": [
         "flutter",
+        "is_ios_simulator",
+        "meta",
         "quill_native_bridge_platform_interface"
       ]
     },
@@ -3272,7 +3245,7 @@
     },
     {
       "name": "quill_native_bridge_android",
-      "version": "0.0.1+2",
+      "version": "0.0.2",
       "dependencies": [
         "flutter",
         "quill_native_bridge_platform_interface"
@@ -3318,7 +3291,7 @@
     },
     {
       "name": "posix",
-      "version": "6.5.0",
+      "version": "6.5.2",
       "dependencies": [
         "ffi",
         "meta",
@@ -3332,7 +3305,7 @@
     },
     {
       "name": "hooks",
-      "version": "2.0.0",
+      "version": "2.0.2",
       "dependencies": [
         "collection",
         "crypto",
@@ -3345,15 +3318,22 @@
     },
     {
       "name": "code_assets",
-      "version": "1.1.0",
+      "version": "1.2.1",
       "dependencies": [
         "collection",
         "hooks"
       ]
     },
     {
+      "name": "jni_util",
+      "version": "1.0.0",
+      "dependencies": [
+        "path"
+      ]
+    },
+    {
       "name": "sqflite_common",
-      "version": "2.5.8",
+      "version": "2.5.11",
       "dependencies": [
         "meta",
         "path",
@@ -3362,7 +3342,7 @@
     },
     {
       "name": "sqflite_platform_interface",
-      "version": "2.4.0",
+      "version": "2.4.1",
       "dependencies": [
         "flutter",
         "meta",
@@ -3373,7 +3353,7 @@
     },
     {
       "name": "sqflite_darwin",
-      "version": "2.4.2",
+      "version": "2.4.3+1",
       "dependencies": [
         "flutter",
         "meta",
@@ -3384,12 +3364,20 @@
     },
     {
       "name": "sqflite_android",
-      "version": "2.4.2+3",
+      "version": "2.4.3",
       "dependencies": [
         "flutter",
         "path",
         "sqflite_common",
         "sqflite_platform_interface"
+      ]
+    },
+    {
+      "name": "is_ios_simulator",
+      "version": "1.0.1",
+      "dependencies": [
+        "flutter",
+        "meta"
       ]
     },
     {
@@ -3399,6 +3387,93 @@
         "collection",
         "meta",
         "pub_semver"
+      ]
+    },
+    {
+      "name": "geolocator",
+      "version": "14.0.2",
+      "dependencies": [
+        "flutter",
+        "geolocator_android",
+        "geolocator_apple",
+        "geolocator_linux",
+        "geolocator_platform_interface",
+        "geolocator_web",
+        "geolocator_windows"
+      ]
+    },
+    {
+      "name": "geoclue",
+      "version": "0.1.1",
+      "dependencies": [
+        "dbus",
+        "meta"
+      ]
+    },
+    {
+      "name": "geolocator_linux",
+      "version": "0.2.4",
+      "dependencies": [
+        "dbus",
+        "flutter",
+        "geoclue",
+        "geolocator_platform_interface",
+        "gsettings",
+        "package_info_plus"
+      ]
+    },
+    {
+      "name": "geolocator_windows",
+      "version": "0.2.5",
+      "dependencies": [
+        "flutter",
+        "geolocator_platform_interface"
+      ]
+    },
+    {
+      "name": "geolocator_web",
+      "version": "4.2.0",
+      "dependencies": [
+        "flutter",
+        "flutter_web_plugins",
+        "geolocator_platform_interface",
+        "web"
+      ]
+    },
+    {
+      "name": "gsettings",
+      "version": "0.2.8",
+      "dependencies": [
+        "dbus",
+        "xdg_directories"
+      ]
+    },
+    {
+      "name": "geolocator_platform_interface",
+      "version": "4.5.0",
+      "dependencies": [
+        "flutter",
+        "meta",
+        "plugin_platform_interface",
+        "vector_math"
+      ]
+    },
+    {
+      "name": "geolocator_android",
+      "version": "5.3.0",
+      "dependencies": [
+        "flutter",
+        "geolocator_platform_interface",
+        "meta",
+        "uuid"
+      ]
+    },
+    {
+      "name": "geolocator_apple",
+      "version": "2.5.0",
+      "dependencies": [
+        "flutter",
+        "geolocator_platform_interface"
       ]
     }
   ],

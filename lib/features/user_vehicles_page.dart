@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import '../../app_theme.dart';
-import '../../widgets/animated_vehicle_preview.dart';
-import '../../services/custom_car_service.dart';
-import '../../services/privilege_service.dart';
+import '../app_theme.dart';
+import '../widgets/animated_vehicle_preview.dart';
+import '../services/custom_car_service.dart';
+import '../services/privilege_service.dart';
 
 class UserVehiclesPage extends StatefulWidget {
   final String userId;
@@ -31,7 +31,8 @@ class _UserVehiclesPageState extends State<UserVehiclesPage> {
     try {
       final userId = widget.userId;
       final hasPrivilege =
-          await PrivilegeService.hasPrivilege(userId, 'custom_car');
+          await PrivilegeService.hasPrivilege(userId, 'custom_car') ||
+              await PrivilegeService.hasPrivilege(userId, 'exclusive_car');
       final availableVipCars =
           await CustomCarService.getAvailableVipCars(userId);
       final purchasedCars = await CustomCarService.getPurchasedCars(userId);

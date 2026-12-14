@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.Networking;
@@ -23,6 +24,7 @@ public class FlutterBridge : MonoBehaviour
     public string playerName = "اللاعب";
     public int playerPoints = 0;
     public string profilePicUrl = "";
+    public List<FlutterFriendData> friends = new List<FlutterFriendData>();
 
     private void Awake()
     {
@@ -37,12 +39,19 @@ public class FlutterBridge : MonoBehaviour
 
     private void Start()
     {
-        // 1. القراءة الفورية من PlayerPrefs لضمان ظهور البيانات حتى قبل وصول رسالة الشوكة
-        LoadFromPlayerPrefs();
+        try
+        {
+            // 1. القراءة الفورية من PlayerPrefs لضمان ظهور البيانات حتى قبل وصول رسالة الشوكة
+            LoadFromPlayerPrefs();
 
-        // 2. إعلام Flutter أن Unity جاهزة
-        SendToFlutter("{\"action\":\"UnityReady\"}");
-        SendToFlutter("{\"action\":\"setUserData\"}");
+            // 2. إعلام Flutter أن Unity جاهزة
+            SendToFlutter("{\"action\":\"UnityReady\"}");
+            SendToFlutter("{\"action\":\"setUserData\"}");
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogError($"FlutterBridge.Start error: {e.Message}");
+        }
     }
 
     /// <summary>
@@ -69,24 +78,78 @@ public class FlutterBridge : MonoBehaviour
         ProcessUserDataJson(jsonMessage);
     }
 
+    /// <summary>
+    /// تحديث النقاط فقط من Flutter (للمزامنة الحية)
+    /// </summary>
+    public void SetPlayerPointsFromFlutter(string pointsString)
+    {
+        if (int.TryParse(pointsString, out int points))
+        {
+            playerPoints = Mathf.Max(0, points);
+            PlayerPrefs.SetInt("playerPoints", playerPoints);
+            PlayerPrefs.Save();
+            UpdateUI();
+            Debug.Log($"FlutterBridge: Points updated from Flutter: {playerPoints}");
+        }
+        else
+        {
+            Debug.LogError($"FlutterBridge: Invalid points value: {pointsString}");
+        }
+    }
+
+    public void SetFriendsFromFlutter(string jsonMessage)
+    {
+        try
+        {
+            var payload = JsonUtility.FromJson<FlutterFriendsPayload>(jsonMessage);
+            friends = payload != null && payload.friends != null
+                ? new List<FlutterFriendData>(payload.friends)
+                : new List<FlutterFriendData>();
+            Debug.Log($"FlutterBridge: Received {friends.Count} friends from Flutter");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"FlutterBridge: Failed to parse friends: {e.Message}");
+        }
+    }
+
+    public void OnInviteReceived(string jsonMessage)
+    {
+        var gameManager = GameObject.Find("GameManager");
+        if (gameManager != null)
+            gameManager.SendMessage("JoinInviteFromFlutter", jsonMessage, SendMessageOptions.DontRequireReceiver);
+    }
+
     private void ProcessUserDataJson(string jsonMessage)
     {
         try
         {
             Debug.Log($"FlutterBridge: Received JSON: {jsonMessage}");
+            
+            // دعم تنسيق JSON الجديد مع حقل type
             var payload = JsonUtility.FromJson<UserDataPayload>(jsonMessage);
 
             if (payload != null)
             {
+                // حفظ userId إذا كان موجوداً
+                if (!string.IsNullOrEmpty(payload.userId))
+                {
+                    PlayerPrefs.SetString("currentUserId", payload.userId);
+                    Debug.Log($"FlutterBridge: Saved userId to PlayerPrefs: {payload.userId}");
+                }
+
                 playerName = !string.IsNullOrEmpty(payload.name) ? payload.name : "اللاعب";
                 playerPoints = payload.points >= 0 ? payload.points : 0;
-                profilePicUrl = !string.IsNullOrEmpty(payload.profilePic) ? payload.profilePic : payload.imageUrl;
+                // Use profilePic as the primary field, fallback to imageUrl for compatibility
+                profilePicUrl = !string.IsNullOrEmpty(payload.profilePic) ? payload.profilePic : (!string.IsNullOrEmpty(payload.imageUrl) ? payload.imageUrl : "");
 
                 // حفظ في PlayerPrefs للسرعة المستقبليّة
                 SaveToPlayerPrefs();
 
                 // تحديث واجهة المستخدم
                 UpdateUI();
+                
+                Debug.Log($"FlutterBridge: Player data updated - Name: {playerName}, Points: {playerPoints}, ProfilePic: {profilePicUrl}");
             }
         }
         catch (Exception e)
@@ -114,17 +177,32 @@ public class FlutterBridge : MonoBehaviour
         {
             StartCoroutine(DownloadImage(profilePicUrl));
         }
+        else if (profileImage != null)
+        {
+            // Show default/placeholder if no profilePic URL
+            profileImage.sprite = null;
+        }
     }
 
     private IEnumerator DownloadImage(string url)
     {
+        if (string.IsNullOrEmpty(url))
+        {
+            Debug.LogWarning("FlutterBridge: Empty URL provided for profile image");
+            yield break;
+        }
+
         using (UnityWebRequest request = UnityWebRequestTexture.GetTexture(url))
         {
+            request.timeout = 15; // 15 seconds timeout
+
             yield return request.SendWebRequest();
 
             if (request.result == UnityWebRequest.Result.Success)
             {
                 Texture2D texture = ((DownloadHandlerTexture)request.downloadHandler).texture;
+
+                // Create sprite with proper settings
                 Sprite sprite = Sprite.Create(
                     texture,
                     new Rect(0, 0, texture.width, texture.height),
@@ -134,11 +212,17 @@ public class FlutterBridge : MonoBehaviour
                 if (profileImage != null)
                 {
                     profileImage.sprite = sprite;
+                    Debug.Log($"FlutterBridge: Profile image loaded successfully from {url}");
                 }
             }
             else
             {
-                Debug.LogWarning($"FlutterBridge: Failed to load profile image: {request.error}");
+                Debug.LogWarning($"FlutterBridge: Failed to load profile image: {request.error} | URL: {url}");
+                // Keep the existing sprite or set to null to show placeholder
+                if (profileImage != null)
+                {
+                    // profileImage.sprite = null; // Uncomment to show placeholder on error
+                }
             }
         }
     }
@@ -181,9 +265,13 @@ public class FlutterBridge : MonoBehaviour
     [Serializable]
     private class UserDataPayload
     {
-        public string action;
+        public string type;          // "PLAYER_DATA" - التنسيق الجديد
+        public string action;        // للاستمرارية مع التنسيق القديم
+        public string userId;
         public string name;
+        // profilePic is the primary field for user's profile picture URL from Firestore
         public string profilePic;
+        // imageUrl is kept for backward compatibility but profilePic should be used
         public string imageUrl;
         public int points;
         public int entryCost;

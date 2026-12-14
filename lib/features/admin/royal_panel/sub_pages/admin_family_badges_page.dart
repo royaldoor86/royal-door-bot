@@ -65,7 +65,7 @@ class _AdminFamilyBadgesPageState extends State<AdminFamilyBadgesPage> {
         'imageUrl': imageUrl,
         'type': 'badge',
         'cost': cost,
-        'currency': 'family_gems',
+        'currency': 'family_points',
         'mediaType': 'image',
         'isActive': true,
         'isSold': false,
@@ -263,7 +263,7 @@ class _AdminFamilyBadgesPageState extends State<AdminFamilyBadgesPage> {
                             keyboardType: TextInputType.number,
                             style: const TextStyle(color: Colors.white),
                             decoration: InputDecoration(
-                              labelText: 'التكلفة (جواهر)',
+                              labelText: 'التكلفة (نقاط)',
                               labelStyle:
                                   const TextStyle(color: Colors.white38),
                               border: OutlineInputBorder(
@@ -396,7 +396,7 @@ class _AdminFamilyBadgesPageState extends State<AdminFamilyBadgesPage> {
                                         const SizedBox(width: 10),
                                         if (badge['cost'] != null &&
                                             badge['cost'] > 0)
-                                          Text('${badge['cost']} 💎',
+                                          Text('${badge['cost']} 🍎',
                                               style: const TextStyle(
                                                   color: Colors.cyan,
                                                   fontSize: 12)),

@@ -7,8 +7,8 @@ class FirebaseService {
   static final FirebaseAuth _auth = FirebaseAuth.instance;
   static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   static const String _balanceKey = 'user_balance';
-  static const String _gemsKey = 'user_gems';
-  static const String _coinsKey = 'user_coins';
+  static const String _gemsKey = 'user_points';
+  static const String _coinsKey = 'user_stars';
 
   // Get current user
   User? get currentUser => _auth.currentUser;
@@ -50,11 +50,9 @@ class FirebaseService {
       // Create user document in Firestore
       await _firestore.collection('users').doc(credential.user!.uid).set({
         'email': email,
-        'gems': 5000,
-        'coins': 10000,
         'createdAt': FieldValue.serverTimestamp(),
         'lastUpdated': FieldValue.serverTimestamp(),
-      });
+      }, SetOptions(merge: true));
 
       return credential;
     } catch (e) {
@@ -78,13 +76,13 @@ class FirebaseService {
       final doc = await _firestore.collection('users').doc(currentUser!.uid).get();
       if (doc.exists) {
         final data = doc.data() as Map<String, dynamic>;
-        final gems = data['gems'] as int? ?? 5000;
-        final coins = data['coins'] as int? ?? 10000;
+        final points = data['points'] as int? ?? 5000;
+        final stars = data['stars'] as int? ?? 10000;
         
         // Save to local storage for offline use
-        await _saveLocalBalance(gems, coins);
+        await _saveLocalBalance(points, stars);
         
-        return {'gems': gems, 'coins': coins};
+        return {'points': points, 'stars': stars};
       }
     } catch (e) {
       print('Error fetching balance from Firestore: $e');
@@ -96,83 +94,83 @@ class FirebaseService {
 
   // Update user balance in Firestore
   Future<void> updateUserBalance({
-    required int gems,
-    required int coins,
+    required int points,
+    required int stars,
   }) async {
     if (currentUser == null) {
       // Save to local storage if not authenticated
-      await _saveLocalBalance(gems, coins);
+      await _saveLocalBalance(points, stars);
       return;
     }
 
     try {
       await _firestore.collection('users').doc(currentUser!.uid).update({
-        'gems': gems,
-        'coins': coins,
+        'points': points,
+        'stars': stars,
         'lastUpdated': FieldValue.serverTimestamp(),
       });
 
       // Also save to local storage for offline use
-      await _saveLocalBalance(gems, coins);
+      await _saveLocalBalance(points, stars);
     } catch (e) {
       print('Error updating balance in Firestore: $e');
       // Save to local storage as fallback
-      await _saveLocalBalance(gems, coins);
+      await _saveLocalBalance(points, stars);
     }
   }
 
-  // Deduct gems from balance
+  // Deduct points from balance
   Future<void> deductGems(int amount) async {
     final balance = await getUserBalance();
-    final newGems = balance['gems']! - amount;
-    await updateUserBalance(gems: newGems, coins: balance['coins']!);
+    final newGems = balance['points']! - amount;
+    await updateUserBalance(points: newGems, stars: balance['stars']!);
   }
 
-  // Deduct coins from balance
+  // Deduct stars from balance
   Future<void> deductCoins(int amount) async {
     final balance = await getUserBalance();
-    final newCoins = balance['coins']! - amount;
-    await updateUserBalance(gems: balance['gems']!, coins: newCoins);
+    final newCoins = balance['stars']! - amount;
+    await updateUserBalance(points: balance['points']!, stars: newCoins);
   }
 
-  // Add gems to balance
+  // Add points to balance
   Future<void> addGems(int amount) async {
     final balance = await getUserBalance();
-    final newGems = balance['gems']! + amount;
-    await updateUserBalance(gems: newGems, coins: balance['coins']!);
+    final newGems = balance['points']! + amount;
+    await updateUserBalance(points: newGems, stars: balance['stars']!);
   }
 
-  // Add coins to balance
+  // Add stars to balance
   Future<void> addCoins(int amount) async {
     final balance = await getUserBalance();
-    final newCoins = balance['coins']! + amount;
-    await updateUserBalance(gems: balance['gems']!, coins: newCoins);
+    final newCoins = balance['stars']! + amount;
+    await updateUserBalance(points: balance['points']!, stars: newCoins);
   }
 
   // Reset balance to zero (on game over)
   Future<void> resetBalance() async {
-    await updateUserBalance(gems: 0, coins: 0);
+    await updateUserBalance(points: 0, stars: 0);
   }
 
   // Save balance to local storage
-  Future<void> _saveLocalBalance(int gems, int coins) async {
+  Future<void> _saveLocalBalance(int points, int stars) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_gemsKey, gems);
-    await prefs.setInt(_coinsKey, coins);
+    await prefs.setInt(_gemsKey, points);
+    await prefs.setInt(_coinsKey, stars);
   }
 
   // Get balance from local storage
   Future<Map<String, int>> _getLocalBalance() async {
     final prefs = await SharedPreferences.getInstance();
-    final gems = prefs.getInt(_gemsKey) ?? 5000;
-    final coins = prefs.getInt(_coinsKey) ?? 10000;
-    return {'gems': gems, 'coins': coins};
+    final points = prefs.getInt(_gemsKey) ?? 5000;
+    final stars = prefs.getInt(_coinsKey) ?? 10000;
+    return {'points': points, 'stars': stars};
   }
 
   // Stream for real-time balance updates
   Stream<Map<String, int>> balanceStream() {
     if (currentUser == null) {
-      return Stream.value({'gems': 5000, 'coins': 10000});
+      return Stream.value({'points': 5000, 'stars': 10000});
     }
 
     return _firestore
@@ -182,11 +180,11 @@ class FirebaseService {
         .map((snapshot) {
       if (snapshot.exists) {
         final data = snapshot.data() as Map<String, dynamic>;
-        final gems = data['gems'] as int? ?? 5000;
-        final coins = data['coins'] as int? ?? 10000;
-        return {'gems': gems, 'coins': coins};
+        final points = data['points'] as int? ?? 5000;
+        final stars = data['stars'] as int? ?? 10000;
+        return {'points': points, 'stars': stars};
       }
-      return {'gems': 5000, 'coins': 10000};
+      return {'points': 5000, 'stars': 10000};
     });
   }
 

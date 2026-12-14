@@ -7,7 +7,7 @@ class FamilyChallengeModel {
   final String description;
   final String type; // 'contribution', 'activity', 'custom'
   final int targetValue;
-  final String metric; // 'gems', 'stars', 'activity_minutes'
+  final String metric; // 'points', 'stars', 'activity_minutes'
   final Timestamp startDate;
   final Timestamp endDate;
   final String? createdBy;
@@ -44,7 +44,7 @@ class FamilyChallengeModel {
       description: data['description'] ?? '',
       type: data['type'] ?? 'custom',
       targetValue: data['targetValue'] ?? 0,
-      metric: data['metric'] ?? 'gems',
+      metric: data['metric'] ?? 'points',
       startDate: data['startDate'] ?? Timestamp.now(),
       endDate: data['endDate'] ?? Timestamp.now(),
       createdBy: data['createdBy'],

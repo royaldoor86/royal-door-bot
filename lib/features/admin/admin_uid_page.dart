@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -48,7 +49,8 @@ class _AdminUidPageState extends State<AdminUidPage> {
         isOwner ||
         role == 'admin' ||
         role == 'owner' ||
-        role == 'developer';
+        role == 'developer' ||
+        role == 'manager';
   }
 
   Future<void> _deleteUserCompletely(String uid, String name, String? email) async {
@@ -160,41 +162,10 @@ class _AdminUidPageState extends State<AdminUidPage> {
       if (secondConfirm != true) return;
 
       try {
-        // 1. حظر البريد الإلكتروني في القائمة السوداء
-        if (email != null && email.isNotEmpty) {
-          await FirebaseFirestore.instance
-              .collection('banned_emails')
-              .doc(email)
-              .set({
-            'uid': uid,
-            'name': name,
-            'bannedAt': FieldValue.serverTimestamp(),
-            'reason': 'Permanent Deletion by admin through UID Management',
-          });
-        }
-
-        // 2. الحذف من Auth عبر Cloud Function
-        try {
-          await FirebaseFunctions.instance
-              .httpsCallable('adminDeleteUser')
-              .call({'uid': uid}).timeout(const Duration(seconds: 10));
-        } catch (e) {
-          debugPrint("Cloud function error: $e");
-          // إذا فشلت Cloud Function، نحاول حذف المستخدم من Firestore فقط
-        }
-
-        // 3. الحذف من Firestore
-        await FirebaseFirestore.instance.collection('users').doc(uid).delete();
-
-        // تسجيل العملية الإدارية
-        await FirebaseFirestore.instance.collection('admin_logs').add({
-          'type': 'permanent_deletion',
-          'adminId': FirebaseAuth.instance.currentUser?.uid,
-          'targetUserId': uid,
-          'targetUserName': name,
-          'targetEmail': email,
-          'timestamp': FieldValue.serverTimestamp(),
-        });
+        await FirebaseFunctions.instance
+            .httpsCallable('adminDeleteUser')
+            .call({'uid': uid})
+            .timeout(const Duration(minutes: 10));
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -383,7 +354,8 @@ class _AdminUidPageState extends State<AdminUidPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const SizedBox(height: 4),
-                              _buildInfoRow('UID:', uid, Icons.fingerprint),
+                                _buildInfoRow('UID:', uid, Icons.fingerprint,
+                                  onCopy: () => _copyUid(uid)),
                               _buildInfoRow('الآيدي:', royalId, Icons.badge),
                               _buildInfoRow('البريد:', email, Icons.email),
                               _buildInfoRow('انضم:', createdText, Icons.calendar_today),
@@ -407,7 +379,16 @@ class _AdminUidPageState extends State<AdminUidPage> {
     );
   }
 
-  Widget _buildInfoRow(String label, String value, IconData icon) {
+  void _copyUid(String uid) {
+    Clipboard.setData(ClipboardData(text: uid));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('تم نسخ UID بنجاح ✅'),
+      backgroundColor: Colors.green,
+    ));
+  }
+
+  Widget _buildInfoRow(String label, String value, IconData icon,
+      {VoidCallback? onCopy}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Row(
@@ -425,6 +406,16 @@ class _AdminUidPageState extends State<AdminUidPage> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          if (onCopy != null)
+            IconButton(
+              onPressed: onCopy,
+              icon: const Icon(Icons.copy_rounded,
+                  size: 16, color: Colors.amber),
+              tooltip: 'نسخ UID',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            ),
         ],
       ),
     );

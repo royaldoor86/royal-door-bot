@@ -118,10 +118,10 @@ class _FamilyFinancialReportsPageState
                       fontWeight: FontWeight.bold)),
               const SizedBox(height: 15),
               _buildSummaryItem(
-                  'جواهر العائلة', familyGems, Icons.diamond, Colors.cyan),
+                  'نقاط العائلة', familyGems, Icons.circle, Colors.cyan),
               const SizedBox(height: 10),
-              _buildSummaryItem('كوينز العائلة', familyStars,
-                  Icons.monetization_on, Colors.amber),
+              _buildSummaryItem('نجوم العائلة', familyStars,
+                  Icons.stars_rounded, Colors.amber),
               const SizedBox(height: 10),
               _buildSummaryItem(
                   'إجمالي الخبرة', totalExp, Icons.explore, Colors.purple),

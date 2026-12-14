@@ -28,6 +28,7 @@ import 'package:flutter_keyboard_visibility_temp_fork/flutter_keyboard_visibilit
 import 'package:flutter_secure_storage_web/flutter_secure_storage_web.dart';
 import 'package:flutter_sound_web/flutter_sound_web.dart';
 import 'package:fluttertoast/fluttertoast_web.dart';
+import 'package:geolocator_web/geolocator_web.dart';
 import 'package:google_sign_in_web/google_sign_in_web.dart';
 import 'package:image_cropper_for_web/image_cropper_for_web.dart';
 import 'package:image_picker_for_web/image_picker_for_web.dart';
@@ -38,7 +39,6 @@ import 'package:permission_handler_html/permission_handler_html.dart';
 import 'package:quill_native_bridge_web/quill_native_bridge_web.dart';
 import 'package:record_web/record_web.dart';
 import 'package:sensors_plus/src/sensors_plus_web.dart';
-import 'package:sentry_flutter/sentry_flutter_web.dart';
 import 'package:share_plus/src/share_plus_web.dart';
 import 'package:shared_preferences_web/shared_preferences_web.dart';
 import 'package:sign_in_with_apple_web/sign_in_with_apple_web.dart';
@@ -71,6 +71,7 @@ void registerPlugins([final Registrar? pluginRegistrar]) {
   FlutterSecureStorageWeb.registerWith(registrar);
   FlutterSoundPlugin.registerWith(registrar);
   FluttertoastWebPlugin.registerWith(registrar);
+  GeolocatorPlugin.registerWith(registrar);
   GoogleSignInPlugin.registerWith(registrar);
   ImageCropperPlugin.registerWith(registrar);
   ImagePickerPlugin.registerWith(registrar);
@@ -81,7 +82,6 @@ void registerPlugins([final Registrar? pluginRegistrar]) {
   QuillNativeBridgeWeb.registerWith(registrar);
   RecordPluginWeb.registerWith(registrar);
   WebSensorsPlugin.registerWith(registrar);
-  SentryFlutterWeb.registerWith(registrar);
   SharePlusWebPlugin.registerWith(registrar);
   SharedPreferencesPlugin.registerWith(registrar);
   SignInWithApplePlugin.registerWith(registrar);

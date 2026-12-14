@@ -7,7 +7,7 @@ class HandEffectModel {
   final String imageUrl;
   final String animationUrl;
   final int cost;
-  final String currency; // 'gems', 'stars'
+  final String currency; // 'points', 'stars'
   final String type; // 'family', 'global'
   final String? familyId; // if type is 'family'
   final bool isActive;
@@ -38,7 +38,7 @@ class HandEffectModel {
       imageUrl: data['imageUrl'] ?? '',
       animationUrl: data['animationUrl'] ?? '',
       cost: data['cost'] ?? 0,
-      currency: data['currency'] ?? 'gems',
+      currency: data['currency'] ?? 'points',
       type: data['type'] ?? 'global',
       familyId: data['familyId'],
       isActive: data['isActive'] ?? true,

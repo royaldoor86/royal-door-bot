@@ -2,10 +2,12 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../services/firestore_service.dart';
 import '../services/badge_service.dart';
 import '../models/user_model.dart';
+import '../widgets/purchase_feedback.dart';
 
 class BadgesPage extends StatefulWidget {
   const BadgesPage({super.key});
@@ -19,6 +21,7 @@ class _BadgesPageState extends State<BadgesPage>
   late TabController _tabController;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirestoreService _firestoreService = FirestoreService();
+  String? _lastBadgeCheckSignature;
 
   // القائمة الأساسية للأعلام والشارات الثابتة
   final List<Map<String, dynamic>> staticBadges = [
@@ -73,12 +76,65 @@ class _BadgesPageState extends State<BadgesPage>
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('فشل التفعيل: $e')));
+        showPurchaseError(context, e, fallback: 'فشل التفعيل');
       }
     }
   }
 
-  void _showBadgeDetails(String name, String icon, bool isOwned, bool isImage, String category) {
+  Future<void> _purchaseRoyalBadge(String badgeId, Map<String, dynamic> badgeData, UserModel userData) async {
+    int price = badgeData['price'] ?? 0;
+    if (userData.stars < price) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('رصيد النجوم غير كافٍ'), backgroundColor: Colors.red),
+        );
+      }
+      return;
+    }
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        title: const Text('شراء شارة من الديوان الملكي', style: TextStyle(color: Colors.white)),
+        content: Text('هل تريد شراء شارة (${badgeData['name']}) مقابل $price نجوم؟', style: const TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء', style: TextStyle(color: Colors.white)),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              try {
+                final user = FirebaseAuth.instance.currentUser;
+                if (user == null) return;
+
+                // الشراء يتم في السيرفر — السعر والرصيد يُتحققان هناك
+                await FirebaseFunctions.instance
+                    .httpsCallable('purchaseStoreItem')
+                    .call({'type': 'badge', 'itemId': badgeId});
+
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تم شراء الشارة بنجاح! 🎉'), backgroundColor: Colors.green),
+                  );
+                }
+              } catch (e) {
+                if (mounted) {
+                  showPurchaseError(context, e, fallback: 'حدث خطأ');
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+            child: const Text('شراء', style: TextStyle(color: Colors.black)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showBadgeDetails(String name, String icon, bool isOwned, bool isImage, String category, {int? price, String? badgeId}) {
     showDialog(
       context: context,
       builder: (context) => BackdropFilter(
@@ -106,10 +162,12 @@ class _BadgesPageState extends State<BadgesPage>
               const SizedBox(height: 20),
               Text(name, style: const TextStyle(color: Colors.amber, fontSize: 22, fontWeight: FontWeight.bold)),
               const SizedBox(height: 10),
-              Text(
-                isOwned ? 'أنت تمتلك هذه الشارة الملكية ✅' : 'هذه الشارة مقفلة حالياً 🔒',
-                style: const TextStyle(color: Colors.white70, fontSize: 14),
-              ),
+              if (isOwned)
+                Text('أنت تمتلك هذه الشارة الملكية ✅', style: const TextStyle(color: Colors.white70, fontSize: 14))
+              else if (price != null && price > 0)
+                Text('متاحة مقابل $price نجوم ⭐', style: const TextStyle(color: Colors.white70, fontSize: 14))
+              else
+                Text('هذه الشارة مقفلة حالياً 🔒', style: const TextStyle(color: Colors.white70, fontSize: 14)),
               const SizedBox(height: 25),
               if (isOwned)
                 ElevatedButton(
@@ -124,6 +182,41 @@ class _BadgesPageState extends State<BadgesPage>
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
                   ),
                   child: const Text('ارتداء الشارة الآن', style: TextStyle(fontWeight: FontWeight.bold)),
+                )
+              else if (price != null && price > 0)
+                ElevatedButton(
+                  onPressed: () async {
+                    Navigator.pop(context);
+                    final user = FirebaseAuth.instance.currentUser;
+                    if (user != null) {
+                      final userDataMap = await _firestoreService.getUserData(user.uid);
+                      if (userDataMap != null) {
+                        final userData = UserModel.fromMap(userDataMap, user.uid);
+                        await _purchaseRoyalBadge(badgeId!, {'name': name, 'icon': icon, 'isImage': isImage, 'price': price}, userData);
+                      }
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.amber,
+                    foregroundColor: Colors.black,
+                    minimumSize: const Size(double.infinity, 50),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                  ),
+                  child: Text('شراء مقابل $price نجوم', style: const TextStyle(fontWeight: FontWeight.bold)),
+                )
+              else if (category == 'achievement')
+                ElevatedButton(
+                  onPressed: () {
+                    _equipBadge(name, icon, category, isImage);
+                    Navigator.pop(context);
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(double.infinity, 50),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                  ),
+                  child: const Text('ارتداء الشارة (مجاني)', style: TextStyle(fontWeight: FontWeight.bold)),
                 )
               else
                 Column(
@@ -160,6 +253,15 @@ class _BadgesPageState extends State<BadgesPage>
             return const Scaffold(backgroundColor: Color(0xFF0A0A12), body: Center(child: CircularProgressIndicator(color: Colors.amber)));
           }
 
+          final badgeCheckSignature =
+              '${userData.uid}:${userData.userLevel}:${userData.vipRank ?? ''}';
+          if (_lastBadgeCheckSignature != badgeCheckSignature) {
+            _lastBadgeCheckSignature = badgeCheckSignature;
+            BadgeService.checkAndGrantAchievementBadges(userData.toMap()).catchError(
+              (error) => debugPrint('Error granting achievement badges: $error'),
+            );
+          }
+
           return Scaffold(
             backgroundColor: const Color(0xFF0A0A12),
             body: Stack(
@@ -190,7 +292,13 @@ class _BadgesPageState extends State<BadgesPage>
                                   return data['icon'] ?? data['imageUrl'] ?? '';
                                 }).where((icon) => icon.toString().isNotEmpty).toList() ?? [];
 
-                                final List<Map<String, dynamic>> dynamicBadges = templatesSnapshot.data?.docs.map((doc) => doc.data() as Map<String, dynamic>).toList() ?? [];
+                                final List<Map<String, dynamic>> dynamicBadges = templatesSnapshot.data?.docs.map((doc) {
+                                  final data = doc.data() as Map<String, dynamic>;
+                                  return {
+                                    ...data,
+                                    'id': doc.id,
+                                  };
+                                }).toList() ?? [];
 
                                 // دمج القائمة الثابتة مع الديناميكية
                                 final allBadges = [...staticBadges, ...dynamicBadges];
@@ -301,6 +409,8 @@ class _BadgesPageState extends State<BadgesPage>
         final badge = categoryBadges[index];
         final String iconData = badge['icon'] ?? '';
         final bool isImage = badge['isImage'] ?? false;
+        final int? price = badge['price'];
+        final String? badgeId = badge['id'];
 
         // الأعلام في قسم الإنجازات تعتبر مفتوحة دائماً للاختيار (مجانية)
         // شارات الـ VIP يتم تفعيلها برمجياً عند الشراء وتظهر في الـ inventory
@@ -308,7 +418,7 @@ class _BadgesPageState extends State<BadgesPage>
         final bool isActive = userData.activeBadge == iconData;
 
         return GestureDetector(
-          onTap: () => _showBadgeDetails(badge['name'] ?? '', iconData, isOwned, isImage, category),
+          onTap: () => _showBadgeDetails(badge['name'] ?? '', iconData, isOwned, isImage, category, price: price, badgeId: badgeId),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 300),
             decoration: BoxDecoration(

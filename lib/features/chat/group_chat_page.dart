@@ -1,20 +1,24 @@
 import 'dart:ui';
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:video_player/video_player.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart' as emoji;
 import '../../services/firestore_service.dart';
 import '../../models/chat_model.dart';
 import '../../models/user_model.dart';
 import '../../app_theme.dart';
 import 'chat_message_widgets.dart';
+import '../../widgets/feature_lock_wrapper.dart';
 import 'widgets/voice_recording_widget.dart';
 import 'services/recording_service.dart';
 import 'widgets/media_viewers.dart';
@@ -207,8 +211,146 @@ class _GroupChatPageState extends State<GroupChatPage>
       timestamp: DateTime.now(),
       type: MessageType.image,
     );
-    await _firestoreService.sendMessage(_currentRoom.id, message);
+    await _firestoreService.chargeChatMediaPoints(_currentUserId, 10);
+    try {
+      await _firestoreService.sendMessage(_currentRoom.id, message);
+    } catch (e) {
+      await _firestoreService.refundChatMediaPoints(_currentUserId, 10);
+      rethrow;
+    }
     _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+  }
+
+  Future<void> _pickAndSendVideo() async {
+    final video = await _picker.pickVideo(
+        source: ImageSource.gallery, maxDuration: const Duration(minutes: 5));
+    if (video == null) return;
+
+    final storageRef = FirebaseStorage.instance.ref().child(
+        'chat_media/${_currentRoom.id}/video_${DateTime.now().millisecondsSinceEpoch}.mp4');
+    final snapshot = await storageRef.putFile(File(video.path));
+    final downloadUrl = await snapshot.ref.getDownloadURL();
+    final message = MessageModel(
+      id: '',
+      senderId: _currentUserId,
+      text: 'فيديو 🎥',
+      videoUrl: downloadUrl,
+      timestamp: DateTime.now(),
+      type: MessageType.video,
+    );
+
+    await _firestoreService.chargeChatMediaPoints(_currentUserId, 20);
+    try {
+      await _firestoreService.sendMessage(_currentRoom.id, message);
+    } catch (e) {
+      await _firestoreService.refundChatMediaPoints(_currentUserId, 20);
+      rethrow;
+    }
+    _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+  }
+
+  Future<void> _pickAndSendFile() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.any,
+      withData: kIsWeb,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final picked = result.files.first;
+    if (picked.size > 25 * 1024 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('حجم الملف كبير — الحد الأقصى 25MB')));
+      }
+      return;
+    }
+    if (!mounted) return;
+
+    try {
+      final safeName = picked.name.replaceAll(RegExp(r'[^\w.\-]'), '_');
+      final fileName =
+          'file_${DateTime.now().millisecondsSinceEpoch}_$safeName';
+      final ref = FirebaseStorage.instance
+          .ref()
+          .child('chat_media/${_currentRoom.id}/$fileName');
+
+      if (kIsWeb && picked.bytes != null) {
+        await ref.putData(picked.bytes!);
+      } else if (picked.path != null) {
+        await ref.putFile(File(picked.path!));
+      } else {
+        throw StateError('لا يمكن قراءة الملف');
+      }
+      final downloadUrl = await ref.getDownloadURL();
+
+      final message = MessageModel(
+        id: '',
+        senderId: _currentUserId,
+        text: picked.name,
+        fileUrl: downloadUrl,
+        timestamp: DateTime.now(),
+        type: MessageType.file,
+        replyToId: _replyingTo?.id,
+        replyToText: _replyingTo?.text,
+      );
+      await _firestoreService.sendMessage(_currentRoom.id, message);
+      _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+      setState(() => _replyingTo = null);
+    } catch (e) {
+      debugPrint('Error sending file: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('فشل إرسال الملف: $e')));
+      }
+    }
+  }
+
+  Future<void> _sendLocationMessage() async {
+    try {
+      LocationPermission permission =
+          await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('إذن الموقع مطلوب لإرسال الموقع')));
+        }
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('جاري تحديد الموقع... 📍'),
+          duration: Duration(seconds: 2)));
+
+      final position = await Geolocator.getCurrentPosition(
+          locationSettings:
+              const LocationSettings(accuracy: LocationAccuracy.high));
+
+      final message = MessageModel(
+        id: '',
+        senderId: _currentUserId,
+        text: 'موقعي الحالي 📍',
+        timestamp: DateTime.now(),
+        type: MessageType.location,
+        location: {
+          'latitude': position.latitude,
+          'longitude': position.longitude,
+        },
+        replyToId: _replyingTo?.id,
+        replyToText: _replyingTo?.text,
+      );
+      await _firestoreService.sendMessage(_currentRoom.id, message);
+      _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+      setState(() => _replyingTo = null);
+    } catch (e) {
+      debugPrint('Error sending location: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('تعذر تحديد الموقع: $e')));
+      }
+    }
   }
 
   void _sendMessage() async {
@@ -254,9 +396,11 @@ class _GroupChatPageState extends State<GroupChatPage>
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
+    return FeatureLockWrapper(
+      lockField: 'isChatLocked',
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
         backgroundColor: const Color(0xFF0F0F0F),
         appBar: AppBar(
           backgroundColor: Colors.black.withValues(alpha: 0.5),
@@ -354,6 +498,7 @@ class _GroupChatPageState extends State<GroupChatPage>
               ],
             ),
           ],
+        ),
         ),
       ),
     );
@@ -623,6 +768,18 @@ class _GroupChatPageState extends State<GroupChatPage>
                           icon: const Icon(Icons.add_circle_outline_rounded,
                               color: Colors.white70),
                           onPressed: _uploadAndSendImage),
+                        IconButton(
+                          icon: const Icon(Icons.video_library_outlined,
+                            color: Colors.white70),
+                          onPressed: _pickAndSendVideo),
+                      IconButton(
+                          icon: const Icon(Icons.attach_file_rounded,
+                            color: Colors.white70),
+                          onPressed: _pickAndSendFile),
+                      IconButton(
+                          icon: const Icon(Icons.location_on_rounded,
+                            color: Colors.white70),
+                          onPressed: _sendLocationMessage),
                       IconButton(
                           icon: Icon(
                               _showEmojiPicker
@@ -686,6 +843,82 @@ class _GroupChatPageState extends State<GroupChatPage>
           ],
         );
       },
+    );
+  }
+}
+
+class _EditGroupNameDialog extends StatefulWidget {
+  final ChatRoomModel room;
+
+  const _EditGroupNameDialog({required this.room});
+
+  @override
+  State<_EditGroupNameDialog> createState() => _EditGroupNameDialogState();
+}
+
+class _EditGroupNameDialogState extends State<_EditGroupNameDialog> {
+  late final TextEditingController _controller;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.room.groupName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _controller.text.trim();
+    if (name.isEmpty || _isSaving) return;
+
+    setState(() => _isSaving = true);
+    try {
+      await FirebaseFirestore.instance
+          .collection('chatRooms')
+          .doc(widget.room.id)
+          .update({'groupName': name});
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر تعديل اسم المجموعة')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFF1A1A1A),
+      title: const Text('تعديل اسم المجموعة',
+          style: TextStyle(color: Colors.white)),
+      content: TextField(
+        controller: _controller,
+        enabled: !_isSaving,
+        style: const TextStyle(color: Colors.white),
+        decoration: const InputDecoration(
+          hintText: 'اسم جديد للمجموعة',
+          hintStyle: TextStyle(color: Colors.white24),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context),
+          child: const Text('إلغاء'),
+        ),
+        TextButton(
+          onPressed: _isSaving ? null : _save,
+          child: const Text('حفظ',
+              style: TextStyle(color: AppTheme.royalGold)),
+        ),
+      ],
     );
   }
 }
@@ -801,7 +1034,7 @@ class _GroupInfoSheet extends StatelessWidget {
 
     File file = File(image.path);
     Reference ref =
-        FirebaseStorage.instance.ref().child('group_pics/${room.id}.jpg');
+        FirebaseStorage.instance.ref().child('group_pics/${room.id}/cover.jpg');
     await ref.putFile(file);
     String url = await ref.getDownloadURL();
 
@@ -825,7 +1058,7 @@ class _GroupInfoSheet extends StatelessWidget {
 
     File file = File(image.path);
     Reference ref =
-        FirebaseStorage.instance.ref().child('group_wallpapers/${room.id}.jpg');
+        FirebaseStorage.instance.ref().child('group_wallpapers/${room.id}/cover.jpg');
     await ref.putFile(file);
     String url = await ref.getDownloadURL();
 
@@ -840,38 +1073,9 @@ class _GroupInfoSheet extends StatelessWidget {
   }
 
   void _showEditGroupNameDialog(BuildContext context) {
-    final controller = TextEditingController(text: room.groupName);
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1A1A1A),
-        title: const Text('تعديل اسم المجموعة',
-            style: TextStyle(color: Colors.white)),
-        content: TextField(
-            controller: controller,
-            style: const TextStyle(color: Colors.white),
-            decoration: const InputDecoration(
-                hintText: 'اسم جديد للمجموعة',
-                hintStyle: TextStyle(color: Colors.white24))),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-          TextButton(
-              onPressed: () async {
-                if (controller.text.trim().isNotEmpty) {
-                  await FirebaseFirestore.instance
-                      .collection('chatRooms')
-                      .doc(room.id)
-                      .update({'groupName': controller.text.trim()});
-                  if (ctx.mounted) {
-                    Navigator.pop(ctx);
-                  }
-                }
-              },
-              child: const Text('حفظ',
-                  style: TextStyle(color: AppTheme.royalGold))),
-        ],
-      ),
+      builder: (_) => _EditGroupNameDialog(room: room),
     );
   }
 

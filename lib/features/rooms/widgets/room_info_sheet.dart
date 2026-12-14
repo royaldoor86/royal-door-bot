@@ -863,6 +863,15 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
                               style: TextStyle(color: Colors.white)),
                           onTap: () => _updateMemberRole(uid, 'admin')),
                     ),
+                        Material(
+                          color: Colors.transparent,
+                          child: ListTile(
+                            leading: const Icon(Icons.shield_outlined,
+                              color: Colors.lightBlueAccent),
+                            title: const Text("تعيين كمشرف",
+                              style: TextStyle(color: Colors.white)),
+                            onTap: () => _updateMemberRole(uid, 'moderator')),
+                        ),
                     Material(
                       color: Colors.transparent,
                       child: ListTile(
@@ -881,12 +890,32 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
 
   Future<void> _updateMemberRole(String uid, String newRole) async {
     try {
-      await _db
-          .collection('rooms')
-          .doc(widget.roomId)
-          .collection('members')
-          .doc(uid)
-          .update({'role': newRole});
+      final roomRef = _db.collection('rooms').doc(widget.roomId);
+      await _db.runTransaction((transaction) async {
+        final roomSnap = await transaction.get(roomRef);
+        final roomData = roomSnap.data() ?? <String, dynamic>{};
+        final admins = List<String>.from(roomData['admins'] ?? <String>[]);
+        final moderators =
+            List<String>.from(roomData['moderators'] ?? <String>[]);
+
+        admins.remove(uid);
+        moderators.remove(uid);
+        if (newRole == 'admin') {
+          admins.add(uid);
+        } else if (newRole == 'moderator') {
+          moderators.add(uid);
+        }
+
+        transaction.update(roomRef, {
+          'admins': admins,
+          'moderators': moderators,
+        });
+        transaction.set(
+          roomRef.collection('members').doc(uid),
+          {'role': newRole, 'uid': uid, 'updatedAt': FieldValue.serverTimestamp()},
+          SetOptions(merge: true),
+        );
+      });
       if (mounted) {
         Navigator.pop(context);
         ScaffoldMessenger.of(context)

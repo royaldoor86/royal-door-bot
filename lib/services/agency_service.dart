@@ -1,10 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../models/agency_model.dart';
 
 class AgencyService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  final FirebaseFunctions _functions = FirebaseFunctions.instance;
 
   /// 🏢 Support Leader: Get activity report
   Future<Map<String, dynamic>> getMonthlyReport(String agencyId) async {
@@ -23,9 +25,9 @@ class AgencyService {
 
     for (var doc in supportQuery.docs) {
       final data = doc.data();
-      if (data['currency'] == 'gems') {
+      if (data['currency'] == 'points') {
         totalGems += (data['amount'] as num? ?? 0).toInt();
-      } else if (data['currency'] == 'stars' || data['currency'] == 'coins') {
+      } else if (data['currency'] == 'stars' || data['currency'] == 'stars') {
         totalStars += (data['amount'] as num? ?? 0).toInt();
       }
     }
@@ -106,71 +108,11 @@ class AgencyService {
 
   /// 🏢 Leader: Provide stars support to a member
   Future<void> transferCoinsToUser(String targetShortId, int amount) async {
-    final agentUid = _auth.currentUser?.uid;
-    if (agentUid == null) throw 'يجب تسجيل الدخول';
-
-    final agentDoc = await _db.collection('users').doc(agentUid).get();
-    final String? agencyId = agentDoc.data()?['agencyId'];
-    final String agentName = agentDoc.data()?['displayName'] ?? 'قائد رويال';
-    final String agentAvatar =
-        agentDoc.data()?['photoUrl'] ?? agentDoc.data()?['photoURL'] ?? '';
-
-    if (agencyId == null) throw 'ليس لديك بيت دعم مفعل';
-
-    final guildRef = _db.collection('agencies').doc(agencyId);
-
-    final userQuery = await _db
-        .collection('users')
-        .where('shortId', isEqualTo: targetShortId.toUpperCase())
-        .limit(1)
-        .get();
-    if (userQuery.docs.isEmpty) throw 'لم يتم العثور على عضو بهذا الـ ID';
-    final userDoc = userQuery.docs.first;
-
-    await _db.runTransaction((tx) async {
-      final guildSnap = await tx.get(guildRef);
-      if (!guildSnap.exists) throw 'بيت الدعم غير موجود';
-
-      final int currentStars = (guildSnap.data()?['agencyStars'] ?? 0).toInt();
-      if (currentStars < amount) throw 'رصيد نجوم بيت دعمك غير كافٍ للنمو';
-
-      tx.update(guildRef, {
-        'agencyStars': currentStars - amount,
-      });
-      tx.update(userDoc.reference, {
-        'stars': FieldValue.increment(amount),
-        'coins': FieldValue.increment(amount),
-      });
-
-      final supportLogRef = _db.collection('guild_support_logs').doc();
-      tx.set(supportLogRef, {
-        'guildId': agencyId,
-        'leaderUid': agentUid,
-        'targetUid': userDoc.id,
-        'targetName': userDoc.data()['displayName'] ?? 'عضو',
-        'amount': amount,
-        'currency': 'stars',
-        'type': 'growth_support',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-
-      // إرسال إشعار للمستلم
-      final notifyRef = _db
-          .collection('users')
-          .doc(userDoc.id)
-          .collection('notifications')
-          .doc();
-      tx.set(notifyRef, {
-        'title': "دعم ملكي جديد 🪙",
-        'body':
-            "قام قائد بيت الدعم $agentName بمنحك $amount كوينز 🪙 كدعم لنمو حسابك.",
-        'type': 'guild_support',
-        'senderId': agentUid,
-        'senderName': agentName,
-        'senderAvatar': agentAvatar,
-        'isRead': false,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+    final callable = _functions.httpsCallable('agencyTransfer');
+    await callable.call({
+      'targetShortId': targetShortId,
+      'amount': amount,
+      'currency': 'stars',
     });
   }
 
@@ -199,7 +141,7 @@ class AgencyService {
     });
   }
 
-  /// 👑 Admin: Charge an agent's balance (Gems)
+  /// 👑 Admin: Charge an agent's balance (Points)
   Future<void> chargeAgentBalance(String agencyId, int amount) async {
     await _db.collection('agencies').doc(agencyId).update({
       'balance': FieldValue.increment(amount),
@@ -214,66 +156,13 @@ class AgencyService {
     });
   }
 
-  /// 🏢 Agent: Transfer gems to a user (For Reseller Agents)
+  /// 🏢 Agent: Transfer points to a user (For Reseller Agents)
   Future<void> transferGemsToUser(String targetShortId, int amount) async {
-    final agentUid = _auth.currentUser?.uid;
-    if (agentUid == null) throw 'يجب تسجيل الدخول';
-
-    final agentDoc = await _db.collection('users').doc(agentUid).get();
-    final String? agencyId = agentDoc.data()?['agencyId'];
-    final String agentName = agentDoc.data()?['displayName'] ?? 'وكيل رويال';
-    final String agentAvatar =
-        agentDoc.data()?['photoUrl'] ?? agentDoc.data()?['photoURL'] ?? '';
-
-    if (agencyId == null) throw 'ليس لديك وكالة';
-
-    final agencyRef = _db.collection('agencies').doc(agencyId);
-
-    final userQuery = await _db
-        .collection('users')
-        .where('shortId', isEqualTo: targetShortId.toUpperCase())
-        .limit(1)
-        .get();
-    if (userQuery.docs.isEmpty) throw 'لم يتم العثور على مستخدم بهذا الـ ID';
-    final userDoc = userQuery.docs.first;
-
-    await _db.runTransaction((tx) async {
-      final agencySnap = await tx.get(agencyRef);
-      if (!agencySnap.exists) throw 'الوكالة غير موجودة';
-
-      final int currentBalance = (agencySnap.data()?['balance'] ?? 0).toInt();
-      if (currentBalance < amount) throw 'رصيد وكالتك غير كافٍ';
-
-      tx.update(agencyRef, {'balance': currentBalance - amount});
-      tx.update(userDoc.reference, {'gems': FieldValue.increment(amount)});
-
-      final saleRef = _db.collection('agent_sales').doc();
-      tx.set(saleRef, {
-        'agencyId': agencyId,
-        'agentUid': agentUid,
-        'targetUid': userDoc.id,
-        'targetName': userDoc.data()['displayName'] ?? 'مستخدم',
-        'amount': amount,
-        'currency': 'gems',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-
-      // إرسال إشعار للمستلم (داخل الـ Transaction)
-      final notifyRef = _db
-          .collection('users')
-          .doc(userDoc.id)
-          .collection('notifications')
-          .doc();
-      tx.set(notifyRef, {
-        'title': "تم استلام جواهر 💎",
-        'body': "قام الوكيل $agentName بتحويل $amount جواهر إليك.",
-        'type': 'agency_charge',
-        'senderId': agentUid,
-        'senderName': agentName,
-        'senderAvatar': agentAvatar,
-        'isRead': false,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+    final callable = _functions.httpsCallable('agencyTransfer');
+    await callable.call({
+      'targetShortId': targetShortId,
+      'amount': amount,
+      'currency': 'points',
     });
   }
 

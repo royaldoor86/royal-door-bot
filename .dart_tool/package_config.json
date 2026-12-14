@@ -3,13 +3,13 @@
   "packages": [
     {
       "name": "_fe_analyzer_shared",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/_fe_analyzer_shared-67.0.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/_fe_analyzer_shared-100.0.0",
       "packageUri": "lib/",
-      "languageVersion": "3.0"
+      "languageVersion": "3.11"
     },
     {
       "name": "_flutterfire_internals",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/_flutterfire_internals-1.3.71",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/_flutterfire_internals-1.3.77",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
@@ -27,9 +27,9 @@
     },
     {
       "name": "analyzer",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/analyzer-6.4.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/analyzer-13.0.0",
       "packageUri": "lib/",
-      "languageVersion": "3.0"
+      "languageVersion": "3.9"
     },
     {
       "name": "any_link_preview",
@@ -63,7 +63,7 @@
     },
     {
       "name": "audio_session",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/audio_session-0.2.3",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/audio_session-0.2.4",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
@@ -123,39 +123,27 @@
     },
     {
       "name": "build",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/build-2.4.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/build-4.0.7",
       "packageUri": "lib/",
-      "languageVersion": "2.19"
+      "languageVersion": "3.8"
     },
     {
       "name": "build_config",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/build_config-1.1.2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/build_config-1.3.2",
       "packageUri": "lib/",
-      "languageVersion": "3.6"
+      "languageVersion": "3.8"
     },
     {
       "name": "build_daemon",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/build_daemon-4.1.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/build_daemon-4.1.5",
       "packageUri": "lib/",
-      "languageVersion": "3.7"
-    },
-    {
-      "name": "build_resolvers",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/build_resolvers-2.4.2",
-      "packageUri": "lib/",
-      "languageVersion": "3.0"
+      "languageVersion": "3.11"
     },
     {
       "name": "build_runner",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/build_runner-2.4.13",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/build_runner-2.15.1",
       "packageUri": "lib/",
-      "languageVersion": "3.5"
-    },
-    {
-      "name": "build_runner_core",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/build_runner_core-7.3.2",
-      "packageUri": "lib/",
-      "languageVersion": "3.5"
+      "languageVersion": "3.8"
     },
     {
       "name": "built_collection",
@@ -165,7 +153,7 @@
     },
     {
       "name": "built_value",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/built_value-8.12.6",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/built_value-8.12.7",
       "packageUri": "lib/",
       "languageVersion": "3.0"
     },
@@ -219,51 +207,51 @@
     },
     {
       "name": "cloud_firestore",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_firestore-6.4.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_firestore-6.9.0",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "cloud_firestore_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_firestore_platform_interface-8.0.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_firestore_platform_interface-8.0.7",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "cloud_firestore_web",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_firestore_web-5.4.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_firestore_web-5.7.3",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "cloud_functions",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_functions-6.3.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_functions-6.4.0",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "cloud_functions_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_functions_platform_interface-6.0.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_functions_platform_interface-6.0.7",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "cloud_functions_web",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_functions_web-5.1.7",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cloud_functions_web-5.1.13",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "code_assets",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/code_assets-1.1.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/code_assets-1.2.1",
       "packageUri": "lib/",
       "languageVersion": "3.10"
     },
     {
       "name": "code_builder",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/code_builder-4.11.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/code_builder-4.12.0",
       "packageUri": "lib/",
-      "languageVersion": "3.7"
+      "languageVersion": "3.10"
     },
     {
       "name": "collection",
@@ -279,7 +267,7 @@
     },
     {
       "name": "connectivity_plus",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/connectivity_plus-7.1.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/connectivity_plus-7.3.1",
       "packageUri": "lib/",
       "languageVersion": "3.2"
     },
@@ -303,15 +291,15 @@
     },
     {
       "name": "country_picker",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/country_picker-2.0.27",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/country_picker-2.0.28",
       "packageUri": "lib/",
       "languageVersion": "2.12"
     },
     {
       "name": "cross_file",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cross_file-0.3.5+2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/cross_file-0.3.5+4",
       "packageUri": "lib/",
-      "languageVersion": "3.8"
+      "languageVersion": "3.10"
     },
     {
       "name": "crypto",
@@ -345,9 +333,9 @@
     },
     {
       "name": "dart_style",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/dart_style-2.3.6",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/dart_style-3.1.9",
       "packageUri": "lib/",
-      "languageVersion": "3.0"
+      "languageVersion": "3.10"
     },
     {
       "name": "date_picker_timeline",
@@ -357,7 +345,7 @@
     },
     {
       "name": "dbus",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/dbus-0.7.12",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/dbus-0.7.14",
       "packageUri": "lib/",
       "languageVersion": "2.17"
     },
@@ -387,13 +375,13 @@
     },
     {
       "name": "dio",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/dio-5.9.2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/dio-5.11.0",
       "packageUri": "lib/",
       "languageVersion": "2.18"
     },
     {
       "name": "dio_web_adapter",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/dio_web_adapter-2.1.2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/dio_web_adapter-2.2.1",
       "packageUri": "lib/",
       "languageVersion": "3.3"
     },
@@ -423,9 +411,9 @@
     },
     {
       "name": "equatable",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/equatable-2.0.8",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/equatable-2.1.0",
       "packageUri": "lib/",
-      "languageVersion": "2.12"
+      "languageVersion": "3.0"
     },
     {
       "name": "facebook_auth_desktop",
@@ -459,7 +447,7 @@
     },
     {
       "name": "file_picker",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/file_picker-8.3.7",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/file_picker-10.3.10",
       "packageUri": "lib/",
       "languageVersion": "3.4"
     },
@@ -489,127 +477,127 @@
     },
     {
       "name": "firebase_analytics",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_analytics-12.4.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_analytics-12.5.0",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_analytics_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_analytics_platform_interface-6.0.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_analytics_platform_interface-6.0.7",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_analytics_web",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_analytics_web-0.6.1+7",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_analytics_web-0.6.1+13",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_app_check",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_app_check-0.4.4+1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_app_check-0.4.7",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_app_check_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_app_check_platform_interface-0.4.0+1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_app_check_platform_interface-0.4.2+1",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_app_check_web",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_app_check_web-0.2.4+2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_app_check_web-0.2.6+1",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_auth",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_auth-6.5.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_auth-6.6.1",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_auth_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_auth_platform_interface-9.0.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_auth_platform_interface-9.0.7",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_auth_web",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_auth_web-6.2.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_auth_web-6.2.7",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_core",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_core-4.9.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_core-4.14.0",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_core_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_core_platform_interface-7.0.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_core_platform_interface-8.1.1",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_core_web",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_core_web-3.7.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_core_web-3.11.0",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_database",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_database-12.4.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_database-12.5.0",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_database_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_database_platform_interface-0.4.0+1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_database_platform_interface-0.4.0+7",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_database_web",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_database_web-0.2.7+8",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_database_web-0.2.7+14",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_messaging",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_messaging-16.2.2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_messaging-16.6.0",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_messaging_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_messaging_platform_interface-4.7.11",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_messaging_platform_interface-4.10.0",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_messaging_web",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_messaging_web-4.1.7",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_messaging_web-4.2.5",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_storage",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_storage-13.4.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_storage-13.5.0",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_storage_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_storage_platform_interface-6.0.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_storage_platform_interface-6.0.7",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
     {
       "name": "firebase_storage_web",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_storage_web-3.11.7",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/firebase_storage_web-3.11.13",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
@@ -627,7 +615,7 @@
     },
     {
       "name": "flame",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flame-1.37.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flame-1.38.0",
       "packageUri": "lib/",
       "languageVersion": "3.11"
     },
@@ -635,7 +623,7 @@
       "name": "flutter",
       "rootUri": "file:///C:/src/flutter/packages/flutter",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.11"
     },
     {
       "name": "flutter_animate",
@@ -645,9 +633,9 @@
     },
     {
       "name": "flutter_cache_manager",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_cache_manager-3.4.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_cache_manager-3.4.2",
       "packageUri": "lib/",
-      "languageVersion": "3.0"
+      "languageVersion": "3.8"
     },
     {
       "name": "flutter_chat_types",
@@ -692,38 +680,50 @@
       "languageVersion": "3.4"
     },
     {
+      "name": "flutter_fortune_wheel",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_fortune_wheel-1.3.2",
+      "packageUri": "lib/",
+      "languageVersion": "2.12"
+    },
+    {
+      "name": "flutter_hooks",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_hooks-0.20.5",
+      "packageUri": "lib/",
+      "languageVersion": "2.17"
+    },
+    {
       "name": "flutter_image_compress",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress-2.4.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress-2.5.1",
       "packageUri": "lib/",
       "languageVersion": "2.12"
     },
     {
       "name": "flutter_image_compress_common",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress_common-1.0.6",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress_common-1.1.1",
       "packageUri": "lib/",
       "languageVersion": "2.12"
     },
     {
       "name": "flutter_image_compress_macos",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress_macos-1.0.3",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress_macos-1.1.0",
       "packageUri": "lib/",
       "languageVersion": "2.12"
     },
     {
       "name": "flutter_image_compress_ohos",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress_ohos-0.0.3",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress_ohos-0.0.3+1",
       "packageUri": "lib/",
       "languageVersion": "2.12"
     },
     {
       "name": "flutter_image_compress_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress_platform_interface-1.0.5",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress_platform_interface-1.1.0",
       "packageUri": "lib/",
       "languageVersion": "2.12"
     },
     {
       "name": "flutter_image_compress_web",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress_web-0.1.5",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_image_compress_web-0.1.5+1",
       "packageUri": "lib/",
       "languageVersion": "2.12"
     },
@@ -809,13 +809,13 @@
       "name": "flutter_localizations",
       "rootUri": "file:///C:/src/flutter/packages/flutter_localizations",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.11"
     },
     {
       "name": "flutter_plugin_android_lifecycle",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_plugin_android_lifecycle-2.0.34",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_plugin_android_lifecycle-2.0.35",
       "packageUri": "lib/",
-      "languageVersion": "3.9"
+      "languageVersion": "3.10"
     },
     {
       "name": "flutter_quill",
@@ -905,13 +905,13 @@
       "name": "flutter_test",
       "rootUri": "file:///C:/src/flutter/packages/flutter_test",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.11"
     },
     {
       "name": "flutter_web_plugins",
       "rootUri": "file:///C:/src/flutter/packages/flutter_web_plugins",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.11"
     },
     {
       "name": "fluttertoast",
@@ -920,16 +920,58 @@
       "languageVersion": "3.11"
     },
     {
-      "name": "frontend_server_client",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/frontend_server_client-4.0.0",
+      "name": "gal",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/gal-2.3.3",
       "packageUri": "lib/",
       "languageVersion": "3.0"
     },
     {
-      "name": "gal",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/gal-2.3.2",
+      "name": "geoclue",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/geoclue-0.1.1",
       "packageUri": "lib/",
-      "languageVersion": "3.0"
+      "languageVersion": "2.16"
+    },
+    {
+      "name": "geolocator",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/geolocator-14.0.2",
+      "packageUri": "lib/",
+      "languageVersion": "3.5"
+    },
+    {
+      "name": "geolocator_android",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/geolocator_android-5.3.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
+    },
+    {
+      "name": "geolocator_apple",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/geolocator_apple-2.5.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
+    },
+    {
+      "name": "geolocator_linux",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/geolocator_linux-0.2.4",
+      "packageUri": "lib/",
+      "languageVersion": "3.5"
+    },
+    {
+      "name": "geolocator_platform_interface",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/geolocator_platform_interface-4.5.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
+    },
+    {
+      "name": "geolocator_web",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/geolocator_web-4.2.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.12"
+    },
+    {
+      "name": "geolocator_windows",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/geolocator_windows-0.2.5",
+      "packageUri": "lib/",
+      "languageVersion": "3.5"
     },
     {
       "name": "glob",
@@ -992,8 +1034,14 @@
       "languageVersion": "3.4"
     },
     {
+      "name": "gsettings",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/gsettings-0.2.8",
+      "packageUri": "lib/",
+      "languageVersion": "2.12"
+    },
+    {
       "name": "hooks",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/hooks-2.0.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/hooks-2.0.2",
       "packageUri": "lib/",
       "languageVersion": "3.10"
     },
@@ -1047,15 +1095,15 @@
     },
     {
       "name": "image_picker",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/image_picker-1.2.2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/image_picker-1.2.3",
       "packageUri": "lib/",
-      "languageVersion": "3.9"
+      "languageVersion": "3.10"
     },
     {
       "name": "image_picker_android",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/image_picker_android-0.8.13+17",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/image_picker_android-0.8.13+19",
       "packageUri": "lib/",
-      "languageVersion": "3.9"
+      "languageVersion": "3.12"
     },
     {
       "name": "image_picker_for_web",
@@ -1095,9 +1143,9 @@
     },
     {
       "name": "intl",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/intl-0.20.2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/intl-0.20.3",
       "packageUri": "lib/",
-      "languageVersion": "3.3"
+      "languageVersion": "3.9"
     },
     {
       "name": "io",
@@ -1112,14 +1160,26 @@
       "languageVersion": "2.14"
     },
     {
+      "name": "is_ios_simulator",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/is_ios_simulator-1.0.1",
+      "packageUri": "lib/",
+      "languageVersion": "3.10"
+    },
+    {
       "name": "jni",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/jni-1.0.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/jni-1.0.3",
       "packageUri": "lib/",
       "languageVersion": "3.3"
     },
     {
       "name": "jni_flutter",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/jni_flutter-1.0.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/jni_flutter-1.0.2",
+      "packageUri": "lib/",
+      "languageVersion": "3.3"
+    },
+    {
+      "name": "jni_util",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/jni_util-1.0.0",
       "packageUri": "lib/",
       "languageVersion": "3.3"
     },
@@ -1143,7 +1203,7 @@
     },
     {
       "name": "just_audio",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/just_audio-0.10.5",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/just_audio-0.10.6",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
@@ -1233,9 +1293,9 @@
     },
     {
       "name": "lottie",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/lottie-3.3.3",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/lottie-3.5.1",
       "packageUri": "lib/",
-      "languageVersion": "3.9"
+      "languageVersion": "3.12"
     },
     {
       "name": "markdown",
@@ -1251,9 +1311,9 @@
     },
     {
       "name": "matcher",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/matcher-0.12.19",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/matcher-0.12.20",
       "packageUri": "lib/",
-      "languageVersion": "3.7"
+      "languageVersion": "3.10"
     },
     {
       "name": "material_color_utilities",
@@ -1263,7 +1323,7 @@
     },
     {
       "name": "meta",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/meta-1.18.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/meta-1.19.0",
       "packageUri": "lib/",
       "languageVersion": "3.5"
     },
@@ -1272,6 +1332,18 @@
       "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/mime-2.0.0",
       "packageUri": "lib/",
       "languageVersion": "3.2"
+    },
+    {
+      "name": "mockito",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/mockito-5.7.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.7"
+    },
+    {
+      "name": "mocktail",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/mocktail-1.0.5",
+      "packageUri": "lib/",
+      "languageVersion": "2.12"
     },
     {
       "name": "nested",
@@ -1287,7 +1359,7 @@
     },
     {
       "name": "objective_c",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/objective_c-9.4.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/objective_c-9.5.0",
       "packageUri": "lib/",
       "languageVersion": "3.10"
     },
@@ -1299,7 +1371,7 @@
     },
     {
       "name": "ordered_set",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/ordered_set-8.0.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/ordered_set-8.0.1",
       "packageUri": "lib/",
       "languageVersion": "3.6"
     },
@@ -1341,9 +1413,9 @@
     },
     {
       "name": "path_provider",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/path_provider-2.1.5",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/path_provider-2.1.6",
       "packageUri": "lib/",
-      "languageVersion": "3.4"
+      "languageVersion": "3.10"
     },
     {
       "name": "path_provider_android",
@@ -1359,15 +1431,15 @@
     },
     {
       "name": "path_provider_linux",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/path_provider_linux-2.2.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/path_provider_linux-2.2.2",
       "packageUri": "lib/",
-      "languageVersion": "2.19"
+      "languageVersion": "3.10"
     },
     {
       "name": "path_provider_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/path_provider_platform_interface-2.1.2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/path_provider_platform_interface-2.1.3",
       "packageUri": "lib/",
-      "languageVersion": "3.0"
+      "languageVersion": "3.10"
     },
     {
       "name": "path_provider_windows",
@@ -1389,27 +1461,27 @@
     },
     {
       "name": "permission_handler_apple",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/permission_handler_apple-9.4.7",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/permission_handler_apple-9.6.1",
       "packageUri": "lib/",
-      "languageVersion": "2.18"
+      "languageVersion": "3.6"
     },
     {
       "name": "permission_handler_html",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/permission_handler_html-0.1.3+5",
-      "packageUri": "lib/",
-      "languageVersion": "3.3"
-    },
-    {
-      "name": "permission_handler_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/permission_handler_platform_interface-4.3.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/permission_handler_html-0.1.4+1",
       "packageUri": "lib/",
       "languageVersion": "3.5"
     },
     {
-      "name": "permission_handler_windows",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/permission_handler_windows-0.2.1",
+      "name": "permission_handler_platform_interface",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/permission_handler_platform_interface-4.4.0",
       "packageUri": "lib/",
-      "languageVersion": "2.12"
+      "languageVersion": "3.6"
+    },
+    {
+      "name": "permission_handler_windows",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/permission_handler_windows-0.2.2",
+      "packageUri": "lib/",
+      "languageVersion": "3.6"
     },
     {
       "name": "petitparser",
@@ -1455,13 +1527,13 @@
     },
     {
       "name": "posix",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/posix-6.5.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/posix-6.5.2",
       "packageUri": "lib/",
       "languageVersion": "3.0"
     },
     {
       "name": "pro_image_editor",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/pro_image_editor-12.4.4",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/pro_image_editor-12.11.1",
       "packageUri": "lib/",
       "languageVersion": "3.11"
     },
@@ -1491,13 +1563,13 @@
     },
     {
       "name": "quill_native_bridge_android",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/quill_native_bridge_android-0.0.1+2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/quill_native_bridge_android-0.0.2",
       "packageUri": "lib/",
-      "languageVersion": "3.0"
+      "languageVersion": "3.12"
     },
     {
       "name": "quill_native_bridge_ios",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/quill_native_bridge_ios-0.0.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/quill_native_bridge_ios-0.0.3",
       "packageUri": "lib/",
       "languageVersion": "3.0"
     },
@@ -1599,21 +1671,9 @@
     },
     {
       "name": "sensors_plus_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sensors_plus_platform_interface-2.0.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sensors_plus_platform_interface-2.0.2",
       "packageUri": "lib/",
       "languageVersion": "2.18"
-    },
-    {
-      "name": "sentry",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sentry-8.14.2",
-      "packageUri": "lib/",
-      "languageVersion": "2.17"
-    },
-    {
-      "name": "sentry_flutter",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sentry_flutter-8.14.2",
-      "packageUri": "lib/",
-      "languageVersion": "2.17"
     },
     {
       "name": "share_plus",
@@ -1635,9 +1695,9 @@
     },
     {
       "name": "shared_preferences_android",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/shared_preferences_android-2.4.23",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/shared_preferences_android-2.4.27",
       "packageUri": "lib/",
-      "languageVersion": "3.9"
+      "languageVersion": "3.12"
     },
     {
       "name": "shared_preferences_foundation",
@@ -1677,9 +1737,9 @@
     },
     {
       "name": "shelf_web_socket",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/shelf_web_socket-2.0.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/shelf_web_socket-3.0.0",
       "packageUri": "lib/",
-      "languageVersion": "3.3"
+      "languageVersion": "3.5"
     },
     {
       "name": "shimmer",
@@ -1709,11 +1769,11 @@
       "name": "sky_engine",
       "rootUri": "file:///C:/src/flutter/bin/cache/pkg/sky_engine",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.11"
     },
     {
       "name": "socket_io_client",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/socket_io_client-3.1.4",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/socket_io_client-3.1.6",
       "packageUri": "lib/",
       "languageVersion": "3.0"
     },
@@ -1724,6 +1784,12 @@
       "languageVersion": "3.0"
     },
     {
+      "name": "source_gen",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/source_gen-4.2.4",
+      "packageUri": "lib/",
+      "languageVersion": "3.9"
+    },
+    {
       "name": "source_span",
       "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/source_span-1.10.2",
       "packageUri": "lib/",
@@ -1731,33 +1797,33 @@
     },
     {
       "name": "sqflite",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite-2.4.2+1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite-2.4.3",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.12"
     },
     {
       "name": "sqflite_android",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite_android-2.4.2+3",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite_android-2.4.3",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.12"
     },
     {
       "name": "sqflite_common",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite_common-2.5.8",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite_common-2.5.11",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.12"
     },
     {
       "name": "sqflite_darwin",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite_darwin-2.4.2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite_darwin-2.4.3+1",
       "packageUri": "lib/",
-      "languageVersion": "3.7"
+      "languageVersion": "3.12"
     },
     {
       "name": "sqflite_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite_platform_interface-2.4.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite_platform_interface-2.4.1",
       "packageUri": "lib/",
-      "languageVersion": "3.5"
+      "languageVersion": "3.12"
     },
     {
       "name": "stack_trace",
@@ -1791,15 +1857,9 @@
     },
     {
       "name": "synchronized",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/synchronized-3.4.0+1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/synchronized-3.4.1+1",
       "packageUri": "lib/",
-      "languageVersion": "3.11"
-    },
-    {
-      "name": "teledart",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/teledart-0.6.1",
-      "packageUri": "lib/",
-      "languageVersion": "3.0"
+      "languageVersion": "3.12"
     },
     {
       "name": "term_glyph",
@@ -1809,21 +1869,15 @@
     },
     {
       "name": "test_api",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/test_api-0.7.11",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/test_api-0.7.12",
       "packageUri": "lib/",
-      "languageVersion": "3.7"
+      "languageVersion": "3.10"
     },
     {
       "name": "timezone",
       "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/timezone-0.10.1",
       "packageUri": "lib/",
       "languageVersion": "2.19"
-    },
-    {
-      "name": "timing",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/timing-1.0.2",
-      "packageUri": "lib/",
-      "languageVersion": "3.4"
     },
     {
       "name": "typed_data",
@@ -1833,7 +1887,7 @@
     },
     {
       "name": "unified_analytics",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/unified_analytics-8.0.14",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/unified_analytics-8.0.16",
       "packageUri": "lib/",
       "languageVersion": "3.10"
     },
@@ -1851,9 +1905,9 @@
     },
     {
       "name": "url_launcher_android",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/url_launcher_android-6.3.30",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/url_launcher_android-6.3.32",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.12"
     },
     {
       "name": "url_launcher_ios",
@@ -1893,15 +1947,15 @@
     },
     {
       "name": "uuid",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/uuid-4.5.3",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/uuid-4.6.0",
       "packageUri": "lib/",
       "languageVersion": "3.0"
     },
     {
       "name": "vector_graphics",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/vector_graphics-1.2.2",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/vector_graphics-1.2.3",
       "packageUri": "lib/",
-      "languageVersion": "3.9"
+      "languageVersion": "3.10"
     },
     {
       "name": "vector_graphics_codec",
@@ -1911,15 +1965,15 @@
     },
     {
       "name": "vector_graphics_compiler",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/vector_graphics_compiler-1.2.3",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/vector_graphics_compiler-1.3.0",
       "packageUri": "lib/",
-      "languageVersion": "3.9"
+      "languageVersion": "3.10"
     },
     {
       "name": "vector_math",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/vector_math-2.2.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/vector_math-2.4.2",
       "packageUri": "lib/",
-      "languageVersion": "3.1"
+      "languageVersion": "3.10"
     },
     {
       "name": "video_compress",
@@ -1929,27 +1983,27 @@
     },
     {
       "name": "video_player",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/video_player-2.11.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/video_player-2.14.0",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.12"
     },
     {
       "name": "video_player_android",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/video_player_android-2.9.5",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/video_player_android-2.12.0",
       "packageUri": "lib/",
-      "languageVersion": "3.9"
+      "languageVersion": "3.12"
     },
     {
       "name": "video_player_avfoundation",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/video_player_avfoundation-2.9.7",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/video_player_avfoundation-2.11.0",
       "packageUri": "lib/",
       "languageVersion": "3.10"
     },
     {
       "name": "video_player_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/video_player_platform_interface-6.7.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/video_player_platform_interface-6.9.0",
       "packageUri": "lib/",
-      "languageVersion": "3.9"
+      "languageVersion": "3.10"
     },
     {
       "name": "video_player_web",
@@ -1977,9 +2031,9 @@
     },
     {
       "name": "wakelock_plus_platform_interface",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/wakelock_plus_platform_interface-1.5.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/wakelock_plus_platform_interface-1.6.0",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.11"
     },
     {
       "name": "watcher",
@@ -2007,15 +2061,15 @@
     },
     {
       "name": "webview_flutter",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/webview_flutter-4.13.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/webview_flutter-4.14.1",
       "packageUri": "lib/",
-      "languageVersion": "3.8"
+      "languageVersion": "3.10"
     },
     {
       "name": "webview_flutter_android",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/webview_flutter_android-4.12.0",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/webview_flutter_android-4.14.0",
       "packageUri": "lib/",
-      "languageVersion": "3.9"
+      "languageVersion": "3.12"
     },
     {
       "name": "webview_flutter_platform_interface",
@@ -2025,9 +2079,9 @@
     },
     {
       "name": "webview_flutter_wkwebview",
-      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/webview_flutter_wkwebview-3.25.1",
+      "rootUri": "file:///C:/Users/door8/AppData/Local/Pub/Cache/hosted/pub.dev/webview_flutter_wkwebview-3.26.0",
       "packageUri": "lib/",
-      "languageVersion": "3.10"
+      "languageVersion": "3.12"
     },
     {
       "name": "win32",
@@ -2067,8 +2121,8 @@
     }
   ],
   "generator": "pub",
-  "generatorVersion": "3.12.2",
+  "generatorVersion": "3.13.1",
   "flutterRoot": "file:///C:/src/flutter",
-  "flutterVersion": "3.44.8",
+  "flutterVersion": "3.47.1",
   "pubCache": "file:///C:/Users/door8/AppData/Local/Pub/Cache"
 }

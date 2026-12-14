@@ -39,7 +39,7 @@ class WalletService {
       userId: userId,
       type: walletType,
       balance:
-          walletType == 'coins' ? 10000 : (walletType == 'gems' ? 5000 : 2000),
+          walletType == 'stars' ? 10000 : (walletType == 'points' ? 5000 : 2000),
       lastUpdated: DateTime.now(),
     );
 

@@ -22,14 +22,14 @@ class _FamilyLevelProgressPageState extends State<FamilyLevelProgressPage> {
   // شروط الترقية لكل مستوى
   final Map<int, Map<String, dynamic>> _levelRequirements = {
     1: {'xp': 0, 'members': 5, 'reward': 'شارة المبتدئ'},
-    2: {'xp': 1000, 'members': 10, 'reward': '5 جواهر'},
-    3: {'xp': 3000, 'members': 15, 'reward': '10 جواهر'},
+    2: {'xp': 1000, 'members': 10, 'reward': '5 نقاط'},
+    3: {'xp': 3000, 'members': 15, 'reward': '10 نقاط'},
     4: {'xp': 7000, 'members': 20, 'reward': 'شارة محارب'},
-    5: {'xp': 15000, 'members': 25, 'reward': '20 جواهر'},
+    5: {'xp': 15000, 'members': 25, 'reward': '20 نقاط'},
     6: {'xp': 40000, 'members': 30, 'reward': 'شارة قائد'},
-    7: {'xp': 100000, 'members': 35, 'reward': '50 جواهر'},
+    7: {'xp': 100000, 'members': 35, 'reward': '50 نقاط'},
     8: {'xp': 300000, 'members': 40, 'reward': 'شارة أسطورة'},
-    9: {'xp': 500000, 'members': 45, 'reward': '100 جواهر'},
+    9: {'xp': 500000, 'members': 45, 'reward': '100 نقاط'},
     10: {'xp': 1000000, 'members': 50, 'reward': 'شارة ملكية'},
   };
 

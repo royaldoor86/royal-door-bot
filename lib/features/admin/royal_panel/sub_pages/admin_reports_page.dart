@@ -223,16 +223,29 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
           Row(
             children: [
               _buildActionBtn('حظر', Icons.block, royalRed,
-                  () => _banUser(data['targetId'], data['targetName'])),
+                  () async {
+                    await _markReportStatus(docId, 'pending');
+                    await _banUser(data['targetId'], data['targetName']);
+                    await _markReportStatus(docId, 'resolved');
+                  }),
               const SizedBox(width: 8),
               _buildActionBtn('كتم', Icons.mic_off, Colors.orange,
-                  () => _muteUser(data['targetId'], data['targetName'])),
+                  () async {
+                    await _markReportStatus(docId, 'resolved');
+                    await _muteUser(data['targetId'], data['targetName']);
+                  }),
               const SizedBox(width: 8),
               _buildActionBtn('تحذير', Icons.warning_amber, Colors.blue,
-                  () => _warnUser(data['targetId'], data['targetName'])),
+                  () async {
+                    await _markReportStatus(docId, 'resolved');
+                    await _warnUser(data['targetId'], data['targetName']);
+                  }),
               const SizedBox(width: 8),
               _buildActionBtn('تجاهل', Icons.done_all, Colors.white24,
-                  () => _ignoreReport(docId, data['reporterId'])),
+                  () async {
+                    await _markReportStatus(docId, 'resolved');
+                    await _ignoreReport(docId, data['reporterId']);
+                  }),
             ],
           ),
         ],
@@ -274,6 +287,13 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
       default:
         return Icons.person;
     }
+  }
+
+  Future<void> _markReportStatus(String docId, String status) async {
+    await _db.collection('reports').doc(docId).update({
+      'status': status,
+      'reviewedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   Future<void> _muteUser(String uid, String name) async {

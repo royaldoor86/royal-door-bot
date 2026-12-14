@@ -18,28 +18,26 @@ class BadgeService {
     final userRef = _db.collection('users').doc(user.uid);
     final inventoryRef = userRef.collection('inventory');
 
-    await _db.runTransaction((transaction) async {
-      // 1. تحديث الشارة النشطة في ملف المستخدم
-      transaction.update(userRef, {'activeBadge': badgeIcon});
+    final invQuery = await inventoryRef
+        .where('icon', isEqualTo: badgeIcon)
+        .limit(1)
+        .get();
+    final batch = _db.batch();
+    batch.update(userRef, {'activeBadge': badgeIcon});
 
-      // 2. التحقق من وجود الشارة في المقتنيات
-      final invQuery =
-          await inventoryRef.where('icon', isEqualTo: badgeIcon).get();
-
-      if (invQuery.docs.isEmpty) {
-        // إذا لم تكن موجودة، نضيفها (مثل أعلام الدول المجانية)
-        final newBadgeDoc = inventoryRef.doc();
-        transaction.set(newBadgeDoc, {
-          'type': 'badge',
-          'name': badgeName,
-          'icon': badgeIcon,
-          'category': category,
-          'isImage': isImage,
-          'acquiredAt': FieldValue.serverTimestamp(),
-          'isPermanent': true,
-        });
-      }
-    });
+    if (invQuery.docs.isEmpty) {
+      final newBadgeDoc = inventoryRef.doc();
+      batch.set(newBadgeDoc, {
+        'type': 'badge',
+        'name': badgeName,
+        'icon': badgeIcon,
+        'category': category,
+        'isImage': isImage,
+        'acquiredAt': FieldValue.serverTimestamp(),
+        'isPermanent': true,
+      });
+    }
+    await batch.commit();
   }
 
   /// التحقق من استحقاق شارات الإنجاز التلقائية (مثل ليفل معين أو عدد هدايا)

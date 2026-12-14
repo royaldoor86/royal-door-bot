@@ -172,7 +172,7 @@ class _RefundManagementPageState extends State<RefundManagementPage> {
           _buildTextField(
             controller: _amountController,
             label: 'قيمة الباقة',
-            hint: 'أدخل قيمة الباقة (نجوم/جواهر)',
+            hint: 'أدخل قيمة الباقة (نجوم/نقاط)',
             keyboardType: TextInputType.number,
           ),
           const SizedBox(height: 16),

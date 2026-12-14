@@ -32,7 +32,7 @@ class _AdminBadgesMgmtPageState extends State<AdminBadgesMgmtPage> {
 
     if (_selectedImage == null && _iconController.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('الرجاء اختيار صورة أو إدخال إيموجي')));
+          const SnackBar(content: Text('الرجاء اختيار صورة أو إدخال رابط الشارة')));
       return;
     }
 
@@ -63,9 +63,9 @@ class _AdminBadgesMgmtPageState extends State<AdminBadgesMgmtPage> {
 
       await _db.collection('badges_templates').add({
         'name': _nameController.text,
-        'icon': imageUrl ?? _iconController.text,
-        'isImage': imageUrl != null,
-        'isAnimated': imageUrl?.contains('.gif') ?? false,
+        'icon': imageUrl ?? _iconController.text.trim(),
+        'isImage': true,
+        'isAnimated': imageUrl?.contains('.gif') ?? _iconController.text.contains('.gif'),
         'price': int.parse(_priceController.text),
         'category': _selectedCategory,
         'createdAt': FieldValue.serverTimestamp(),
@@ -158,13 +158,13 @@ class _AdminBadgesMgmtPageState extends State<AdminBadgesMgmtPage> {
                   TextField(
                       controller: _iconController,
                       decoration: const InputDecoration(
-                          labelText: 'الأيقونة (إيموجي - اختياري)',
+                        labelText: 'رابط الشارة',
                           labelStyle: TextStyle(color: Colors.white70))),
                   TextField(
                       controller: _priceController,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                          labelText: 'السعر (كوينز)',
+                          labelText: 'السعر (نجوم)',
                           labelStyle: TextStyle(color: Colors.white70))),
                   const SizedBox(height: 15),
                   DropdownButton<String>(
@@ -203,6 +203,199 @@ class _AdminBadgesMgmtPageState extends State<AdminBadgesMgmtPage> {
       ),
     ).then((_) {
       setState(() => _selectedImage = null);
+    });
+  }
+
+  void _showEditDialog(String badgeId, Map<String, dynamic> badge) {
+    final nameController = TextEditingController(text: badge['name'] ?? '');
+    final iconController = TextEditingController(
+      text: badge['icon'] ?? '');
+    final priceController =
+        TextEditingController(text: (badge['price'] ?? 0).toString());
+    String selectedCategory = badge['category'] ?? 'badge';
+    File? selectedImage;
+    bool isUploading = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF1A1A2E),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setModalState) {
+          Future<void> updateBadge() async {
+            if (nameController.text.isEmpty || priceController.text.isEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('الرجاء إكمال جميع الحقول')));
+              return;
+            }
+
+            if (selectedImage == null && iconController.text.trim().isEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('الرجاء اختيار صورة أو إدخال رابط الشارة')));
+              return;
+            }
+
+            setModalState(() => isUploading = true);
+            try {
+              String icon = badge['icon'] ?? '';
+              bool isImage = badge['isImage'] == true;
+              bool isAnimated = badge['isAnimated'] == true;
+
+              if (selectedImage != null) {
+                final extension = path.extension(selectedImage!.path).toLowerCase();
+                if (extension == '.gif') {
+                  final ref = FirebaseStorage.instance.ref().child(
+                      'badges/${DateTime.now().millisecondsSinceEpoch}.gif');
+                  final uploadTask = await ref.putFile(selectedImage!,
+                      SettableMetadata(contentType: 'image/gif'));
+                  icon = await uploadTask.ref.getDownloadURL();
+                } else {
+                  icon = await MediaUploader.uploadCompressedImage(
+                    file: selectedImage!,
+                    pathInStorage:
+                        'badges/${DateTime.now().millisecondsSinceEpoch}.jpg',
+                  );
+                }
+                isImage = true;
+                isAnimated = icon.contains('.gif');
+              } else {
+                icon = iconController.text.trim();
+                isImage = true;
+                isAnimated = icon.contains('.gif');
+              }
+
+              await _db.collection('badges_templates').doc(badgeId).update({
+                'name': nameController.text,
+                'icon': icon,
+                'isImage': isImage,
+                'isAnimated': isAnimated,
+                'price': int.parse(priceController.text),
+                'category': selectedCategory,
+                'updatedAt': FieldValue.serverTimestamp(),
+              });
+              if (context.mounted) Navigator.pop(context);
+            } catch (e) {
+              setModalState(() => isUploading = false);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text('حدث خطأ: $e')));
+              }
+            }
+          }
+
+          return Padding(
+            padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom,
+                left: 20,
+                right: 20,
+                top: 20),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('تعديل الشارة',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 20),
+                  GestureDetector(
+                    onTap: () async {
+                      final pickedFile = await ImagePicker()
+                          .pickImage(source: ImageSource.gallery);
+                      if (pickedFile != null) {
+                        setModalState(() {
+                          selectedImage = File(pickedFile.path);
+                        });
+                      }
+                    },
+                    child: Container(
+                      width: 100,
+                      height: 100,
+                      decoration: BoxDecoration(
+                        color: Colors.white10,
+                        borderRadius: BorderRadius.circular(15),
+                        border: Border.all(
+                            color: Colors.amber.withValues(alpha: 0.5)),
+                      ),
+                      child: selectedImage != null
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(15),
+                              child: Image.file(selectedImage!, fit: BoxFit.cover),
+                            )
+                          : badge['isImage'] == true
+                              ? CachedNetworkImage(imageUrl: badge['icon'] ?? '')
+                              : const Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.add_photo_alternate,
+                                        color: Colors.amber, size: 40),
+                                    Text('استبدال الصورة',
+                                        style: TextStyle(
+                                            color: Colors.white54, fontSize: 12)),
+                                  ],
+                                ),
+                    ),
+                  ),
+                  const SizedBox(height: 15),
+                  TextField(
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                          labelText: 'اسم الشارة',
+                          labelStyle: TextStyle(color: Colors.white70))),
+                  TextField(
+                      controller: iconController,
+                      decoration: const InputDecoration(
+                        labelText: 'رابط الشارة',
+                          labelStyle: TextStyle(color: Colors.white70))),
+                  TextField(
+                      controller: priceController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'السعر (نجوم)',
+                          labelStyle: TextStyle(color: Colors.white70))),
+                  const SizedBox(height: 15),
+                  DropdownButton<String>(
+                    value: selectedCategory,
+                    dropdownColor: const Color(0xFF1A1A2E),
+                    style: const TextStyle(color: Colors.amber),
+                    isExpanded: true,
+                    items: const [
+                      DropdownMenuItem(
+                          value: 'badge', child: Text('فخري (متجر)')),
+                      DropdownMenuItem(
+                          value: 'achievement', child: Text('إنجازات (وطنية)')),
+                      DropdownMenuItem(
+                          value: 'activity', child: Text('نشاط (تفاعل)')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) {
+                        setModalState(() => selectedCategory = value);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 20),
+                  isUploading
+                      ? const CircularProgressIndicator(color: Colors.amber)
+                      : ElevatedButton(
+                          onPressed: updateBadge,
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.amber,
+                              minimumSize: const Size(double.infinity, 45)),
+                          child: const Text('حفظ التعديل',
+                              style: TextStyle(color: Colors.black)),
+                        ),
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    ).whenComplete(() {
+      nameController.dispose();
+      iconController.dispose();
+      priceController.dispose();
     });
   }
 
@@ -250,12 +443,25 @@ class _AdminBadgesMgmtPageState extends State<AdminBadgesMgmtPage> {
                   subtitle: Text(
                       'السعر: ${badge['price']} | القسم: ${badge['category']}',
                       style: const TextStyle(color: Colors.white54)),
-                  trailing: IconButton(
-                      icon: const Icon(Icons.delete, color: Colors.redAccent),
-                      onPressed: () => _db
-                          .collection('badges_templates')
-                          .doc(badges[index].id)
-                          .delete()),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.edit, color: Colors.amber),
+                        tooltip: 'تعديل الشارة',
+                        onPressed: () =>
+                            _showEditDialog(badges[index].id, badge),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete, color: Colors.redAccent),
+                        tooltip: 'حذف الشارة',
+                        onPressed: () => _db
+                            .collection('badges_templates')
+                            .doc(badges[index].id)
+                            .delete(),
+                      ),
+                    ],
+                  ),
                 );
               },
             );

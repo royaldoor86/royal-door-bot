@@ -3,7 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../services/firestore_service.dart';
 import '../../models/user_model.dart';
 import '../../app_theme.dart';
-import '../gems_coins_page.dart';
+import '../support_center_page.dart';
 
 class RoyalLevelPage extends StatefulWidget {
   const RoyalLevelPage({super.key});
@@ -33,37 +33,64 @@ class _RoyalLevelPageState extends State<RoyalLevelPage>
   final FirestoreService _firestoreService = FirestoreService();
   final String _currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
 
+  Future<void> _openActivationSupport() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF121212),
+        title: const Text('تفعيل العضوية الملكية',
+            style: TextStyle(color: Colors.amber)),
+        content: const Text(
+          'راسل المطور كي يقوم بالتفعيل ورفع مستواك الملكي.',
+          style: TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const SupportCenterPage()),
+              );
+            },
+            child: const Text('فتح الدعم والمساعدة'),
+          ),
+        ],
+      ),
+    );
+  }
+
   final List<int> _levelNumbers = List.generate(20, (index) => index + 1);
 
+  // نفس LEVEL_THRESHOLDS في functions/src/levels.ts — المصدر الوحيد للحقيقة
   final List<int> _levelThresholds = [
     0,
-    100,
-    300,
-    700,
-    1500,
-    4000,
-    10000,
-    30000,
-    50000,
+    1000,
+    3000,
+    7000,
+    15000,
+    40000,
     100000,
-    200000,
-    400000,
-    800000,
-    1500000,
-    3000000,
-    5000000,
+    250000,
+    500000,
+    1000000,
+    2000000,
+    4000000,
     8000000,
-    10000000,
-    11000000,
-    12000000
+    15000000,
+    30000000,
+    50000000,
+    80000000,
+    120000000,
+    200000000,
+    350000000
   ];
-
-  int _calculateLevel(int xp) {
-    for (int i = _levelThresholds.length - 1; i >= 0; i--) {
-      if (xp >= _levelThresholds[i]) return i + 1;
-    }
-    return 1;
-  }
 
   Color _getLevelColor(int level) {
     if (level >= 17) return const Color(0xFFFFD700);
@@ -315,7 +342,7 @@ class _RoyalLevelPageState extends State<RoyalLevelPage>
           }
 
           final userData = snapshot.data!;
-          int userRealLevel = _calculateLevel(userData.royalXP);
+          final int userRealLevel = userData.userLevel.clamp(1, 20).toInt();
           int viewedLevel = _levelNumbers[_tabController.index];
           Color themeColor = _getLevelColor(viewedLevel);
 
@@ -349,12 +376,7 @@ class _RoyalLevelPageState extends State<RoyalLevelPage>
                     currentLevel: userRealLevel,
                     levelThresholds: _levelThresholds,
                     getLevelColor: _getLevelColor,
-                    onChargePressed: () {
-                      Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => const GemsCoinsPage()));
-                    },
+                    onChargePressed: _openActivationSupport,
                   ),
                 ],
               ),
@@ -586,7 +608,7 @@ class _RoyalLevelPageState extends State<RoyalLevelPage>
                       color: isUnlocked ? Colors.greenAccent : Colors.white24,
                       size: 14),
                   const SizedBox(width: 5),
-                  Text(isUnlocked ? 'تم الوصول للمستوى' : 'يتطلب الشحن للفتح',
+                  Text(isUnlocked ? 'تم الوصول للمستوى' : 'يتطلب XP المجاني للفتح',
                       style: TextStyle(
                           color:
                               isUnlocked ? Colors.greenAccent : Colors.white24,
@@ -715,14 +737,18 @@ class _RoyalLevelPageState extends State<RoyalLevelPage>
               child: ListView(
                 padding: const EdgeInsets.all(25),
                 children: [
-                  _buildRuleCard('1. ما هو نظام رويال؟',
-                      'هو نظام حصري يمنح المستخدمين هيبة ومكانة خاصة داخل تطبيق رويال دور بناءً على مستوى مساهماتهم في الشحن والدعم.'),
+                    _buildRuleCard('1. ما هو نظام رويال؟',
+                      'هو نظام مجاني يمنح المستخدمين مزايا داخل التطبيق بناءً على نشاطهم ومساهماتهم الإيجابية.'),
                   _buildRuleCard('2. كيف أرتقي في المستويات؟',
-                      'كل عملية شحن بقيمة 1,000 نجمة ⭐ تمنحك (1 XP). كلما زاد مستواك، زادت رتبتك الملكية تلقائياً.'),
+                      'كل نشاط مؤهل يمنح XP مجانياً وفق قواعد النظام. لا توجد عملية دفع أو شحن مالي.'),
                   _buildRuleCard('3. الحفاظ على المستوى',
                       'تتطلب المستويات العليا (10+) الحفاظ على حد أدنى من الخبرة شهرياً لضمان بقاء التاج والامتيازات مفعلة.'),
                   _buildRuleCard('4. حماية الحساب',
                       'الامتيازات الملكية هي مكافأة للمستخدمين الداعمين، وأي محاولة للتلاعب بمستوى الخبرة قد تعرض الحساب للمساءلة.'),
+                    _buildRuleCard('5. العضوية الملكية',
+                      'عضوية رويال تفعّل المزايا المعلنة للباقة خلال مدة الاشتراك. تنتهي المزايا تلقائياً عند انتهاء المدة، وتبقى العناصر التي حصلت عليها محفوظة وفق سياسة التطبيق.'),
+                    _buildRuleCard('6. العناصر الافتراضية',
+                      'النقاط والنجوم والهدايا والعضويات عناصر افتراضية داخل التطبيق وليست نقوداً، ولا يجوز بيعها أو تحويلها خارج القنوات الرسمية.'),
                   const SizedBox(height: 20),
                   const Text('جدول ترقية المستويات الملكية:',
                       style: TextStyle(
@@ -841,17 +867,97 @@ class _PrivilegeCenterSheet extends StatefulWidget {
 class _PrivilegeCenterSheetState extends State<_PrivilegeCenterSheet> {
   final FirestoreService _firestoreService = FirestoreService();
   late Map<String, dynamic> _settings;
+  late final int _currentLevel;
 
   @override
   void initState() {
     super.initState();
-    _settings = Map.from(widget.userData.privilegeSettings);
+    _settings = Map<String, dynamic>.from(widget.userData.privilegeSettings);
+    final claimed = Map<String, dynamic>.from(widget.userData.levelRewardsClaimed);
+    if (claimed.isNotEmpty) {
+      _settings['levelRewardsClaimed'] = claimed;
+    }
+    _currentLevel = widget.userData.calculatedRoyalLevel.clamp(1, 20).toInt();
   }
 
   void _updateSetting(String key, bool value) {
     setState(() => _settings[key] = value);
     _firestoreService.updateSingleField(
         widget.currentUserId, 'privilegeSettings.$key', value);
+  }
+
+  Future<void> _showCustomIdInfo() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF171717),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('تخصيص الآيدي',
+                  style: TextStyle(
+                      color: AppTheme.royalGold,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 14),
+              const Text(
+                'إن أردت تخصيص ايدي مميز من اختيارك، راسل المطور في إحدى وسائل الدعم الموجودة في البروفايل.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70, height: 1.5),
+              ),
+              const SizedBox(height: 18),
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.pop(sheetContext);
+                  Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => const SupportCenterPage()));
+                },
+                icon: const Icon(Icons.support_agent),
+                label: const Text('فتح وسائل الدعم'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  int? _nextRewardLevel() {
+    final claimed = Map<String, dynamic>.from(
+        _settings['levelRewardsClaimed'] as Map? ?? <String, dynamic>{});
+    for (var level = 1; level <= _currentLevel; level++) {
+      if (claimed[level.toString()] != true) return level;
+    }
+    return null;
+  }
+
+  Future<void> _claimLevelReward() async {
+    final level = _nextRewardLevel();
+    if (level == null) return;
+    try {
+      final claimed = await _firestoreService.claimRoyalLevelReward(
+          widget.currentUserId, level);
+      if (!mounted) return;
+      if (claimed) {
+        setState(() {
+          final rewards = Map<String, dynamic>.from(
+              _settings['levelRewardsClaimed'] as Map? ?? <String, dynamic>{});
+          rewards[level.toString()] = true;
+          _settings['levelRewardsClaimed'] = rewards;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('تم استلام 10 نقاط لمستوى رويال $level')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تعذر استلام مكافأة المستوى')));
+      }
+    }
   }
 
   @override
@@ -894,9 +1000,17 @@ class _PrivilegeCenterSheetState extends State<_PrivilegeCenterSheet> {
                 ),
                 const SizedBox(height: 20),
                 _buildActionOption('تخصيص الآيدي',
-                    'تعديل الرقم الملكي الخاص بك', 'اذهب', () {}),
-                _buildActionOption('استلام مكافأة المستوى',
-                    'استلم هداياك المجانية', 'استلام', () {}),
+                  'تعديل الرقم الملكي الخاص بك', 'عرض', _showCustomIdInfo),
+                _buildActionOption(
+                  'استلام مكافأة المستوى',
+                  _nextRewardLevel() == null
+                    ? 'لا توجد مكافأة متاحة حالياً'
+                    : 'مكافأة رويال ${_nextRewardLevel()} = 10 نقاط',
+                  _nextRewardLevel() == null ? 'تم الاستلام' : 'استلام',
+                  _claimLevelReward,
+                  color: _nextRewardLevel() == null
+                    ? Colors.grey
+                    : (_getRewardColor(_nextRewardLevel()!))),
               ],
             ),
           ),
@@ -939,7 +1053,8 @@ class _PrivilegeCenterSheetState extends State<_PrivilegeCenterSheet> {
   }
 
   Widget _buildActionOption(
-      String title, String sub, String btn, VoidCallback onTap) {
+      String title, String sub, String btn, VoidCallback onTap,
+      {Color color = AppTheme.royalGold}) {
     return Container(
       margin: const EdgeInsets.only(bottom: 15),
       padding: const EdgeInsets.all(15),
@@ -962,9 +1077,9 @@ class _PrivilegeCenterSheetState extends State<_PrivilegeCenterSheet> {
                     style: const TextStyle(color: Colors.white38, fontSize: 11))
               ])),
           ElevatedButton(
-            onPressed: onTap,
+            onPressed: color == Colors.grey ? null : onTap,
             style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.royalGold,
+                backgroundColor: color,
                 foregroundColor: Colors.black,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(15)),
@@ -976,6 +1091,12 @@ class _PrivilegeCenterSheetState extends State<_PrivilegeCenterSheet> {
         ],
       ),
     );
+  }
+
+  Color _getRewardColor(int level) {
+    if (level >= 17) return AppTheme.royalGold;
+    if (level >= 5) return Colors.cyanAccent;
+    return AppTheme.royalGold;
   }
 }
 
@@ -1083,7 +1204,7 @@ class _RoyalXPBar extends StatelessWidget {
                         borderRadius: BorderRadius.circular(30)),
                     elevation: 10,
                     shadowColor: themeColor.withValues(alpha: 0.5)),
-                child: const Text('اشحن الآن وارتقِ بمستواك',
+                child: const Text('قم بالتفعيل الآن وارتقِ بمستواك',
                     style: TextStyle(fontWeight: FontWeight.bold)),
               ),
             ),

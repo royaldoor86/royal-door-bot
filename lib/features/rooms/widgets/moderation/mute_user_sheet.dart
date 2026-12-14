@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../../../../services/privilege_service.dart';
 
 class MuteUserSheet extends StatelessWidget {
   final String roomId;
@@ -34,6 +36,24 @@ class MuteUserSheet extends StatelessWidget {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
             ),
             onPressed: () async {
+              // امتیاز anti_mute يمنع الكتم الإدارية
+              try {
+                final me = FirebaseAuth.instance.currentUser?.uid ?? '';
+                if (me.isNotEmpty && me != userId) {
+                  final target = await FirebaseFirestore.instance
+                      .collection('users').doc(userId).get();
+                  if (PrivilegeService.hasPrivilegeInData(
+                      target.data() ?? <String, dynamic>{}, 'anti_mute')) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('هذا المستخدم محمي بامتياز منع الحظر 🛡️'),
+                        backgroundColor: Colors.redAccent,
+                      ));
+                    }
+                    return;
+                  }
+                }
+              } catch (_) {}
               // البحث عن المستخدم في المقاعد وكتمه
               final seatsSnap = await FirebaseFirestore.instance.collection('rooms').doc(roomId).collection('mic_seats').where('userId', isEqualTo: userId).get();
               for (var doc in seatsSnap.docs) {

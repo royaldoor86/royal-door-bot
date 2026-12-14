@@ -72,7 +72,7 @@ class LifelineButton extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              '💎$cost',
+              '🍎$cost',
               style: TextStyle(
                 color: isUsed
                     ? AppTheme.silverAccent.withValues(alpha: 0.3)

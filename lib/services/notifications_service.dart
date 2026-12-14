@@ -25,12 +25,6 @@ enum NotificationType {
   rewardActivated, // تم تفعيل المكافأة
   rewardCompleted, // اكتملت المكافأة
   dailyRewardAvailable, // المكافأة اليومية متاحة
-  transferInitiated, // تم بدء التحويل
-  transferCompleted, // اكتمل التحويل
-  transferFailed, // فشل التحويل
-  redemptionApproved, // تم الموافقة على الاسترجاع
-  redemptionRejected, // تم رفض الاسترجاع
-  largeTransferAlert, // تنبيه تحويل كبير
   monthlyReportReady, // التقرير الشهري جاهز
   systemMaintenance, // صيانة النظام
   securityAlert, // تنبيه أمني
@@ -99,18 +93,6 @@ class NotificationModel {
         return NotificationType.rewardCompleted;
       case 'dailyRewardAvailable':
         return NotificationType.dailyRewardAvailable;
-      case 'transferInitiated':
-        return NotificationType.transferInitiated;
-      case 'transferCompleted':
-        return NotificationType.transferCompleted;
-      case 'transferFailed':
-        return NotificationType.transferFailed;
-      case 'redemptionApproved':
-        return NotificationType.redemptionApproved;
-      case 'redemptionRejected':
-        return NotificationType.redemptionRejected;
-      case 'largeTransferAlert':
-        return NotificationType.largeTransferAlert;
       case 'monthlyReportReady':
         return NotificationType.monthlyReportReady;
       case 'systemMaintenance':
@@ -385,7 +367,7 @@ class NotificationsService {
 
     // Use new router service for enhanced notifications
     if (type != null && 
-        ['message', 'friendRequest', 'like', 'battle', 'story', 'dailyPost']
+        ['message', 'friendRequest', 'like', 'battle', 'story', 'dailyPost', 'royal_xo_invite']
             .contains(type)) {
       NotificationRouterService.handleNotificationTap(message.data);
       return;
@@ -452,7 +434,7 @@ class NotificationsService {
   static Future<void> showDailyRewardsNotification(
       double rewardedAmount, String type) async {
     final String typeLabel =
-        type == 'gems' ? 'جوهرة' : (type == 'stars' ? 'نجمة' : 'نقطة');
+        type == 'points' ? 'نقطة' : (type == 'stars' ? 'نجمة' : 'نقطة');
 
     const androidDetails = AndroidNotificationDetails(
       'rewards_channel',
@@ -507,10 +489,11 @@ class NotificationsService {
   }
 
   /// جدولة تنبيه للمكافآت القادم بعد 24 ساعة
-  static Future<void> scheduleHarvestReminder() async {
+  /// يعيد true فقط إذا تم جدولة الإشعار فعلياً على الجهاز.
+  static Future<bool> scheduleHarvestReminder({DateTime? scheduledAt}) async {
     const androidDetails = AndroidNotificationDetails(
       'harvest_reminder_channel',
-      'تذكير المكافآت الملكية',
+      'تذكير مكافآت الولاء الملكية',
       channelDescription: 'تذكير بموعد المكافآت اليومية',
       importance: Importance.max,
       priority: Priority.high,
@@ -522,18 +505,120 @@ class NotificationsService {
       // إلغاء أي تذكير سابق لتجنب التكرار
       await _localNotifications.cancel(2001);
 
-      await _localNotifications.zonedSchedule(
-        2001,
-        'حان وقت المكافآت الملكية! 👑',
-        'مكافآتك اليومية جاهزة للاستلام الآن، لا تدعها تفوتك ✨',
-        tz.TZDateTime.now(tz.local).add(const Duration(hours: 24)),
-        const NotificationDetails(android: androidDetails),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        payload: 'harvest_reminder',
-      );
-      debugPrint('تمت جدولة تذكير المكافآت بعد 24 ساعة');
+      // طلب أذونات الإشعارات والإنذار الدقيق على أندرويد
+      final androidImpl = _localNotifications
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>();
+      if (androidImpl != null) {
+        await androidImpl.requestNotificationsPermission();
+        await androidImpl.requestExactAlarmsPermission();
+      }
+
+      final reminderTime = scheduledAt == null
+          ? tz.TZDateTime.now(tz.local).add(const Duration(hours: 24))
+          : tz.TZDateTime.from(scheduledAt, tz.local);
+
+      // المحاولة أولاً بالإنذار الدقيق، ثم fallback غير الدقيق
+      var scheduled = false;
+      try {
+        await _localNotifications.zonedSchedule(
+          2001,
+          'مكافآت الولاء الملكية جاهزة! 👑',
+          'باقتك النشطة استحقت هديتها اليومية — افتح التطبيق واستلمها الآن ✨',
+          reminderTime,
+          const NotificationDetails(android: androidDetails),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+          payload: 'harvest_reminder',
+        );
+        scheduled = true;
+      } catch (exactError) {
+        debugPrint('exactAllowWhileIdle failed, retrying inexact: $exactError');
+        try {
+          await _localNotifications.zonedSchedule(
+            2001,
+            'مكافآت الولاء الملكية جاهزة! 👑',
+            'باقتك النشطة استحقت هديتها اليومية — افتح التطبيق واستلمها الآن ✨',
+            reminderTime,
+            const NotificationDetails(android: androidDetails),
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            payload: 'harvest_reminder',
+          );
+          scheduled = true;
+        } catch (inexactError) {
+          debugPrint('inexactAllowWhileIdle failed: $inexactError');
+        }
+      }
+
+      // التحقق الفعلي من وجود الإشعار المجدول
+      if (scheduled) {
+        final pending = await _localNotifications.pendingNotificationRequests();
+        scheduled = pending.any((request) => request.id == 2001);
+      }
+
+      if (scheduled) {
+        debugPrint('تمت جدولة تذكير المكافآت بنجاح');
+      } else {
+        debugPrint('فشلت جدولة تذكير المكافآت');
+      }
+      return scheduled;
     } catch (e) {
       debugPrint('خطأ في جدولة تذكير المكافآت: $e');
+      return false;
+    }
+  }
+
+  /// التحقق مما إذا كان تذكير المكافآت مجدولاً فعلاً على الجهاز
+  static Future<bool> isHarvestReminderScheduled() async {
+    try {
+      final pending = await _localNotifications.pendingNotificationRequests();
+      return pending.any((request) => request.id == 2001);
+    } catch (e) {
+      debugPrint('خطأ في التحقق من تذكير المكافآت: $e');
+      return false;
+    }
+  }
+
+  /// إلغاء تذكير المكافآت المجدول
+  static Future<void> cancelHarvestReminder() async {
+    try {
+      await _localNotifications.cancel(2001);
+    } catch (e) {
+      debugPrint('خطأ في إلغاء تذكير المكافآت: $e');
+    }
+  }
+
+  /// جدولة تذكير الكنز الملكي كل 24 ساعة
+  static Future<void> scheduleRoyalTreasureReminder({DateTime? scheduledAt}) async {
+    const androidDetails = AndroidNotificationDetails(
+      'royal_treasure_channel',
+      'الكنز الملكي',
+      channelDescription: 'تذكير الكنز الملكي اليومي',
+      importance: Importance.max,
+      priority: Priority.high,
+      enableVibration: true,
+      playSound: true,
+    );
+
+    try {
+      // إلغاء أي تذكير سابق لتجنب التكرار
+      await _localNotifications.cancel(3001);
+
+      final reminderTime = scheduledAt == null
+          ? tz.TZDateTime.now(tz.local).add(const Duration(hours: 24))
+          : tz.TZDateTime.from(scheduledAt, tz.local);
+
+      await _localNotifications.zonedSchedule(
+        3001,
+        'الكنز الملكي ينتظرك! 👑',
+        'استلم جائزتك اليومية الآن واكمل سلسلة المكافآت الأسبوعية! ✨',
+        reminderTime,
+        const NotificationDetails(android: androidDetails),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        payload: 'royal_treasure',
+      );
+      debugPrint('تمت جدولة تذكير الكنز الملكي بعد 24 ساعة');
+    } catch (e) {
+      debugPrint('خطأ في جدولة تذكير الكنز الملكي: $e');
     }
   }
 
@@ -648,10 +733,6 @@ class NotificationsService {
   /// تحديد ما إذا كان يجب إرسال بريد إلكتروني
   static bool _shouldSendEmail(NotificationType type) {
     return [
-      NotificationType.transferCompleted,
-      NotificationType.transferFailed,
-      NotificationType.largeTransferAlert,
-      NotificationType.redemptionApproved,
       NotificationType.monthlyReportReady,
       NotificationType.securityAlert,
     ].contains(type);
@@ -776,56 +857,10 @@ class NotificationsService {
     }
   }
 
-  /// إرسال إشعار تحويل كبير
-  static Future<void> sendLargeTransferAlert({
-    required String userId,
-    required double amount,
-    required String currency,
-    required String recipientName,
-  }) async {
-    await sendExtendedNotification(
-      userId: userId,
-      type: NotificationType.largeTransferAlert,
-      title: 'تحويل كبير قيد المعالجة',
-      body:
-          'تم بدء تحويل بمبلغ $amount $currency إلى $recipientName. سيتم إكمال العملية خلال 24 ساعة.',
-      data: {
-        'amount': amount,
-        'currency': currency,
-        'recipient': recipientName,
-      },
-      enableEmail: true,
-    );
-  }
-
-  /// إرسال إشعار التقرير الشهري
-  static Future<void> sendMonthlyReportNotification({
-    required String userId,
-    required String monthName,
-    required double totalEarned,
-    required double totalTransferred,
-  }) async {
-    await sendExtendedNotification(
-      userId: userId,
-      type: NotificationType.monthlyReportReady,
-      title: 'تقريرك الشهري جاهز',
-      body:
-          'تقريرك لشهر $monthName جاهز الآن. الأرباح: $totalEarned، التحويلات: $totalTransferred',
-      actionUrl: '/reports/$monthName',
-      data: {
-        'month': monthName,
-        'totalEarned': totalEarned,
-        'totalTransferred': totalTransferred,
-      },
-      enableEmail: true,
-    );
-  }
-
-  /// إرسال إشعار تنبيه أمني
   static Future<void> sendSecurityAlert({
     required String userId,
     required String alertMessage,
-    required String severity, // low, medium, high
+    required String severity,
   }) async {
     await sendExtendedNotification(
       userId: userId,
@@ -854,36 +889,6 @@ class NotificationsService {
       data: {
         'rewardAmount': rewardAmount,
       },
-    );
-  }
-
-  /// إرسال إشعار التحويل
-  static Future<void> sendTransferNotification({
-    required String userId,
-    required double amount,
-    required String recipientName,
-    required bool isSuccess,
-  }) async {
-    final type = isSuccess
-        ? NotificationType.transferCompleted
-        : NotificationType.transferFailed;
-    final title = isSuccess ? 'تم التحويل بنجاح' : 'فشل التحويل';
-    final body = isSuccess
-        ? 'تم تحويل $amount إلى $recipientName بنجاح'
-        : 'فشل تحويل $amount إلى $recipientName. يرجى محاولة مرة أخرى.';
-
-    await sendExtendedNotification(
-      userId: userId,
-      type: type,
-      title: title,
-      body: body,
-      data: {
-        'amount': amount,
-        'recipient': recipientName,
-        'success': isSuccess,
-      },
-      enablePush: true,
-      enableEmail: amount > 100000, // بريد للتحويلات الكبيرة
     );
   }
 
@@ -1104,5 +1109,74 @@ class NotificationsService {
       data: data,
       id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
     );
+  }
+
+  /// إرسال دعوة XO ملكية مع أزرار (قبول)
+  static Future<void> sendRoyalXoInvite({
+    required String userId,
+    required String senderName,
+    required String roomId,
+    required String currency,
+    required int entryCost,
+    required int rewardAmount,
+  }) async {
+    final extraData = {
+      'type': 'royal_xo_invite',
+      'roomId': roomId,
+      'currency': currency,
+      'entryCost': entryCost,
+      'rewardAmount': rewardAmount,
+    };
+
+    final data = EnhancedNotificationData(
+      type: 'royal_xo_invite',
+      roomId: roomId,
+      extraData: extraData,
+      actions: [
+        NotificationAction(id: 'accept', label: 'قبول وتحدي ⚔️', action: 'view'), // Using 'view' action from router
+      ],
+    );
+
+    await sendNotification(
+      userId: userId,
+      title: 'دعوة لمبارزة XO ملكية ⚔️',
+      message: 'قام $senderName بدعوتك لتحدي ملكي!',
+      type: 'royal_xo_invite',
+      data: data.toMap(),
+    );
+
+    // Show visible notification with actions
+    await NotificationRouterService.showNotificationWithActions(
+      title: 'دعوة لمبارزة XO ملكية ⚔️',
+      body: 'قام $senderName بدعوتك لتحدي ملكي!',
+      data: data,
+      id: 2000 + (DateTime.now().millisecondsSinceEpoch % 1000),
+    );
+  }
+
+  /// إرسال إشعار لجميع المستخدمين (Broadcast)
+  static Future<Map<String, dynamic>> sendBroadcastNotification({
+    required String title,
+    required String body,
+    required NotificationType type,
+    Map<String, dynamic>? data,
+    bool enablePush = true,
+    bool enableInApp = true,
+  }) async {
+    try {
+      final callable = _functions.httpsCallable('sendBroadcastNotification');
+      final result = await callable.call({
+        'title': title,
+        'body': body,
+        'type': type.toString().split('.').last,
+        'data': data ?? {},
+        'enablePush': enablePush,
+        'enableInApp': enableInApp,
+      });
+      return Map<String, dynamic>.from(result.data);
+    } catch (e) {
+      debugPrint('Error sending broadcast notification: $e');
+      rethrow;
+    }
   }
 }

@@ -15,7 +15,7 @@ class AdminSetupService {
         'name': 'التفاحة الملكية 🍎',
         'price': 500,
         'imageUrl': 'https://firebasestorage.googleapis.com/v0/b/royaldoor-app.appspot.com/o/gifts%2Froyal_apple.png?alt=media', // رابط افتراضي
-        'currencyType': 'gems',
+        'currencyType': 'points',
         'giftType': 'image',
         'category': 'رويال',
         'giftPlacement': 'room',
@@ -27,7 +27,7 @@ class AdminSetupService {
         'name': 'سيارة ملكية 🏎️',
         'price': 2500,
         'imageUrl': 'https://example.com/car.png',
-        'currencyType': 'gems',
+        'currencyType': 'points',
         'giftType': 'image',
         'category': 'رويال',
         'giftPlacement': 'room',

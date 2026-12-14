@@ -49,10 +49,10 @@ class PointsXPSystemPage extends StatelessWidget {
                       runSpacing: 4,
                       children: [
                         _statText(
-                            'نجوم ⭐: ${u['stars'] ?? u['coins'] ?? 0}', Colors.blueAccent),
+                            'نجوم ⭐: ${u['stars'] ?? u['stars'] ?? 0}', Colors.blueAccent),
                         _statText('خبرة XP: ${u['royalXP'] ?? u['xp'] ?? 0}', Colors.greenAccent),
                         _statText(
-                            'مستوى: ${u['level'] ?? 1}', Colors.orangeAccent),
+                          'مستوى: ${u['userLevel'] ?? u['level'] ?? 1}', Colors.orangeAccent),
                       ],
                     ),
                   ),
@@ -94,11 +94,11 @@ class PointsXPSystemPage extends StatelessWidget {
   void _showUpdatePointsXPDialog(
       BuildContext context, String userId, Map<String, dynamic> userData) {
     final coinsController =
-        TextEditingController(text: (userData['stars'] ?? userData['coins'] ?? 0).toString());
+        TextEditingController(text: (userData['stars'] ?? userData['stars'] ?? 0).toString());
     final xpController =
-        TextEditingController(text: userData['xp']?.toString() ?? '0');
+      TextEditingController(text: (userData['royalXP'] ?? userData['xp'] ?? 0).toString());
     final levelController =
-        TextEditingController(text: userData['level']?.toString() ?? '1');
+      TextEditingController(text: (userData['userLevel'] ?? userData['level'] ?? 1).toString());
 
     bool loading = false;
     bool success = false;
@@ -160,18 +160,20 @@ class PointsXPSystemPage extends StatelessWidget {
                             success = false;
                           });
                           try {
-                            final int newStars = int.tryParse(coinsController.text) ?? (userData['stars'] ?? userData['coins'] ?? 0);
+                            final int newStars = int.tryParse(coinsController.text) ?? (userData['stars'] ?? userData['stars'] ?? 0);
                             final int newXP = int.tryParse(xpController.text) ?? (userData['royalXP'] ?? userData['xp'] ?? 0);
                             await FirebaseFirestore.instance
                                 .collection('users')
                                 .doc(userId)
                                 .update({
                               'stars': newStars,
-                              'coins': newStars, // Sync for legacy
+                              'stars': newStars, // Sync for legacy
                               'royalXP': newXP,
                               'xp': newXP, // Sync for legacy
-                              'level': int.tryParse(levelController.text) ??
-                                  userData['level'],
+                                'userLevel': int.tryParse(levelController.text) ??
+                                  userData['userLevel'] ?? userData['level'] ?? 1,
+                                'level': int.tryParse(levelController.text) ??
+                                  userData['userLevel'] ?? userData['level'] ?? 1,
                             });
 
                             setState(() {

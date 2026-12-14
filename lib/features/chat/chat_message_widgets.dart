@@ -8,10 +8,13 @@ import 'package:flutter_link_previewer/flutter_link_previewer.dart';
 import 'package:flutter_chat_types/flutter_chat_types.dart' show PreviewData;
 
 import '../../models/chat_model.dart';
+import '../../data/royal_voice_catalog.dart';
 import '../../theme/design_tokens.dart';
 import '../../theme/reusable_widgets.dart';
 import '../diaries/single_post_page.dart';
+import '../diaries/reels_feed_page.dart';
 import '../../services/room_navigation_service.dart';
+import '../../widgets/mic_frame_widget.dart';
 
 class PostCardMessage extends StatelessWidget {
   final bool isMe;
@@ -141,6 +144,159 @@ class PostCardMessage extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(
                         vertical: DesignTokens.spacingSm),
                     child: Text('عرض المنشور 👑',
+                        style: TextStyle(
+                            color: isMe ? Colors.black87 : Colors.white,
+                            fontWeight: DesignTokens.fontWeightSemiBold,
+                            fontSize: DesignTokens.fontSizeSm)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ReelCardMessage extends StatelessWidget {
+  final bool isMe;
+  final bool isSelected;
+  final String reelId;
+  final String author;
+  final String caption;
+  final String thumbnailUrl;
+  final VoidCallback onLongPress;
+  final VoidCallback onTap;
+
+  const ReelCardMessage({
+    super.key,
+    required this.isMe,
+    required this.isSelected,
+    required this.reelId,
+    required this.author,
+    required this.caption,
+    required this.thumbnailUrl,
+    required this.onLongPress,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onLongPress: onLongPress,
+      onTap: onTap,
+      child: Align(
+        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: DesignTokens.spacingXs),
+          constraints:
+              BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.7),
+          decoration: BoxDecoration(
+            color: isMe
+                ? DesignTokens.primaryGold
+                : DesignTokens.backgroundDarkMedium,
+            borderRadius: BorderRadius.circular(DesignTokens.borderRadiusXl),
+            border: isSelected
+                ? Border.all(color: DesignTokens.primarySapphire, width: 2)
+                : null,
+          ),
+          child: InkWell(
+            onTap: () {
+              if (reelId.isNotEmpty) {
+                Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (context) => ReelsFeedPage(initialIndex: 0)));
+              }
+            },
+            borderRadius: BorderRadius.circular(DesignTokens.borderRadiusXl),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    DesignTokens.spacingMd,
+                    DesignTokens.spacingMd,
+                    DesignTokens.spacingMd,
+                    DesignTokens.spacingXs,
+                  ),
+                  child: Text(
+                    isMe ? 'قمت بمشاركة ريلز' : 'شارك معك ريلزاً',
+                    style: TextStyle(
+                      color: isMe ? Colors.black54 : Colors.white54,
+                      fontSize: DesignTokens.fontSizeXs,
+                      fontWeight: DesignTokens.fontWeightBold,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.all(DesignTokens.spacingSm),
+                  margin: const EdgeInsets.symmetric(
+                      horizontal: DesignTokens.spacingXs),
+                  decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.2),
+                      borderRadius:
+                          BorderRadius.circular(DesignTokens.borderRadiusLg)),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius:
+                            BorderRadius.circular(DesignTokens.borderRadiusMd),
+                        child: Container(
+                          width: 45,
+                          height: 60,
+                          color: Colors.black12,
+                          child: thumbnailUrl.isNotEmpty &&
+                                  Uri.tryParse(thumbnailUrl)?.host.isNotEmpty == true
+                              ? CachedNetworkImage(
+                                  imageUrl: thumbnailUrl,
+                                  fit: BoxFit.cover,
+                                  errorWidget: (c, u, e) => const Icon(
+                                      Icons.video_library,
+                                      color: Colors.white24),
+                                )
+                              : const Icon(
+                                  Icons.video_library,
+                                  color: Colors.white24),
+                        ),
+                      ),
+                      const SizedBox(width: DesignTokens.spacingSm),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.play_circle_filled_rounded,
+                                    color: DesignTokens.primaryGold, size: 12),
+                                const SizedBox(width: 4),
+                                Text(author,
+                                    style: TextStyle(
+                                        color: isMe ? Colors.black : Colors.white,
+                                        fontWeight: DesignTokens.fontWeightBold)),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(caption,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    color: isMe
+                                        ? Colors.black.withValues(alpha: 0.8)
+                                        : Colors.white70,
+                                    fontSize: DesignTokens.fontSizeXs)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        vertical: DesignTokens.spacingSm),
+                    child: Text('عرض الريلز 🎬',
                         style: TextStyle(
                             color: isMe ? Colors.black87 : Colors.white,
                             fontWeight: DesignTokens.fontWeightSemiBold,
@@ -325,6 +481,161 @@ class FileMessageWidget extends StatelessWidget {
   }
 }
 
+class LocationMessageWidget extends StatelessWidget {
+  final MessageModel message;
+  final bool isMe;
+  const LocationMessageWidget(
+      {super.key, required this.message, required this.isMe});
+
+  @override
+  Widget build(BuildContext context) {
+    final lat = message.location?['latitude'];
+    final lng = message.location?['longitude'];
+    final hasCoords = lat != null && lng != null;
+    return GestureDetector(
+      onTap: hasCoords
+          ? () async {
+              final url = Uri.parse(
+                  'https://www.google.com/maps?q=$lat,$lng');
+              if (await canLaunchUrl(url)) {
+                await launchUrl(url,
+                    mode: LaunchMode.externalApplication);
+              }
+            }
+          : null,
+      child: Container(
+        padding: const EdgeInsets.all(DesignTokens.spacingMd),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.2),
+          borderRadius: BorderRadius.circular(DesignTokens.borderRadiusLg),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(DesignTokens.spacingSm),
+              decoration: BoxDecoration(
+                color: DesignTokens.semanticError.withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.location_on_rounded,
+                  color: DesignTokens.semanticError, size: 28),
+            ),
+            const SizedBox(width: DesignTokens.spacingMd),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(message.text.isNotEmpty ? message.text : 'موقع 📍',
+                      style: TextStyle(
+                          color: isMe ? Colors.black : Colors.white,
+                          fontWeight: DesignTokens.fontWeightBold,
+                          fontSize: DesignTokens.fontSizeSm),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 2),
+                  if (hasCoords)
+                    Text('${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}',
+                        style: TextStyle(
+                            color: isMe
+                                ? Colors.black54
+                                : Colors.white54,
+                            fontSize: DesignTokens.fontSizeXs)),
+                  const Text('اضغط لفتح الخريطة 🗺️',
+                      style: TextStyle(
+                          color: Colors.white54,
+                          fontSize: DesignTokens.fontSizeXs)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class GiftMessageWidget extends StatelessWidget {
+  final MessageModel message;
+  final bool isMe;
+  const GiftMessageWidget(
+      {super.key, required this.message, required this.isMe});
+
+  @override
+  Widget build(BuildContext context) {
+    final image = message.giftImage;
+    final hasImage = image != null &&
+        image.isNotEmpty &&
+        Uri.tryParse(image)?.host.isNotEmpty == true;
+    final currency = message.text.contains('⭐') ? '⭐' : '🍎';
+    return Container(
+      padding: const EdgeInsets.all(DesignTokens.spacingMd),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isMe
+              ? [DesignTokens.primaryGold, DesignTokens.primaryGold.withValues(alpha: 0.7)]
+              : [DesignTokens.backgroundDarkMedium, DesignTokens.backgroundDarkLight],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(DesignTokens.borderRadiusLg),
+        border: Border.all(
+            color: DesignTokens.primaryGold.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRRect(
+            borderRadius:
+                BorderRadius.circular(DesignTokens.borderRadiusMd),
+            child: hasImage
+                ? CachedNetworkImage(
+                    imageUrl: image,
+                    width: 56,
+                    height: 56,
+                    fit: BoxFit.cover,
+                    placeholder: (c, u) => Container(
+                        width: 56,
+                        height: 56,
+                        color: Colors.black26,
+                        child: const Center(
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2))))
+                : Container(
+                    width: 56,
+                    height: 56,
+                    color: Colors.black26,
+                    child: const Icon(Icons.card_giftcard_rounded,
+                        color: DesignTokens.primaryGold, size: 30)),
+          ),
+          const SizedBox(width: DesignTokens.spacingMd),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(message.giftName ?? 'هدية 🎁',
+                    style: TextStyle(
+                        color: isMe ? Colors.black : Colors.white,
+                        fontWeight: DesignTokens.fontWeightBold,
+                        fontSize: DesignTokens.fontSizeSm),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 2),
+                if (message.giftPrice != null)
+                  Text('${message.giftPrice} $currency',
+                      style: TextStyle(
+                          color: isMe ? Colors.black87 : Colors.amber,
+                          fontSize: DesignTokens.fontSizeXs,
+                          fontWeight: DesignTokens.fontWeightBold)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class SwipeToReply extends StatelessWidget {
   final Widget child;
   final VoidCallback onReply;
@@ -430,6 +741,19 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
     final String? activeBubble =
         widget.isMe ? widget.myChatBubble : widget.otherChatBubble;
 
+    // حلّ مفتاح الفقاعة: رابط صورة | 'custom:<hexA>,<hexB>,<icon>' | غير صالح
+    final bool isBubbleImage = VoiceItemKey.isImage(activeBubble);
+    final MicFrameStyle? bubbleStyle =
+        VoiceItemKey.isCustom(activeBubble)
+            ? VoiceItemKey.customStyle(activeBubble!)
+            : null;
+    final bool hasBubble = isBubbleImage || bubbleStyle != null;
+    // نص داكن فوق الفقاعات الفاتحة
+    final Color bubbleTextColor = bubbleStyle != null &&
+            bubbleStyle.colorB.computeLuminance() > 0.55
+        ? Colors.black87
+        : Colors.white;
+
     return SwipeToReply(
       onReply: widget.onReply,
       isMe: widget.isMe,
@@ -477,20 +801,36 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                   margin: const EdgeInsets.symmetric(
                       vertical: DesignTokens.spacingXs),
                   constraints: BoxConstraints(
-                      minWidth: (activeBubble != null && activeBubble.isNotEmpty) ? 85 : 0,
-                      minHeight: (activeBubble != null && activeBubble.isNotEmpty) ? 45 : 0,
+                      minWidth: (hasBubble) ? 85 : 0,
+                      minHeight: (hasBubble) ? 45 : 0,
                       maxWidth: MediaQuery.of(context).size.width * 0.75),
-                  padding: (activeBubble != null && activeBubble.isNotEmpty)
+                  padding: (hasBubble)
                       ? const EdgeInsets.fromLTRB(25, 14, 25, 14)
                       : const EdgeInsets.all(DesignTokens.spacingMd),
                   decoration: BoxDecoration(
-                    color: (activeBubble != null && activeBubble.isNotEmpty)
+                    color: (hasBubble)
                         ? Colors.transparent
                         : (widget.isMe
                             ? DesignTokens.primaryGold
                             : DesignTokens.backgroundDarkMedium),
-                    borderRadius: (activeBubble != null && activeBubble.isNotEmpty)
-                        ? null
+                    gradient: bubbleStyle != null
+                        ? LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              bubbleStyle.colorA.withValues(alpha: 0.9),
+                              bubbleStyle.colorB.withValues(alpha: 0.95),
+                            ],
+                          )
+                        : null,
+                    border: bubbleStyle != null
+                        ? Border.all(
+                            color: bubbleStyle.colorA
+                                .withValues(alpha: 0.7),
+                            width: 1.5)
+                        : null,
+                    borderRadius: (hasBubble)
+                        ? BorderRadius.circular(DesignTokens.borderRadiusXl2)
                         : BorderRadius.only(
                             topLeft: const Radius.circular(DesignTokens.borderRadiusXl2),
                             topRight: const Radius.circular(DesignTokens.borderRadiusXl2),
@@ -501,23 +841,57 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                                 ? DesignTokens.borderRadiusXs
                                 : DesignTokens.borderRadiusXl2),
                           ),
-                    image: (activeBubble != null && activeBubble.isNotEmpty)
+                    image: isBubbleImage
                         ? DecorationImage(
-                            image: CachedNetworkImageProvider(activeBubble),
+                            image: CachedNetworkImageProvider(activeBubble!),
                             fit: BoxFit.fill,
                           )
                         : null,
-                    boxShadow: (widget.isMe && (activeBubble == null || activeBubble.isEmpty))
-                        ? [
-                            BoxShadow(
-                                color: DesignTokens.primaryGold
-                                    .withValues(alpha: 0.2),
-                                blurRadius: 8,
-                                spreadRadius: 1)
-                          ]
-                        : [],
+                    boxShadow: [
+                      if (widget.isMe && !hasBubble)
+                        BoxShadow(
+                            color: DesignTokens.primaryGold
+                                .withValues(alpha: 0.2),
+                            blurRadius: 8,
+                            spreadRadius: 1),
+                      // وهج ملوّن حول الفقاعات المخصصة — عمق ثلاثي الأبعاد
+                      if (bubbleStyle != null)
+                        BoxShadow(
+                            color: bubbleStyle.colorA
+                                .withValues(alpha: 0.45),
+                            blurRadius: 12,
+                            spreadRadius: 1),
+                    ],
                   ),
-                  child: Column(
+                  // لمعان علوي ناعم — لمسة الزجاج على الفقاعات المخصصة
+                  foregroundDecoration: bubbleStyle != null
+                      ? BoxDecoration(
+                          borderRadius: BorderRadius.circular(
+                              DesignTokens.borderRadiusXl2),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Colors.white.withValues(alpha: 0.22),
+                              Colors.transparent,
+                            ],
+                            stops: const [0.0, 0.5],
+                          ),
+                        )
+                      : null,
+                  child: Stack(
+                    children: [
+                      // رمز مائي خافت — أيقونة الفقاعة كزخرفة خلفية
+                      if (bubbleStyle != null)
+                        PositionedDirectional(
+                          end: 6,
+                          bottom: 2,
+                          child: Icon(bubbleStyle.icon,
+                              size: 46,
+                              color: bubbleTextColor
+                                  .withValues(alpha: 0.13)),
+                        ),
+                      Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -527,8 +901,8 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                           child: Text(
                             widget.senderName!,
                             style: TextStyle(
-                              color: (activeBubble != null && activeBubble.isNotEmpty) 
-                                  ? Colors.white70 
+                              color: (hasBubble)
+                                  ? bubbleTextColor.withValues(alpha: 0.75)
                                   : DesignTokens.primaryGold,
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
@@ -566,7 +940,7 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                                   DesignTokens.borderRadiusMd),
                               border: Border(
                                   right: BorderSide(
-                                      color: (activeBubble != null && activeBubble.isNotEmpty) 
+                                      color: (hasBubble) 
                                           ? Colors.white24 
                                           : DesignTokens.primaryGold,
                                       width: 3))),
@@ -574,8 +948,8 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                  color: (activeBubble != null && activeBubble.isNotEmpty)
-                                      ? Colors.white54
+                                  color: (hasBubble)
+                                      ? bubbleTextColor.withValues(alpha: 0.6)
                                       : (widget.isMe ? Colors.black54 : Colors.white38),
                                   fontSize: DesignTokens.fontSizeXs)),
                         ),
@@ -594,8 +968,8 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                             width:
                                 MediaQuery.of(context).size.width * 0.7,
                             textStyle: TextStyle(
-                                color: (activeBubble != null && activeBubble.isNotEmpty)
-                                    ? Colors.white
+                                color: (hasBubble)
+                                    ? bubbleTextColor
                                     : (widget.isMe ? Colors.black87 : Colors.white),
                                 fontSize: DesignTokens.fontSizeSm),
                             linkStyle: const TextStyle(
@@ -695,16 +1069,27 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                       else if (widget.message.type == MessageType.file)
                         FileMessageWidget(
                             message: widget.message, isMe: widget.isMe)
+                      else if (widget.message.type == MessageType.location)
+                        LocationMessageWidget(
+                            message: widget.message, isMe: widget.isMe)
+                      else if (widget.message.type == MessageType.gift)
+                        GiftMessageWidget(
+                            message: widget.message, isMe: widget.isMe)
                       else if (!hasLink)
                         Text(widget.message.text,
                             style: TextStyle(
-                                color: (activeBubble != null && activeBubble.isNotEmpty)
-                                    ? Colors.white
+                                color: (hasBubble)
+                                    ? bubbleTextColor
                                     : (widget.isMe ? Colors.black : Colors.white),
                                 fontSize: DesignTokens.fontSizeSm + 0.5,
                                 height: 1.3,
-                                shadows: (activeBubble != null && activeBubble.isNotEmpty) ? [
-                                  const Shadow(color: Colors.black45, blurRadius: 2, offset: Offset(1, 1))
+                                shadows: (hasBubble) ? [
+                                  Shadow(
+                                      color: bubbleTextColor == Colors.white
+                                          ? Colors.black45
+                                          : Colors.white38,
+                                      blurRadius: 2,
+                                      offset: const Offset(1, 1))
                                 ] : null)),
                       if (widget.message.reactions != null &&
                           widget.message.reactions!.isNotEmpty)
@@ -749,8 +1134,8 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                               intl.DateFormat('hh:mm a')
                                   .format(widget.message.timestamp),
                               style: TextStyle(
-                                  color: (activeBubble != null && activeBubble.isNotEmpty)
-                                      ? Colors.white54
+                                  color: (hasBubble)
+                                      ? bubbleTextColor.withValues(alpha: 0.6)
                                       : (widget.isMe ? Colors.black38 : Colors.white24),
                                   fontSize: 9)),
                           if (widget.isMe) ...[
@@ -762,9 +1147,11 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                                 size: 12,
                                 color: widget.message.isRead
                                     ? DesignTokens.primarySapphire
-                                    : (activeBubble != null && activeBubble.isNotEmpty ? Colors.white38 : Colors.black26)),
+                                    : (hasBubble ? Colors.white38 : Colors.black26)),
                           ]
                         ],
+                      ),
+                    ],
                       ),
                     ],
                   ),

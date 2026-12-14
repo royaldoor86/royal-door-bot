@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:provider/provider.dart';
 import '../app_theme.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
+import '../services/cloud_functions_service.dart';
 import '../models/user_model.dart';
 import 'auth/login_page.dart';
 
@@ -252,6 +253,7 @@ class _SecurityLoginPageState extends State<SecurityLoginPage> {
         final AuthCredential credential = GoogleAuthProvider.credential(
             accessToken: googleAuth.accessToken, idToken: googleAuth.idToken);
         await _auth.currentUser?.linkWithCredential(credential);
+        await CloudFunctionsService().claimVerificationReward('google');
         _showSuccess('تم ربط حساب جوجل بنجاح ✅');
       }
     } catch (e) {
@@ -404,6 +406,7 @@ class _SecurityLoginPageState extends State<SecurityLoginPage> {
                 if (verified) {
                   // بعد التحقق الناجح، نقوم بتحديث رقم الهاتف في سجل المستخدم
                   await authService.updateUserPhoneNumber(phoneNumber);
+                  await CloudFunctionsService().claimVerificationReward('phone');
                   _showSuccess("تم ربط الهاتف وتفعيل التحقق بنجاح ✅");
                 } else {
                   _showError("رمز التحقق غير صحيح ❌");
@@ -534,7 +537,7 @@ class _SecurityLoginPageState extends State<SecurityLoginPage> {
           ],
         ),
         content: const Text(
-          'تنبيه: هذا الإجراء سيقوم بحذف كافة بياناتك، جواهرك، وأصدقائك نهائياً من نظام رويال دور. لا يمكن التراجع عن هذه الخطوة أبداً.\n\nهل أنت متأكد تماماً؟',
+          'تنبيه: هذا الإجراء سيقوم بحذف كافة بياناتك، نقاطك، وأصدقائك نهائياً من نظام رويال دور. لا يمكن التراجع عن هذه الخطوة أبداً.\n\nهل أنت متأكد تماماً؟',
           style: TextStyle(color: Colors.white70, fontSize: 13),
         ),
         actions: [
@@ -642,72 +645,13 @@ class _SecurityLoginPageState extends State<SecurityLoginPage> {
   Future<void> _performFinalDeletion() async {
     final user = _auth.currentUser;
     if (user == null) return;
-    final uid = user.uid;
 
     setState(() => _isLoading = true);
 
     try {
-      // 1. مسح البيانات من Firestore (أهم المجموعات)
-      final batch = FirebaseFirestore.instance.batch();
-
-      // الوثائق الأساسية
-      batch.delete(FirebaseFirestore.instance.collection('users').doc(uid));
-      batch.delete(FirebaseFirestore.instance.collection('wallets').doc(uid));
-      batch.delete(FirebaseFirestore.instance.collection('settings').doc(uid));
-      batch.delete(FirebaseFirestore.instance.collection('followers').doc(uid));
-      batch.delete(FirebaseFirestore.instance.collection('follows').doc(uid));
-      batch.delete(
-          FirebaseFirestore.instance.collection('daily_logins').doc(uid));
-      batch.delete(
-          FirebaseFirestore.instance.collection('daily_tasks').doc(uid));
-
-      // تنفيذ الحذف للوثائق الفردية
-      await batch.commit();
-
-      // 2. مسح البيانات الموزعة (تتطلب استعلامات)
-      // ملاحظة: في بيئة الإنتاج يفضل استخدام Cloud Functions لمسح كافة التعليقات والمنشورات والغرف
-
-      // مسح الغرف التي يملكها المستخدم
-      final roomsSnap = await FirebaseFirestore.instance
-          .collection('rooms')
-          .where('ownerId', isEqualTo: uid)
-          .get();
-      for (var doc in roomsSnap.docs) {
-        await doc.reference.delete();
-      }
-
-      // مسح منشوراته (اليوميات)
-      final postsSnap = await FirebaseFirestore.instance
-          .collection('posts')
-          .where('authorId', isEqualTo: uid)
-          .get();
-      for (var doc in postsSnap.docs) {
-        await doc.reference.delete();
-      }
-
-      // مسح قصصه
-      final storiesSnap = await FirebaseFirestore.instance
-          .collection('stories')
-          .where('userId', isEqualTo: uid)
-          .get();
-      for (var doc in storiesSnap.docs) {
-        await doc.reference.delete();
-      }
-
-      // مسح المكافآت النشطة
-      final rewardsSnap = await FirebaseFirestore.instance
-          .collection('active_rewards')
-          .where('userId', isEqualTo: uid)
-          .get();
-      for (var doc in rewardsSnap.docs) {
-        await doc.reference.delete();
-      }
-
-      // إزالة المستخدم من قوائم أصدقاء الآخرين (عملية ثقيلة، سنكتفي بمسح وثيقة المستخدم الرئيسية)
-      // الوثيقة الرئيسية في /users تم حذفها بالفعل في الـ batch
-
-      // 3. حذف حساب المصادقة نهائياً
-      await user.delete();
+        await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('deleteOwnAccount')
+          .call();
 
       if (mounted) {
         _showSuccess('تم حذف حسابك وكافة بياناتك بنجاح. نأمل رؤيتك مجدداً 👋');
@@ -716,6 +660,12 @@ class _SecurityLoginPageState extends State<SecurityLoginPage> {
           (route) => false,
         );
       }
+    } on FirebaseFunctionsException catch (e) {
+      final message = e.code == 'failed-precondition'
+          ? 'انتهت صلاحية التحقق من هويتك. سجّل الخروج ثم ادخل مجدداً، وبعدها أعد محاولة حذف الحساب.'
+          : 'حدث خطأ أثناء حذف البيانات: ${e.message ?? e.code}';
+      _showError(message);
+      setState(() => _isLoading = false);
     } catch (e) {
       _showError('حدث خطأ أثناء حذف البيانات: $e');
       setState(() => _isLoading = false);

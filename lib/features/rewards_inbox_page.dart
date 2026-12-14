@@ -7,6 +7,25 @@ import 'dart:ui' as ui;
 class RewardsInboxPage extends StatelessWidget {
   const RewardsInboxPage({super.key});
 
+  // يعرض بريد المكافآت إشعارات الولاء فقط.
+  // نوع 'reward_claimed' مشترك مع مكافآت الدخول والمهام، لذا نميّز إشعارات
+  // الولاء بوجود packageId (تفعيل باقة) أو rewardId (هدية يومية) في data.
+  static bool _isLoyaltyNotification(Map<String, dynamic> data) {
+    final type = data['type'];
+    if (type == 'package_finalized' || type == 'loyalty_wallet_reset') {
+      return true;
+    }
+    if (type == 'reward_claimed') {
+      final payload = data['data'];
+      if (payload is Map) {
+        return payload.containsKey('packageId') ||
+            payload.containsKey('rewardId') ||
+            payload.containsKey('taskId');
+      }
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final userId = FirebaseAuth.instance.currentUser?.uid;
@@ -27,11 +46,11 @@ class RewardsInboxPage extends StatelessWidget {
         ),
         body: userId == null 
           ? const Center(child: Text("يجب تسجيل الدخول", style: TextStyle(color: Colors.white)))
-          : StreamBuilder<QuerySnapshot>(
+            : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: FirebaseFirestore.instance
                   .collection('notifications')
-                  .where('userId', isEqualTo: userId)
-                  .where('type', whereIn: ['marketplace_sale', 'redemption_approved', 'redemption_rejected', 'achievement_unlocked', 'package_finalized'])
+                .doc(userId)
+                .collection('items')
                   .orderBy('timestamp', descending: true)
                   .snapshots(),
               builder: (context, snapshot) {
@@ -39,7 +58,11 @@ class RewardsInboxPage extends StatelessWidget {
                   return const Center(child: CircularProgressIndicator(color: Colors.amber));
                 }
 
-                if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+                final rewardDocs = (snapshot.data?.docs ?? [])
+                  .where((doc) => _isLoyaltyNotification(doc.data()))
+                  .toList();
+
+                if (rewardDocs.isEmpty) {
                   return Center(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -54,38 +77,57 @@ class RewardsInboxPage extends StatelessWidget {
 
                 return ListView.builder(
                   padding: const EdgeInsets.all(15),
-                  itemCount: snapshot.data!.docs.length,
+                  itemCount: rewardDocs.length,
                   itemBuilder: (context, index) {
-                    final doc = snapshot.data!.docs[index];
-                    final data = doc.data() as Map<String, dynamic>;
+                    final data = rewardDocs[index].data();
                     final time = (data['timestamp'] as Timestamp?)?.toDate() ?? DateTime.now();
+                    final isRead = data['isRead'] as bool? ?? data['read'] as bool? ?? false;
 
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.03),
-                        borderRadius: BorderRadius.circular(15),
-                        border: Border.all(color: Colors.white10),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _getIconForType(data['type']),
-                          const SizedBox(width: 15),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(data['title'] ?? 'تنبيه ملكي', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
-                                const SizedBox(height: 5),
-                                Text(data['message'] ?? '', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                                const SizedBox(height: 8),
-                                Text(DateFormat('yyyy/MM/dd HH:mm').format(time), style: const TextStyle(color: Colors.white24, fontSize: 10, fontFamily: 'Orbitron')),
-                              ],
-                            ),
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: isRead
+                          ? null
+                          : () => rewardDocs[index].reference.update({
+                                'isRead': true,
+                                'read': true,
+                              }),
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: isRead
+                              ? Colors.white.withValues(alpha: 0.025)
+                              : Colors.amber.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(15),
+                          border: Border.all(
+                            color: isRead ? Colors.white10 : Colors.amberAccent,
                           ),
-                        ],
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _getIconForType(data['type']),
+                            const SizedBox(width: 15),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(data['title'] ?? 'تنبيه ملكي', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+                                  const SizedBox(height: 5),
+                                  Text(data['message'] ?? data['body'] ?? '', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                                  const SizedBox(height: 8),
+                                  Text(DateFormat('yyyy/MM/dd HH:mm').format(time), style: const TextStyle(color: Colors.white24, fontSize: 10, fontFamily: 'Orbitron')),
+                                ],
+                              ),
+                            ),
+                            if (!isRead)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 5),
+                                child: Icon(Icons.mark_email_unread,
+                                    color: Colors.amberAccent, size: 17),
+                              ),
+                          ],
+                        ),
                       ),
                     );
                   },
@@ -100,17 +142,20 @@ class RewardsInboxPage extends StatelessWidget {
     IconData icon;
     Color color;
     switch (type) {
-      case 'marketplace_sale':
-        icon = Icons.shopping_bag; color = Colors.greenAccent;
-        break;
-      case 'redemption_approved':
-        icon = Icons.check_circle; color = Colors.blueAccent;
-        break;
-      case 'redemption_rejected':
-        icon = Icons.cancel; color = Colors.redAccent;
-        break;
       case 'achievement_unlocked':
         icon = Icons.emoji_events; color = Colors.amber;
+        break;
+      case 'gift_received':
+        icon = Icons.card_giftcard; color = Colors.pinkAccent;
+        break;
+      case 'package_finalized':
+        icon = Icons.stars; color = Colors.amber;
+        break;
+      case 'reward_claimed':
+        icon = Icons.workspace_premium; color = Colors.lightGreenAccent;
+        break;
+      case 'loyalty_wallet_reset':
+        icon = Icons.restart_alt_rounded; color = Colors.orangeAccent;
         break;
       default:
         icon = Icons.notifications; color = Colors.white54;

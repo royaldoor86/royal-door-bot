@@ -6,17 +6,20 @@ import 'rooms/widgets/announced_room_info_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:marquee/marquee.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/agora_service.dart';
 import '../services/room_presence_service.dart';
 import '../services/custom_car_service.dart';
+import '../services/preload_service.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'rooms/widgets/gift_shop_sheet.dart';
 import 'rooms/widgets/room_info_sheet.dart';
 import 'rooms/widgets/battle_result_dialog.dart';
 import 'rooms/widgets/room_more_menu_sheet.dart';
+import '../widgets/royal_frame_widget.dart' show IDAnimatedText;
 import 'rooms/widgets/lucky_box_dialog.dart';
 import 'rooms/widgets/leaderboard_sheet.dart';
 import 'rooms/widgets/game_selector_sheet.dart';
@@ -24,9 +27,12 @@ import 'rooms/widgets/games/tic_tac_toe_game.dart';
 import 'rooms/widgets/games/fruit_war_game.dart';
 import 'rooms/widgets/games/voting_game.dart';
 import 'rooms/widgets/games/lucky_draw_game.dart';
-import 'rooms/widgets/games/bomb_game.dart';
 import 'rooms/widgets/games/crocodile_game.dart';
 import 'rooms/widgets/mic_queue_sheet.dart';
+import '../widgets/web_banner_ad.dart';
+import '../widgets/royal_frame_widget.dart';
+import '../widgets/mic_frame_widget.dart';
+import '../services/royal_privilege_service.dart';
 
 import 'rooms/widgets/moderation/silence_user_sheet.dart';
 import 'rooms/widgets/moderation/ban_user_sheet.dart';
@@ -94,9 +100,11 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   String? _dynamicRoomImage;
   String _micMode = VoiceRoomConstants.defaultMicMode;
   int _maxSeats = VoiceRoomConstants.maxMicSeats;
+  String? _micAccentColor;
 
   bool _muteChatGlobal = false;
   bool _mutePublic = false;
+  bool _isSilenced = false;
   bool _requireMicApproval = false;
   int _minLevelRequired = 1;
   Map<String, dynamic> _moderatorPermissions = {};
@@ -119,6 +127,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   List<String> _moderators = [];
   List<String> _admins = []; // إضافة قائمة المسؤولين
   int? _mySeat;
+  Timer? _micXpTimer;
 
   Map<String, dynamic>? _battleData;
   Map<String, dynamic>? _activeGame;
@@ -195,6 +204,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   StreamSubscription? _musicPositionSub;
   bool _audioBlockedByBrowser = false;
   StreamSubscription? _moderationSub;
+  StreamSubscription? _silenceSub;
   String _currentMusicName = 'لم يتم اختيار ملف';
 
   StreamSubscription? _volumeSub;
@@ -215,6 +225,15 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     RoomPresenceService().closeMinimized();
 
     _roomName = widget.roomName;
+
+    // Show Web Banner Ad on web after 1 minute in voice room
+    if (kIsWeb) {
+      Future.delayed(const Duration(minutes: 1), () {
+        if (mounted) {
+          showWebBannerAdDialog(context);
+        }
+      });
+    }
 
     _giftAnimController =
         AnimationController(duration: const Duration(seconds: 1), vsync: this)
@@ -288,6 +307,14 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
 
     // التحقق من المصادقة قبل تهيئة Agora
     _checkAuthenticationAndInit();
+    
+    // تحميل مسبق للهدايا لتسريع العرض
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        PreloadService().init(context);
+      }
+    });
+    
     _loadUserVoiceSettings(); // إضافة تحميل إعدادات المستخدم
     _loadActiveVehicle().then((_) async {
       await _updatePresence(true);
@@ -303,6 +330,14 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     _listenToNewEntries();
     _listenToGlobalAnnouncements();
     _listenToMusicStream();
+
+    // مكافأة XP: انضمام للغرفة + ساعة على المايك
+    FirestoreService.earnJoinShareXP(widget.roomId);
+    _micXpTimer = Timer.periodic(const Duration(hours: 1), (_) {
+      if (mounted && _mySeat != null && !_isMicMuted) {
+        FirestoreService.earnMicChatXP(widget.roomId);
+      }
+    });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -464,6 +499,22 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
             _performForcedExit(reason: 'لقد تم طردك من الغرفة من قبل الإدارة 🛡️');
           }
         });
+      }
+    });
+
+    _silenceSub = _db
+        .collection('rooms')
+        .doc(widget.roomId)
+        .collection('silenced')
+        .doc(_currentUserId)
+        .snapshots()
+        .listen((snap) {
+      final until = snap.data()?['until'];
+      final untilDate = until is Timestamp ? until.toDate() : null;
+      final active = snap.exists &&
+          (untilDate == null || untilDate.isAfter(DateTime.now()));
+      if (mounted && _isSilenced != active) {
+        setState(() => _isSilenced = active);
       }
     });
   }
@@ -809,8 +860,13 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
         final String uid = data['uid'];
         if (uid == _currentUserId || _dataSaverMode) return;
         final userDoc = await _db.collection('users').doc(uid).get();
-        final String? effect = userDoc.data()?['entryEffect'];
-        if (effect != null && mounted) {
+        String? effect = userDoc.data()?['entryEffect'];
+        // امتياز "تأثير دخول ملكي" يمنح تأثيراً افتراضياً عند غياب عنصر مُجهّز
+        if ((effect == null || effect.toString().isEmpty) &&
+            _userHasPrivilege(userDoc.data() ?? {}, 'entry_effect')) {
+          effect = await _fallbackEntryEffectUrl();
+        }
+        if (effect != null && effect.toString().isNotEmpty && mounted) {
           _playRoomEventFeedback('welcome');
           _currentEntryEffect = effect;
           _entryUserName = userDoc.data()?['name'] ?? 'ملك رويال';
@@ -820,6 +876,41 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
         }
       }
     });
+  }
+
+  /// فحص امتياز على بيانات وثيقة مستخدم خام
+  bool _userHasPrivilege(Map<String, dynamic> data, String id) {
+    final lvl = (data['userLevel'] ?? data['level'] ?? 1) is num
+        ? ((data['userLevel'] ?? data['level']) as num).toInt()
+        : 1;
+    return RoyalPrivilegeService.hasPrivilege(
+      userLevel: lvl,
+      privilegeSettings:
+          Map<String, dynamic>.from(data['privilegeSettings'] as Map? ?? {}),
+      privileges: data['privileges'] as List? ?? const [],
+      id: id,
+    );
+  }
+
+  String? _fallbackEntryEffectCache;
+  bool _fallbackEntryEffectLoaded = false;
+
+  /// يجلب أول تأثير دخول مفعّل كبديل لامتياز "تأثير دخول ملكي"
+  Future<String?> _fallbackEntryEffectUrl() async {
+    if (_fallbackEntryEffectLoaded) return _fallbackEntryEffectCache;
+    _fallbackEntryEffectLoaded = true;
+    try {
+      final snap = await _db
+          .collection('entry_effects')
+          .where('isActive', isEqualTo: true)
+          .limit(1)
+          .get();
+      if (snap.docs.isNotEmpty) {
+        _fallbackEntryEffectCache =
+            snap.docs.first.data()['imageUrl']?.toString();
+      }
+    } catch (_) {}
+    return _fallbackEntryEffectCache;
   }
 
   Future<void> _updatePresence(bool isJoining) async {
@@ -840,23 +931,55 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       }
 
       final userDoc = await _db.collection('users').doc(_currentUserId).get();
-      final String noble = userDoc.data()?['nobleLevel'] ?? 'N1';
+      final udata = userDoc.data() ?? <String, dynamic>{};
+      final String noble = udata['nobleLevel'] ?? 'N1';
       final String name = _auth.currentUser?.displayName ?? 'مستخدم';
+
+      // امتيازات خفية: إخفاء الترتيب + الرجل الغامض
+      final int myRoyalLevel = (udata['userLevel'] ?? udata['level'] ?? 1) is num
+          ? ((udata['userLevel'] ?? udata['level']) as num).toInt()
+          : 1;
+      final myPrivilegeSettings =
+          Map<String, dynamic>.from(udata['privilegeSettings'] as Map? ?? {});
+      final myPrivileges = udata['privileges'] as List? ?? const [];
+      final bool hideRankFlag = RoyalPrivilegeService.hasPrivilege(
+          userLevel: myRoyalLevel,
+          privilegeSettings: myPrivilegeSettings,
+          privileges: myPrivileges,
+          id: 'hide_rank');
+      final bool mysteryManFlag = RoyalPrivilegeService.hasPrivilege(
+          userLevel: myRoyalLevel,
+          privilegeSettings: myPrivilegeSettings,
+          privileges: myPrivileges,
+          id: 'mystery_man');
 
       await _firestoreService.increaseRoomExp(widget.roomId, 40);
 
       await roomRef.collection('online_users').doc(_currentUserId).set({
         'uid': _currentUserId,
-        'name': name,
+        'name': mysteryManFlag ? 'مستخدم غامض' : name,
         'joinedAt': FieldValue.serverTimestamp(),
-        'nobleLevel': noble
+        'nobleLevel': noble,
+        'hideRank': hideRankFlag,
+        'mysteryMan': mysteryManFlag,
       });
       if (mounted) {
         final roomSnapshot = await roomRef.get();
         final roomData = roomSnapshot.data();
         _roomNotificationPrefs = RoomNotificationPreferences.fromMap(roomData);
-        final welcomeMessage = _roomNotificationPrefs
+        var welcomeMessage = _roomNotificationPrefs
             .resolvedWelcomeMessage('أهلاً بك $name في Royal Door 👑✨');
+        // امتياز "بيان الدخول": رسالة دخول ملكية مميزة
+        if (mysteryManFlag == false &&
+            _userHasPrivilege(udata, 'entry_statement')) {
+          welcomeMessage =
+              '❖ بيان دخول ملكي ❖ $name يتقدمكم ببهاء التاج الملكي';
+        }
+        // امتياز "شاشة ترحيب VIP": ترحيب ملكي خاص
+        if (_userHasPrivilege(udata, 'vip_welcome')) {
+          welcomeMessage =
+              '👑 أهلاً بك أيها الحائز على التاج الملكي $name — رويال دور تفتخر بعضويتك';
+        }
 
         // عرض المركبة إذا كانت مفعلة، وإلا عرض الترحيب العادي
         if (_activeVehicle != null && _activeVehicle!['enabled'] == true) {
@@ -966,6 +1089,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
             _roomEyeComfortEnabled = data['eyeComfortEnabled'] ?? false;
             _roomNotificationPrefs = RoomNotificationPreferences.fromMap(data);
             _maxSeats = data['maxSeats'] ?? 8;
+            _micAccentColor = (data['micAccentColor'] ?? '').toString();
+            if (_micAccentColor!.isEmpty) _micAccentColor = null;
 
             // تحديث بيانات منطق المايك عند حدوث تغييرات في الغرفة
             _micLogic = VoiceRoomMicLogic(
@@ -1045,9 +1170,21 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       if (mounted) {
         final bool wasOnMic = _mySeat != null;
         final bool isNowOnMic = foundMySeat != null;
+        final currentSeat = foundMySeat == null ? null : newSeats[foundMySeat];
+        final bool seatMuted = currentSeat?['isMuted'] == true;
 
         _micSeats = newSeats;
         _mySeat = foundMySeat;
+
+        if (isNowOnMic && seatMuted && !_isMicMuted) {
+          _isMicMuted = true;
+          _agoraService.updateClientRole(false);
+          _agoraService.toggleMute(true);
+        } else if (isNowOnMic && !seatMuted && _isMicMuted) {
+          _isMicMuted = false;
+          _agoraService.updateClientRole(true);
+          _agoraService.toggleMute(false);
+        }
 
         // مزامنة حالة أكورا تلقائياً عند تغيير المقعد (يدوياً أو بواسطة مشرف)
         if (!wasOnMic && isNowOnMic) {
@@ -1141,11 +1278,13 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     _battleTimer?.cancel();
     _musicPositionSub?.cancel();
     _moderationSub?.cancel();
+    _silenceSub?.cancel();
     _volumeSub?.cancel();
     _connectionSub?.cancel();
     _inactivityMuteTimer?.cancel();
     _inactivityKickTimer?.cancel();
     _reconnectionTimer?.cancel();
+    _micXpTimer?.cancel();
 
     _messageController.dispose();
     _eventAudioPlayer.dispose();
@@ -1244,12 +1383,6 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       );
     } else if (_activeGame?['id'] == 'lucky_draw') {
       return LuckyDrawGame(
-        roomId: widget.roomId,
-        gameData: _activeGame!,
-        hasPower: _hasPower,
-      );
-    } else if (_activeGame?['id'] == 'bomb') {
-      return BombGame(
         roomId: widget.roomId,
         gameData: _activeGame!,
         hasPower: _hasPower,
@@ -1384,45 +1517,68 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
           roomId: widget.roomId,
           hasPower: _hasPower,
           onApprove: (uid, name, photo) async {
-            // الموافقة تعني إعطاءه أول مايك فارغ متاح
-            int? freeSeat;
-            for (int i = 1; i <= _maxSeats; i++) {
-              if (!_micSeats.containsKey(i) && !_lockedSeats.contains(i)) {
-                freeSeat = i;
-                break;
+            try {
+              // الموافقة تعني إعطاءه أول مايك فارغ متاح
+              int? freeSeat;
+              for (int i = 1; i <= _maxSeats; i++) {
+                if (!_micSeats.containsKey(i) && !_lockedSeats.contains(i)) {
+                  freeSeat = i;
+                  break;
+                }
               }
-            }
 
-            if (freeSeat != null) {
-              await _db
-                  .collection('rooms')
-                  .doc(widget.roomId)
-                  .collection('mic_seats')
-                  .doc(freeSeat.toString())
-                  .set({
-                'userId': uid,
-                'name': name,
-                'photoUrl': photo,
-                'joinedAt': FieldValue.serverTimestamp(),
-                'isMuted': false,
-                'agoraUid': 0, // سيتم تحديثه عند دخوله الفعلي
-              });
-              // إزالة من القائمة
-              await _db
-                  .collection('rooms')
-                  .doc(widget.roomId)
-                  .collection('mic_requests')
-                  .doc(uid)
-                  .delete();
-              
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text('تم السماح لـ $name بالصعود للمايك 🎙️')));
-              }
-            } else {
-              if (mounted) {
+              if (freeSeat != null) {
+                // جلب currentFrame للمستخدم
+                final userDoc = await _db.collection('users').doc(uid).get();
+                final udata = userDoc.data() ?? <String, dynamic>{};
+                final currentFrame = udata['currentFrame'];
+                
+                await _db
+                    .collection('rooms')
+                    .doc(widget.roomId)
+                    .collection('mic_seats')
+                    .doc(freeSeat.toString())
+                    .set({
+                  'userId': uid,
+                  'name': name,
+                  'photoUrl': photo,
+                  'joinedAt': FieldValue.serverTimestamp(),
+                  'isMuted': false,
+                  'agoraUid': 0,
+                  'currentFrame': currentFrame,
+                  'micFrame': (udata['currentMicFrame'] ?? '').toString()
+                          .isNotEmpty
+                      ? udata['currentMicFrame']
+                      : (_userHasPrivilege(udata, 'mic_frame')
+                          ? 'style:mf_gold_royal'
+                          : ''),
+                  'seatKey': (udata['currentRoyalSeat'] ?? '').toString()
+                          .isNotEmpty
+                      ? udata['currentRoyalSeat']
+                      : (_userHasPrivilege(udata, 'exclusive_seat')
+                          ? 'style:rs_throne_gold'
+                          : ''),
+                });
+                await _db
+                    .collection('rooms')
+                    .doc(widget.roomId)
+                    .collection('mic_requests')
+                    .doc(uid)
+                    .delete();
+
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text('تم السماح لـ $name بالصعود للمايك 🎙️')));
+                }
+              } else if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
                     content: Text('عذراً، لا توجد مايكات فارغة حالياً 🚫')));
+              }
+            } catch (e) {
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text('تعذر قبول طلب المايك: $e'),
+                    backgroundColor: Colors.redAccent));
               }
             }
           },
@@ -1443,7 +1599,16 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       final int userLevel = (userData['accountLevel'] ?? 1).toInt();
       final bool isOwnerOrModerator = _hasPower;
 
-      // 1. التحقق من كتم الدردشة العام
+      // 1. التحقق من الإصمات الإداري
+      if (_isSilenced && !isOwnerOrModerator) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('تم إصماتك مؤقتاً ولا يمكنك إرسال الرسائل الآن 🔇')));
+        }
+        return;
+      }
+
+      // 2. التحقق من كتم الدردشة العام
       if (_muteChatGlobal && !isOwnerOrModerator) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -1495,6 +1660,9 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       'nobleLevel': noble,
       'timestamp': FieldValue.serverTimestamp(),
     });
+    if (!isSystem) {
+      FirestoreService.earnMessageXP(widget.roomId);
+    }
   }
 
   void _handleTap(bool isBlueTeam, Offset position) async {
@@ -1798,8 +1966,10 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       return SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 20),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 0,
+            runSpacing: 10,
             children: [1, 2, 3, 4, 5].map((n) => _buildMicSeat(n)).toList(),
           ),
         ),
@@ -1825,13 +1995,17 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       return SliverToBoxAdapter(
         child: Column(
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 0,
+              runSpacing: 10,
               children: [1, 2, 3, 4, 5].map((n) => _buildMicSeat(n)).toList(),
             ),
             const SizedBox(height: 25),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 0,
+              runSpacing: 10,
               children: [6, 7, 8, 9, 10].map((n) => _buildMicSeat(n)).toList(),
             ),
           ],
@@ -2680,6 +2854,13 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   }
 
   Widget _buildAdminQueueButton() {
+    if (!_hasPower) {
+      return IconButton(
+        icon: const Icon(Icons.mic_external_on, color: Colors.white70, size: 26),
+        onPressed: _showMicQueue,
+      );
+    }
+
     return StreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('rooms')
@@ -3070,11 +3251,13 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Text(
-                                            'ID: ${userData['shortId'] ?? userData['royalId'] ?? (memberUid.length > 8 ? memberUid.substring(0, 8) : memberUid)}',
-                                            style: const TextStyle(
-                                                color: Colors.amber,
-                                                fontSize: 11)),
+                                        IDAnimatedText(
+                                          idValue: userData['shortId'] ?? userData['royalId'] ?? (memberUid.length > 8 ? memberUid.substring(0, 8) : memberUid),
+                                          style: const TextStyle(
+                                              color: Colors.amber,
+                                              fontSize: 11),
+                                          iconSize: 12,
+                                        ),
                                         Text(
                                             'انضم في: ${memberData['joinedAt'] != null ? (memberData['joinedAt'] as Timestamp).toDate().toString().split(' ')[0] : ''}',
                                             style: const TextStyle(
@@ -3167,9 +3350,9 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     try {
       final roomDoc = await _db.collection('rooms').doc(widget.roomId).get();
       final roomData = roomDoc.data() ?? {};
-      final int membershipFee = roomData['membershipFee'] ?? 0;
+      final int entryPoints = roomData['entryPoints'] ?? 0;
 
-      if (membershipFee > 0) {
+      if (entryPoints > 0) {
         if (!mounted) return;
         bool? confirm = await showDialog<bool>(
           context: context,
@@ -3188,13 +3371,13 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                 const Icon(Icons.workspace_premium,
                     color: Colors.amber, size: 60),
                 const SizedBox(height: 15),
-                const Text('يتطلب الانضمام دفع رسوم عضوية لمرة واحدة.',
+                const Text('يتطلب الانضمام نقاط دخول لمرة واحدة.',
                     style: TextStyle(color: Colors.white70, fontSize: 13),
                     textAlign: TextAlign.center),
                 const SizedBox(height: 10),
                 const Text('تكلفة الانضمام:',
                     style: TextStyle(color: Colors.white54, fontSize: 12)),
-                Text('$membershipFee جوهرة 💎',
+                Text('$entryPoints نقطة 🍎',
                     style: const TextStyle(
                         color: Colors.amber,
                         fontSize: 20,
@@ -3209,7 +3392,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
               ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('دفع وانضمام',
+                child: const Text('تسجيل النقاط والانضمام',
                     style: TextStyle(
                         color: Colors.black, fontWeight: FontWeight.bold)),
               ),
@@ -3220,56 +3403,10 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
         if (confirm != true) return;
       }
 
-      final userRef = _db.collection('users').doc(_currentUserId);
-      final roomRef = _db.collection('rooms').doc(widget.roomId);
-
-      await _db.runTransaction((transaction) async {
-        final userSnap = await transaction.get(userRef);
-        final roomSnap = await transaction.get(roomRef);
-        final dynamic gemsValue = userSnap.data()?['gems'] ?? 0;
-        final int currentGems = gemsValue is int ? gemsValue : gemsValue.toInt();
-
-        if (currentGems < membershipFee) {
-          throw "عذراً، رصيدك من الجواهر غير كافٍ 💰";
-        }
-
-        transaction.update(userRef, {'gems': currentGems - membershipFee});
-
-        if (membershipFee > 0) {
-          transaction.update(roomRef,
-              {'pendingEarnings': FieldValue.increment(membershipFee)});
-        }
-
-        transaction.set(roomRef.collection('fan_club').doc(_currentUserId), {
-          'joinedAt': FieldValue.serverTimestamp(),
-          'uid': _currentUserId,
-        });
-
-        transaction.set(roomRef.collection('members').doc(_currentUserId), {
-          'joinedAt': FieldValue.serverTimestamp(),
-          'lastVisited': FieldValue.serverTimestamp(),
-          'uid': _currentUserId,
-        });
-
-        if (roomSnap.exists) {
-          final dynamic expValue = roomSnap.data()?['exp'] ?? 0;
-          final int currentExp = expValue is int ? expValue : expValue.toInt();
-          final dynamic levelValue = roomSnap.data()?['level'] ?? 1;
-          final int currentLevel = levelValue is int ? levelValue : levelValue.toInt();
-          int pointsToAdd = 100; // زيادة الخبرة عند الانضمام
-          int newExp = currentExp + pointsToAdd;
-          int nextLevelThreshold = currentLevel * 10000;
-
-          if (newExp >= nextLevelThreshold) {
-            transaction.update(roomRef, {
-              'exp': newExp - nextLevelThreshold,
-              'level': currentLevel + 1,
-            });
-          } else {
-            transaction.update(roomRef, {'exp': newExp});
-          }
-        }
-      });
+      // انضمام نادي المعجبين وخصم نقاط الدخول في السيرفر
+      await FirebaseFunctions.instance
+          .httpsCallable('joinFanClub')
+          .call({'roomId': widget.roomId});
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -3290,10 +3427,19 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     bool isMe = seatData != null && seatData['userId'] == _currentUserId;
     bool isLocked = _lockedSeats.contains(number);
     bool isMuted = seatData?['isMuted'] ?? false;
-    String? micFrame = seatData?['micFrame'];
+    String? micFrame = seatData?['micFrame']?.toString();
+    if (micFrame != null && micFrame.isEmpty) micFrame = null;
+    final String? seatKey = seatData?['seatKey']?.toString();
+    final seatTheme = royalSeatThemeFor(
+        (seatKey != null && seatKey.isNotEmpty) ? seatKey : null);
+    final String? seatImageUrl = royalSeatImageFor(
+        (seatKey != null && seatKey.isNotEmpty) ? seatKey : null);
+    // لون هالة الغرفة الموحّد من إطار المايك المشتراة
+    final Color? roomMicAccent = colorFromHex(_micAccentColor);
 
-    // لون المايك الافتراضي (ذهبي ملكي) أو لون الفريق
-    Color seatThemeColor = teamColor ?? AppTheme.royalGold;
+    // لون المايك الافتراضي (ذهبي ملكي) أو لون الفريق أو لون المقعد الملكي
+    Color seatThemeColor = seatTheme?.ring ?? teamColor ?? AppTheme.royalGold;
+    final seatGlowColor = seatTheme?.glow ?? seatThemeColor;
 
     return StreamBuilder<List<AudioVolumeInfo>>(
         stream: _agoraService.volumeStream,
@@ -3321,6 +3467,18 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                     SizedBox(
                       height: 80,
                       child: Stack(alignment: Alignment.center, children: [
+                        // مقعد رويال بصورة/GIF: تُعرض كخلفية دائرية خلف المايك
+                        if (isOccupied && seatImageUrl != null)
+                          ClipOval(
+                            child: CachedNetworkImage(
+                              imageUrl: seatImageUrl,
+                              width: 66,
+                              height: 66,
+                              fit: BoxFit.cover,
+                              errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                            ),
+                          ),
+
                         // 1. هالة خارجية "نيون" تجعل المايك بارزاً جداً ضد أي خلفية
                         Container(
                           width: 66,
@@ -3333,7 +3491,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: seatThemeColor.withValues(alpha: 0.2),
+                                color: seatGlowColor.withValues(alpha: 0.2),
                                 blurRadius: 12,
                                 spreadRadius: 2,
                               )
@@ -3342,76 +3500,123 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                         ),
 
                         // 2. هالة التحدث (تظهر فقط عند الكلام)
-                        if (isSpeaking) _MicSpeakingGlow(color: seatThemeColor),
+                        if (isSpeaking) _MicSpeakingGlow(color: seatGlowColor),
 
                         // 3. جسم المايك الرئيسي
-                        Container(
-                            width: 58,
-                            height: 58,
-                            decoration: BoxDecoration(
-                              color: isLocked
-                                  ? Colors.red.withValues(alpha: 0.2)
-                                  : (isOccupied
-                                      ? Colors.black.withValues(alpha: 0.4)
-                                      : Colors.white.withValues(alpha: 0.08)),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: isLocked
-                                    ? Colors.redAccent.withValues(alpha: 0.5)
-                                    : seatThemeColor.withValues(alpha: 0.3),
-                                width: 1.5,
-                              ),
+                        // إطار المايك (بلون هالة الغرفة الموحدة) + إطار البروفايل يظهران معاً
+                        if (isOccupied && micFrame != null)
+                          Builder(builder: (context) {
+                            final avatar = CircleAvatar(
+                              radius: 24,
+                              backgroundColor: Colors.transparent,
+                              backgroundImage: (seatData['photoUrl'] != null &&
+                                      seatData['photoUrl']
+                                          .toString()
+                                          .isNotEmpty &&
+                                      Uri.tryParse(seatData['photoUrl'].toString())
+                                          ?.host
+                                          .isNotEmpty ==
+                                          true)
+                                  ? CachedNetworkImageProvider(
+                                      seatData['photoUrl'].toString())
+                                  : null,
+                              child: (seatData['photoUrl'] == null ||
+                                      seatData['photoUrl'].toString().isEmpty)
+                                  ? const Icon(Icons.person, size: 28, color: Colors.white70)
+                                  : null,
+                            );
+                            final micW = MicFrameWidget(
+                              frameKey: micFrame,
+                              size: 56,
+                              accent: roomMicAccent,
+                              child: avatar,
+                            );
+                            final profileFrame =
+                                seatData['currentFrame']?.toString() ?? '';
+                            if (profileFrame.isNotEmpty) {
+                              return RoyalFrameWidget(
+                                frameUrl: profileFrame,
+                                size: 66,
+                                child: micW,
+                              );
+                            }
+                            return micW;
+                          })
+                        else if (isOccupied && seatData['currentFrame'] != null && seatData['currentFrame'].toString().isNotEmpty)
+                          RoyalFrameWidget(
+                            frameUrl: seatData['currentFrame']?.toString(),
+                            size: 66,
+                            child: CircleAvatar(
+                              radius: 24,
+                              backgroundColor: Colors.transparent,
+                              backgroundImage: (seatData['photoUrl'] != null &&
+                                      seatData['photoUrl']
+                                          .toString()
+                                          .isNotEmpty &&
+                                      Uri.tryParse(seatData['photoUrl'].toString())
+                                          ?.host
+                                          .isNotEmpty ==
+                                          true)
+                                  ? CachedNetworkImageProvider(
+                                      seatData['photoUrl'].toString())
+                                  : null,
+                              child: (seatData['photoUrl'] == null ||
+                                      seatData['photoUrl'].toString().isEmpty)
+                                  ? const Icon(Icons.person, size: 28, color: Colors.white70)
+                                  : null,
                             ),
-                            child: isLocked
-                                ? const Icon(Icons.lock,
-                                    color: Colors.amber, size: 22)
-                                : (isOccupied
-                                    ? CircleAvatar(
-                                        radius: 29,
-                                        backgroundColor: Colors.transparent,
-                                        backgroundImage: (seatData['photoUrl'] != null &&
-                                                seatData['photoUrl']
-                                                    .toString()
-                                                    .isNotEmpty &&
-                                                Uri.tryParse(seatData['photoUrl'].toString())
-                                                        ?.host
-                                                        .isNotEmpty ==
-                                                    true)
-                                            ? CachedNetworkImageProvider(
-                                                seatData['photoUrl'].toString())
-                                            : null,
-                                        child: (seatData['photoUrl'] == null ||
-                                                seatData['photoUrl']
-                                                    .toString()
-                                                    .isEmpty ||
-                                                Uri.tryParse(seatData['photoUrl']?.toString() ?? '')?.host.isEmpty ==
-                                                    true)
-                                            ? const Icon(Icons.person,
-                                                color: Colors.white, size: 30)
-                                            : null)
+                          )
+                        else
+                          Container(
+                              width: 58,
+                              height: 58,
+                              decoration: BoxDecoration(
+                                color: isLocked
+                                    ? Colors.red.withValues(alpha: 0.2)
+                                    : (isOccupied
+                                        ? Colors.black.withValues(alpha: 0.4)
+                                        : Colors.white.withValues(alpha: 0.08)),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: isLocked
+                                      ? Colors.redAccent.withValues(alpha: 0.5)
+                                      : seatThemeColor.withValues(alpha: 0.3),
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: isLocked
+                                  ? const Icon(Icons.lock,
+                                      color: Colors.amber, size: 22)
+                                  : (isOccupied
+                                      ? CircleAvatar(
+                                          radius: 29,
+                                          backgroundColor: Colors.transparent,
+                                          backgroundImage: (seatData['photoUrl'] != null &&
+                                                  seatData['photoUrl']
+                                                      .toString()
+                                                      .isNotEmpty &&
+                                                  Uri.tryParse(seatData['photoUrl'].toString())
+                                                          ?.host
+                                                          .isNotEmpty ==
+                                                      true)
+                                              ? CachedNetworkImageProvider(
+                                                  seatData['photoUrl'].toString())
+                                              : null,
+                                          child: (seatData['photoUrl'] == null ||
+                                                  seatData['photoUrl']
+                                                      .toString()
+                                                      .isEmpty ||
+                                                  Uri.tryParse(seatData['photoUrl']?.toString() ?? '')?.host.isEmpty ==
+                                                      true)
+                                              ? const Icon(Icons.person,
+                                                  color: Colors.white, size: 30)
+                                              : null,
+                                        )
                                     : Icon(Icons.mic,
                                         color: seatThemeColor.withValues(alpha: 0.6),
                                         size: 24))),
 
-                        // 4. إطار المايك (إذا وجد)
-                        if (isOccupied &&
-                            micFrame != null &&
-                            micFrame.isNotEmpty &&
-                            Uri.tryParse(micFrame)?.host.isNotEmpty == true)
-                          SizedBox(
-                            width: 82,
-                            height: 82,
-                            child: IgnorePointer(
-                              child: CachedNetworkImage(
-                                imageUrl: micFrame,
-                                fit: BoxFit.contain,
-                                errorWidget: (context, url, error) =>
-                                    const SizedBox.shrink(),
-                              ),
-                            ),
-                          ),
-
-                        // 5. علامة الكتم
+                        // 4. علامة الكتم
                         if (isOccupied && isMuted)
                           Container(
                               width: 58,
@@ -3675,9 +3880,15 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                     blurRadius: 20,
                     spreadRadius: 5)
               ]),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.82,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
               Stack(alignment: Alignment.center, children: [
                 Container(
                     height: 120,
@@ -3690,39 +3901,31 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                     child: SizedBox(
                       width: 140,
                       height: 140,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          CircleAvatar(
-                              radius: 45,
-                              backgroundColor: Colors.white,
-                              child: CircleAvatar(
-                                  radius: 43,
-                                  backgroundImage:
-                                      (data['profilePic'] != null &&
-                                              data['profilePic']
-                                                  .toString()
-                                                  .isNotEmpty &&
-                                              Uri.tryParse(data['profilePic']
-                                                          .toString())
-                                                      ?.host
-                                                      .isNotEmpty ==
-                                                  true)
-                                          ? CachedNetworkImageProvider(
-                                              data['profilePic'].toString())
-                                          : null)),
-                          if (userFrame != null &&
-                              userFrame.isNotEmpty &&
-                              Uri.tryParse(userFrame)?.host.isNotEmpty == true)
-                            Positioned.fill(
-                                child: IgnorePointer(
-                                    child: CachedNetworkImage(
-                              imageUrl: userFrame,
-                              fit: BoxFit.contain,
-                              errorWidget: (context, url, error) =>
-                                  const SizedBox.shrink(),
-                            ))),
-                        ],
+                      child: RoyalFrameWidget(
+                        frameUrl: (userFrame != null &&
+                                userFrame.isNotEmpty &&
+                                Uri.tryParse(userFrame)?.host.isNotEmpty == true)
+                            ? userFrame
+                            : null,
+                        size: 140,
+                        child: CircleAvatar(
+                            radius: 45,
+                            backgroundColor: Colors.white,
+                            child: CircleAvatar(
+                                radius: 43,
+                                backgroundImage:
+                                    (data['profilePic'] != null &&
+                                            data['profilePic']
+                                                .toString()
+                                                .isNotEmpty &&
+                                        Uri.tryParse(data['profilePic']
+                                                    .toString())
+                                                ?.host
+                                                .isNotEmpty ==
+                                            true)
+                                        ? CachedNetworkImageProvider(
+                                            data['profilePic'].toString())
+                                        : null)),
                       ),
                     )),
               ]),
@@ -3733,11 +3936,14 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
                       decoration: TextDecoration.none)),
-              Text("ID: ${data['royalId']}",
-                  style: const TextStyle(
-                      color: Colors.amber,
-                      fontSize: 14,
-                      decoration: TextDecoration.none)),
+              IDAnimatedText(
+                idValue: data['royalId'] ?? '---',
+                style: const TextStyle(
+                    color: Colors.amber,
+                    fontSize: 14,
+                    decoration: TextDecoration.none),
+                iconSize: 14,
+              ),
               const Divider(
                   color: Colors.white10, indent: 30, endIndent: 30, height: 30),
               if (_hasPower && userId != _currentUserId)
@@ -3769,10 +3975,6 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                         Navigator.pop(context);
                         _showModerationSheet("mute", userId, data['name']);
                       }),
-                      _cardActionBtn('كتم', Colors.blueGrey, () {
-                        Navigator.pop(context);
-                        _showModerationSheet("mute", userId, data['name']);
-                      }),
                       _cardActionBtn('ازالة', Colors.redAccent, () {
                         Navigator.pop(context);
                         _removeUserModeration(userId);
@@ -3780,8 +3982,10 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                     ],
                   ),
                 ),
-              const SizedBox(height: 20),
-            ],
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -3988,96 +4192,41 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
 
   void _showLuckyBox() async {
     final userSnap = await _db.collection('users').doc(_currentUserId).get();
-    final int gems = (userSnap.data()?['gems'] ?? 0).toInt();
+    final int points = (userSnap.data()?['points'] ?? 0).toInt();
     final int stars =
-        (userSnap.data()?['stars'] ?? userSnap.data()?['coins'] ?? 0).toInt();
+        (userSnap.data()?['stars'] ?? userSnap.data()?['stars'] ?? 0).toInt();
     if (!mounted) return;
     showDialog(
         context: context,
         barrierColor: Colors.black.withValues(alpha: 0.8),
         builder: (context) => LuckyBoxDialog(
             roomId: widget.roomId,
-            userGems: gems,
+            userGems: points,
             userStars: stars,
             onPurchase: _openBox));
   }
 
-  Future<void> _openBox(String type, String currency, int cost,
-      Map<String, dynamic> wonGift) async {
-    final userRef = _db.collection('users').doc(_currentUserId);
-    final roomRef = _db.collection('rooms').doc(widget.roomId);
+  /// يفتح صندوق الحظ عبر السيرفر — يعيد الهدية الفائزة للعرض
+  Future<Map<String, dynamic>?> _openBox(String type) async {
     try {
-      await _db.runTransaction((transaction) async {
-        final snap = await transaction.get(userRef);
-        final roomSnap = await transaction.get(roomRef);
-
-        if (currency == 'gems') {
-          final currentGems = snap.data()?['gems'] ?? 0;
-          if (currentGems < cost) throw 'عذراً، رصيدك غير كافٍ 💰';
-          transaction.update(userRef, {'gems': currentGems - cost});
-        } else {
-          final currentStars =
-              (snap.data()?['stars'] ?? snap.data()?['coins'] ?? 0).toInt();
-          if (currentStars < cost) throw 'عذراً، رصيدك من النجوم غير كافٍ ⭐';
-          transaction.update(userRef, {
-            'stars': currentStars - cost,
-            'coins': currentStars - cost,
-          });
-        }
-
-        if (roomSnap.exists) {
-          int currentExp = roomSnap.data()?['exp'] ?? 0;
-          int currentLevel = roomSnap.data()?['level'] ?? 1;
-          int pointsToAdd = 10;
-          int newExp = currentExp + pointsToAdd;
-          int nextLevelThreshold = currentLevel * 10000;
-
-          if (newExp >= nextLevelThreshold) {
-            transaction.update(roomRef, {
-              'exp': newExp - nextLevelThreshold,
-              'level': currentLevel + 1,
-            });
-          } else {
-            transaction.update(roomRef, {'exp': newExp});
-          }
-        }
-
-        final wonGiftImageUrl = (wonGift['imageUrl'] as String?) ?? '';
-        final wonGiftVideoUrl = (wonGift['videoUrl'] as String?) ??
-            (wonGift['giftVideoUrl'] as String?) ??
-            '';
-        final wonGiftType = (wonGift['giftType'] as String?) ??
-            (wonGiftVideoUrl.isNotEmpty
-                ? 'video'
-                : (wonGiftImageUrl.toLowerCase().endsWith('.gif')
-                    ? 'gif'
-                    : 'image'));
-
-        transaction.set(roomRef.collection('gift_events').doc(), {
-          'giftName': 'جائزة صندوق الحظ: ${wonGift['name']}',
-          'giftImageUrl': wonGiftImageUrl,
-          'giftVideoUrl': wonGiftVideoUrl,
-          'senderName': 'صندوق الحظ 🎁',
-          'receiverName': _auth.currentUser?.displayName,
-          'count': 1,
-          'timestamp': FieldValue.serverTimestamp(),
-          'giftType': wonGiftType,
-          'soundUrl': wonGift['soundUrl']
-        });
-        transaction.set(_db.collection('global_announcements').doc(), {
-          'senderName': _auth.currentUser?.displayName ?? 'لاعب محظوظ',
-          'giftName': wonGift['name'],
-          'roomName': widget.roomName,
-          'roomId': widget.roomId,
-          'receiverName': _auth.currentUser?.displayName ?? 'الجميع',
-          'timestamp': FieldValue.serverTimestamp(),
-        });
+      final result = await FirebaseFunctions.instance
+          .httpsCallable('openLuckyBox')
+          .call({
+        'roomId': widget.roomId,
+        'boxType': type,
+        'roomName': widget.roomName,
       });
+      final data = result.data;
+      if (data is Map && data['wonGift'] is Map) {
+        return Map<String, dynamic>.from(data['wonGift'] as Map);
+      }
+      return null;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(e.toString()), backgroundColor: Colors.redAccent));
       }
+      return null;
     }
   }
 
@@ -4144,14 +4293,20 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
             .limit(1)
             .snapshots(),
         builder: (context, snapshot) {
-          if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
-            final doc = snapshot.data!.docs.first;
-            final data = doc.data() as Map<String, dynamic>;
-            if (!_initialGiftLoaded) {
-              _lastGiftEventId = doc.id;
-              _initialGiftLoaded = true;
-              return const SizedBox.shrink();
+          if (!snapshot.hasData) return const SizedBox.shrink();
+
+          final docs = snapshot.data!.docs;
+          if (!_initialGiftLoaded) {
+            _initialGiftLoaded = true;
+            if (docs.isNotEmpty) {
+              _lastGiftEventId = docs.first.id;
             }
+            return const SizedBox.shrink();
+          }
+
+          if (docs.isNotEmpty) {
+            final doc = docs.first;
+            final data = doc.data() as Map<String, dynamic>;
             if (_lastGiftEventId != doc.id) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted) {
@@ -4329,37 +4484,48 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   }
 
   Future<void> _performFinalExit() async {
-    final chatSnap = await _db
-        .collection('rooms')
-        .doc(widget.roomId)
-        .collection('chat')
-        .where('senderId', isEqualTo: _currentUserId)
-        .get();
-    final batch = _db.batch();
-    for (var doc in chatSnap.docs) {
-      batch.delete(doc.reference);
-    }
-    await batch.commit();
+    try {
+      // تنظيف الرسائل الخاصة بالمستخدم دون منع الخروج إذا فشلت الصلاحية.
+      try {
+        final chatSnap = await _db
+            .collection('rooms')
+            .doc(widget.roomId)
+            .collection('chat')
+            .where('senderId', isEqualTo: _currentUserId)
+            .get();
+        final batch = _db.batch();
+        for (var doc in chatSnap.docs) {
+          batch.delete(doc.reference);
+        }
+        await batch.commit();
+      } catch (e) {
+        debugPrint('Exit cleanup: could not delete room messages: $e');
+      }
 
-    // مغادرة المايك
-    HapticFeedback.mediumImpact();
-    await _micLogic.leaveMic(_mySeat);
+      HapticFeedback.mediumImpact();
+      try {
+        await _micLogic.leaveMic(_mySeat);
+      } catch (e) {
+        debugPrint('Exit cleanup: could not leave mic: $e');
+      }
 
-    // تحديث الوجود
-    if (_currentUserId.isNotEmpty) {
-      final roomRef = _db.collection('rooms').doc(widget.roomId);
-      await roomRef.update({
-        'onlineUsers': FieldValue.arrayRemove([_currentUserId])
-      });
-    }
+      try {
+        await _updatePresence(false);
+      } catch (e) {
+        debugPrint('Exit cleanup: could not update presence: $e');
+      }
 
-    // إيقاف الصوت والمغادرة
-    await _agoraService.stopMusic();
-    await _agoraService.leave();
-    RoomPresenceService().closeMinimized();
-
-    if (mounted) {
-      Navigator.pop(context); // الخروج من الغرفة
+      try {
+        await _agoraService.stopMusic();
+        await _agoraService.leave();
+      } catch (e) {
+        debugPrint('Exit cleanup: could not stop audio: $e');
+      }
+      RoomPresenceService().closeMinimized();
+    } finally {
+      if (mounted && Navigator.canPop(context)) {
+        Navigator.pop(context);
+      }
     }
   }
 

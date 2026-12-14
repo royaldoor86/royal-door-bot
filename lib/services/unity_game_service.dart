@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import '../features/games/unity_game_screen.dart';
 import 'unity_bridge.dart';
 
 /// نموذج بيانات إعدادات لعبة Unity
@@ -35,6 +36,7 @@ class UnityGameConfig {
 
   Map<String, dynamic> toJson() => {
         'action': 'setUserData',
+        'userId': '',
         'gameId': gameId,
         'gameName': gameName,
         'bundlePath': bundlePath,
@@ -51,11 +53,11 @@ class UnityGameRegistry {
     'lara_card': UnityGameConfig(
       gameId: 'lara_card',
       gameName: 'Lara Card',
-      bundlePath: 'bundles/lara_card',
+      bundlePath: '',
       sceneName: 'MenuScene',
       entryCost: 100,
       winReward: 200,
-      imageAsset: 'assets/images/royalcard1.png',
+      imageAsset: 'assets/images/laracard.png',
       themeColor: Color(0xFFD4AF37),
       description: 'جرب لعبة البطاقات الفريدة Lara Card 👑',
     ),
@@ -73,11 +75,11 @@ class UnityGameRegistry {
       description: 'لعبة اللودو الكلاسيكية بتصميم ملكي 🎲',
     ),
 
-    // 3. Royal Snake
+    // 3. Royal Snake - Unity Library is integrated directly
     'royal_snake': UnityGameConfig(
       gameId: 'royal_snake',
       gameName: 'Royal Snake',
-      bundlePath: 'bundles/royal_snake',
+      bundlePath: '', // Unity Library is integrated as a module
       sceneName: 'MenuScene',
       entryCost: 100,
       winReward: 200,
@@ -178,6 +180,8 @@ class UnityGameRegistry {
     ),
   };
 
+  static bool isUnityGame(String gameId) => games.containsKey(gameId);
+
   /// الحصول على إعدادات لعبة بالـ ID أو إنشاء إعدادات افتراضية
   static UnityGameConfig getGame(String gameId) {
     return games[gameId] ??
@@ -201,6 +205,7 @@ class UnityGameService {
 
   FirebaseFirestore get _firestore => FirebaseFirestore.instance;
   FirebaseAuth get _auth => FirebaseAuth.instance;
+  FirebaseFunctions get _functions => FirebaseFunctions.instance;
 
   /// جلب بيانات المستخدم الحالية من Firestore (users)
   Future<Map<String, dynamic>?> fetchUserProfile() async {
@@ -214,11 +219,9 @@ class UnityGameService {
       final rawPoints = data['points'];
       final points = rawPoints is num ? rawPoints.toInt() : 0;
 
-      final name = (data['name'] ??
-              data['displayName'] ??
-              user.displayName ??
-              'اللاعب')
-          .toString();
+      final name =
+          (data['name'] ?? data['displayName'] ?? user.displayName ?? 'اللاعب')
+              .toString();
 
       final profilePic = (data['profilePic'] ??
               data['avatarUrl'] ??
@@ -238,8 +241,7 @@ class UnityGameService {
       return null;
     }
   }
-
-  /// خصم نقاط الدخول عند فتح اللعبة (تحديث فوري في Firestore عبر Transaction)
+  /// خصم نقاط الدخول عند فتح اللعبة (عبر Cloud Function)
   Future<bool> deductEntryPoints({
     required String gameId,
     required int entryCost,
@@ -249,61 +251,98 @@ class UnityGameService {
     if (entryCost <= 0) return true;
 
     try {
-      return await _firestore.runTransaction<bool>((transaction) async {
-        final userRef = _firestore.collection('users').doc(user.uid);
-        final snapshot = await transaction.get(userRef);
-
-        if (!snapshot.exists) return false;
-
-        final currentPoints =
-            (snapshot.data()?['points'] as num?)?.toInt() ?? 0;
-        if (currentPoints < entryCost) {
-          return false; // نقاط غير كافية
-        }
-
-        final newPoints = currentPoints - entryCost;
-        transaction.update(userRef, {
-          'points': newPoints,
-          'lastGameEntry': {
-            'gameId': gameId,
-            'entryCost': entryCost,
-            'timestamp': FieldValue.serverTimestamp(),
-          }
-        });
-
-        return true;
+      final callable = _functions.httpsCallable('unityGameAction');
+      final result = await callable.call({
+        'gameId': gameId,
+        'action': 'entry',
       });
+      return result.data is Map && result.data['success'] == true;
     } catch (e) {
-      debugPrint('Error deducting entry points in Firestore: $e');
+      debugPrint('Error deducting entry points: $e');
       return false;
     }
   }
 
-  /// إضافة نقاط المكافأة فور الفوز (تحديث فوري في Firestore)
+  /// إضافة نقاط المكافأة فور الفوز (عبر Cloud Function — يتطلب دخولاً مدفوعاً)
   Future<bool> addWinReward({
     required String gameId,
     required int winReward,
+    String? matchId,
   }) async {
     final user = _auth.currentUser;
     if (user == null) return false;
     if (winReward <= 0) return true;
 
     try {
-      final userRef = _firestore.collection('users').doc(user.uid);
-      await userRef.update({
-        'points': FieldValue.increment(winReward),
-        'lastGameWin': {
-          'gameId': gameId,
-          'reward': winReward,
-          'timestamp': FieldValue.serverTimestamp(),
-        }
+      final callable = _functions.httpsCallable('unityGameAction');
+      final result = await callable.call({
+        'gameId': gameId,
+        'action': 'win',
+        if (matchId != null) 'matchId': matchId,
       });
-      return true;
+      return result.data is Map && result.data['success'] == true;
     } catch (e) {
-      debugPrint('Error adding win reward in Firestore: $e');
+      debugPrint('Error adding win reward: $e');
       return false;
     }
   }
+
+  Future<int?> refundEntryPoints({
+    required String gameId,
+    required String matchId,
+    required int entryCost,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null ||
+        entryCost <= 0 ||
+        !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(matchId)) {
+      return null;
+    }
+    try {
+      final callable = _functions.httpsCallable('unityGameAction');
+      final result = await callable.call({
+        'gameId': gameId,
+        'action': 'refund',
+        'matchId': matchId,
+      });
+      final data = result.data;
+      if (data is Map && data['success'] == true) {
+        return (data['balance'] as num?)?.toInt();
+      }
+      return null;
+    } catch (error) {
+      debugPrint('Error refunding Unity game entry points: $error');
+      return null;
+    }
+  }
+
+  Future<int?> recordGameLoss({
+    required String gameId,
+    required String matchId,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null || !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(matchId)) {
+      return null;
+    }
+    try {
+      final callable = _functions.httpsCallable('unityGameAction');
+      final result = await callable.call({
+        'gameId': gameId,
+        'action': 'loss',
+        'matchId': matchId,
+      });
+      final data = result.data;
+      if (data is Map && data['success'] == true) {
+        return (data['balance'] as num?)?.toInt();
+      }
+      return null;
+    } catch (error) {
+      debugPrint('Error recording Unity game loss: $error');
+      return null;
+    }
+  }
+
+
 
   /// تجهيز حمولة البيانات المطلوبة لنقلها إلى Unity:
   /// ```json
@@ -326,7 +365,9 @@ class UnityGameService {
     required int currentPointsAfterDeduction,
   }) {
     return {
+      'type': 'PLAYER_DATA',
       'action': 'setUserData',
+      'userId': userProfile['uid'] ?? '',
       'name': userProfile['name'] ?? 'اللاعب',
       'points': currentPointsAfterDeduction,
       'profilePic': userProfile['profilePic'] ?? '',
@@ -363,7 +404,8 @@ class UnityGameService {
         );
       }
 
-      debugPrint('Sent Unity userData payload to target [$target]: $jsonMessage');
+      debugPrint(
+          'Sent Unity userData payload to target [$target]: $jsonMessage');
       return true;
     } catch (e) {
       debugPrint('Failed to send userData payload to Unity: $e');
@@ -376,7 +418,15 @@ class UnityGameService {
     BuildContext context,
     UnityGameConfig config,
   ) async {
+    if (!UnityGameRegistry.isUnityGame(config.gameId) ||
+        config.gameId == 'royal_quest') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('هذه اللعبة لا تعمل عبر Unity')),
+      );
+      return;
+    }
     final user = _auth.currentUser;
+    var entryPointsDeducted = false;
 
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -496,7 +546,8 @@ class UnityGameService {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogCtx),
-                child: const Text('حسناً', style: TextStyle(color: Colors.amber)),
+                child:
+                    const Text('حسناً', style: TextStyle(color: Colors.amber)),
               ),
             ],
           ),
@@ -504,24 +555,28 @@ class UnityGameService {
         return;
       }
 
-      // 4. خصم نقاط الدخول فوراً عبر Transaction
-      final bool deducted = await deductEntryPoints(
-        gameId: config.gameId,
-        entryCost: config.entryCost,
-      );
+      final isServerManagedSnake = config.gameId == 'royal_snake';
+      final int pointsAfterDeduction = isServerManagedSnake
+          ? currentPoints
+          : currentPoints - config.entryCost;
 
-      if (!deducted) {
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('فشل خصم نقاط الدخول، يرجى المحاولة لاحقاً'),
-            backgroundColor: Colors.red,
-          ),
+      if (!isServerManagedSnake) {
+        final deducted = await deductEntryPoints(
+          gameId: config.gameId,
+          entryCost: config.entryCost,
         );
-        return;
+        if (!deducted) {
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('فشل خصم نقاط الدخول، يرجى المحاولة لاحقاً'),
+              backgroundColor: Colors.red,
+            ),
+          );
+          return;
+        }
+        entryPointsDeducted = true;
       }
-
-      final int pointsAfterDeduction = currentPoints - config.entryCost;
 
       // 5. بناء حمولة البيانات
       final payload = buildUserDataPayload(
@@ -535,23 +590,42 @@ class UnityGameService {
         name: payload['name'] as String,
         imageUrl: payload['profilePic'] as String,
         points: pointsAfterDeduction,
+        userId: userProfile['uid'] as String?,
       );
       UnityBridge.instance.pointsBalance.value = pointsAfterDeduction;
 
-      // 7. إرسال البيانات إلى Unity وفتح الشاشة
-      await sendUserDataToUnity(payload, target: 'MenuManager');
-
-      if (!context.mounted) return;
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => UnityGameScreen(
-            gameConfig: config,
-            initialGameData: payload,
-          ),
-        ),
-      );
+      UnityBridge.instance.cacheGameData(payload);
+      await UnityBridge.instance.initialize();
+      final opened = await const MethodChannel('com.royaldoor.unity')
+              .invokeMethod<bool>('openUnityGame', {
+            'gameName': config.gameName,
+            'playerName': payload['name'],
+            'playerPhotoUrl': payload['profilePic'],
+            'playerPoints': pointsAfterDeduction,
+            'gameId': config.gameId,
+            'entryCost': config.entryCost,
+            'winReward': config.winReward,
+            'userDataJson': jsonEncode(payload),
+          }) ??
+          false;
+      if (!opened) {
+        throw PlatformException(
+          code: 'UNITY_LAUNCH_FAILED',
+          message:
+              'Android did not start the Unity activity for ${config.gameId}',
+        );
+      }
     } catch (e) {
+      if (entryPointsDeducted) {
+        try {
+          await _functions.httpsCallable('unityGameAction').call({
+            'gameId': config.gameId,
+            'action': 'refundLaunch',
+          });
+        } catch (refundError) {
+          debugPrint('Could not refund game entry points: $refundError');
+        }
+      }
       if (!context.mounted) return;
       debugPrint('Error launching Unity game: $e');
       ScaffoldMessenger.of(context).showSnackBar(

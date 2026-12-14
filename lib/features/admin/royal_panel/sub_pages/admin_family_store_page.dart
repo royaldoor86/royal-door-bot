@@ -27,7 +27,7 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
   final _handLettersController = TextEditingController();
   File? _selectedImage;
   late String _selectedType;
-  String _selectedCurrency = 'family_gems';
+  String _selectedCurrency = 'family_points';
   String _selectedCategory = 'شائع';
   String _selectedMediaType = 'image';
   bool _isLoading = false;
@@ -64,7 +64,7 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
         'imageUrl': '',
         'type': 'badge',
         'cost': 5000,
-        'currency': 'family_gems',
+        'currency': 'family_points',
         'isActive': true,
         'purchaseCount': 0,
         'createdAt': FieldValue.serverTimestamp(),
@@ -76,7 +76,7 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
         'imageUrl': '',
         'type': 'hand_id',
         'cost': 1000,
-        'currency': 'family_gems',
+        'currency': 'family_points',
         'handNumber': '01',
         'handLetters': null,
         'category': 'شائع',
@@ -90,7 +90,7 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
         'imageUrl': '',
         'type': 'hand_id',
         'cost': 2000,
-        'currency': 'family_gems',
+        'currency': 'family_points',
         'handNumber': null,
         'handLetters': 'ROYAL',
         'category': 'ملكي',
@@ -106,7 +106,7 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
         'imageUrl': '',
         'type': 'hand_effect',
         'cost': 5000,
-        'currency': 'family_gems',
+        'currency': 'family_points',
         'effectId': 'royal_entry',
         'isActive': true,
         'purchaseCount': 0,
@@ -223,7 +223,7 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
     setState(() {
       _selectedImage = null;
       _selectedType = widget.initialType ?? 'perk';
-      _selectedCurrency = 'family_gems';
+      _selectedCurrency = 'family_points';
       _selectedCategory = 'شائع';
       _selectedMediaType = 'image';
     });
@@ -393,11 +393,11 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
                               'العملة المستخدمة', Icons.account_balance_wallet),
                           items: const [
                             DropdownMenuItem(
-                                value: 'family_gems',
-                                child: Text('جواهر العائلة 💎')),
+                                value: 'family_points',
+                                child: Text('نقاط العائلة 🍎')),
                             DropdownMenuItem(
-                                value: 'family_coins',
-                                child: Text('كوينز العائلة 🪙')),
+                                value: 'family_stars',
+                                child: Text('نجوم العائلة 🪙')),
                           ],
                           onChanged: (value) =>
                               setState(() => _selectedCurrency = value!),
@@ -703,12 +703,12 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
                                                   fontSize: 11)),
                                         const SizedBox(width: 4),
                                         Icon(
-                                            item['currency'] == 'family_gems'
-                                                ? Icons.diamond
+                                            item['currency'] == 'family_points'
+                                                ? Icons.circle
                                                 : Icons.stars,
                                             size: 10,
                                             color: item['currency'] ==
-                                                    'family_gems'
+                                                    'family_points'
                                                 ? Colors.cyan
                                                 : Colors.amber),
                                       ],

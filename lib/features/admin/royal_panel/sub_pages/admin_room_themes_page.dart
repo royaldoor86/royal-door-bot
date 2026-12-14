@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'dart:io';
 
 class AdminRoomThemesPage extends StatefulWidget {
@@ -15,33 +15,49 @@ class AdminRoomThemesPage extends StatefulWidget {
 class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirebaseStorage _storage = FirebaseStorage.instance;
-  final ImagePicker _picker = ImagePicker();
   
   final _nameController = TextEditingController();
   final _priceController = TextEditingController();
-  String _selectedCurrency = 'coins';
+  final _imageUrlController = TextEditingController();
+  String _selectedCurrency = 'stars';
   String? _imageUrl;
+  String _mediaType = 'static';
+
+  String _normalizeCurrency(dynamic value) {
+    return value == 'points' ? 'points' : 'stars';
+  }
 
   @override
   void dispose() {
     _nameController.dispose();
     _priceController.dispose();
+    _imageUrlController.dispose();
     super.dispose();
   }
 
-  Future<void> _pickImage() async {
-    final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
-    if (image != null) {
-      await _uploadImage(image);
-    }
+  Future<void> _pickMedia() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'gif'],
+    );
+    if (result == null || result.files.single.path == null) return;
+
+    final extension = result.files.single.extension?.toLowerCase() ?? 'jpg';
+    setState(() => _mediaType = extension == 'gif' ? 'animated' : 'static');
+    await _uploadMedia(File(result.files.single.path!), extension);
   }
 
-  Future<void> _uploadImage(XFile image) async {
+  Future<void> _uploadMedia(File file, String extension) async {
     try {
-      final file = File(image.path);
-      final fileName = 'room_themes/${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final contentType = extension == 'gif'
+          ? 'image/gif'
+          : extension == 'png'
+              ? 'image/png'
+              : 'image/jpeg';
+      final fileName =
+          'room_themes/${DateTime.now().millisecondsSinceEpoch}.$extension';
       final ref = _storage.ref().child(fileName);
-      await ref.putFile(file);
+      await ref.putFile(file, SettableMetadata(contentType: contentType));
       final url = await ref.getDownloadURL();
       setState(() {
         _imageUrl = url;
@@ -56,7 +72,10 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
   }
 
   Future<void> _addTheme() async {
-    if (_nameController.text.isEmpty || _imageUrl == null || _priceController.text.isEmpty) {
+    final imageUrl = _imageUrlController.text.trim().isNotEmpty
+      ? _imageUrlController.text.trim()
+      : _imageUrl;
+    if (_nameController.text.isEmpty || imageUrl == null || imageUrl.isEmpty || _priceController.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('يرجى ملء جميع الحقول'), backgroundColor: Colors.red),
       );
@@ -64,9 +83,13 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
     }
 
     try {
+        final savedMediaType = imageUrl.toLowerCase().split('?').first.endsWith('.gif')
+            ? 'animated'
+            : _mediaType;
       await _db.collection('room_themes').add({
         'name': _nameController.text,
-        'imageUrl': _imageUrl,
+        'imageUrl': imageUrl,
+          'mediaType': savedMediaType,
         'price': double.parse(_priceController.text),
         'currencyType': _selectedCurrency,
         'createdAt': FieldValue.serverTimestamp(),
@@ -76,8 +99,10 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
 
       _nameController.clear();
       _priceController.clear();
+      _imageUrlController.clear();
       setState(() {
         _imageUrl = null;
+        _mediaType = 'static';
       });
 
       if (mounted) {
@@ -112,159 +137,97 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
   }
 
   Future<void> _editTheme(String themeId, Map<String, dynamic> currentData) async {
-    final nameController = TextEditingController(text: currentData['name'] ?? '');
-    final priceController = TextEditingController(text: (currentData['price'] ?? 0).toString());
-    String selectedCurrency = currentData['currencyType'] ?? 'coins';
-    String? imageUrl = currentData['imageUrl'];
+      final nameController = TextEditingController(text: currentData['name'] ?? '');
+      final priceController = TextEditingController(text: (currentData['price'] ?? 0).toString());
+      final imageUrlController = TextEditingController(text: currentData['imageUrl'] ?? '');
+      String selectedCurrency = _normalizeCurrency(currentData['currencyType']);
+      String? imageUrl = currentData['imageUrl'];
+      String mediaType = currentData['mediaType'] == 'animated' ? 'animated' : 'static';
 
-    return showDialog(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF042F2C),
-          title: const Text('تعديل الموضوع', style: TextStyle(color: Color(0xFFC5A059))),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: nameController,
-                  decoration: InputDecoration(
-                    labelText: 'اسم الموضوع',
-                    labelStyle: const TextStyle(color: Color(0xFFC5A059)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(color: Color(0xFFC5A059)),
-                    ),
+      return showDialog(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            backgroundColor: const Color(0xFF042F2C),
+            title: const Text('تعديل الموضوع', style: TextStyle(color: Color(0xFFC5A059))),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(controller: nameController, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'اسم الموضوع')),
+                  TextField(controller: priceController, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'السعر')),
+                  TextField(
+                    controller: imageUrlController,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: const InputDecoration(labelText: 'رابط الصورة أو GIF'),
+                    onChanged: (value) => setDialogState(() => imageUrl = value.trim()),
                   ),
-                  style: const TextStyle(color: Colors.white),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: priceController,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: 'السعر',
-                    labelStyle: const TextStyle(color: Color(0xFFC5A059)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(color: Color(0xFFC5A059)),
-                    ),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedCurrency,
+                    items: const [
+                      DropdownMenuItem(value: 'stars', child: Text('نجوم')),
+                      DropdownMenuItem(value: 'points', child: Text('نقاط')),
+                    ],
+                    onChanged: (value) => setDialogState(() => selectedCurrency = value!),
                   ),
-                  style: const TextStyle(color: Colors.white),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: selectedCurrency,
-                  decoration: InputDecoration(
-                    labelText: 'العملة',
-                    labelStyle: const TextStyle(color: Color(0xFFC5A059)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(color: Color(0xFFC5A059)),
-                    ),
-                  ),
-                  dropdownColor: const Color(0xFF042F2C),
-                  style: const TextStyle(color: Colors.white),
-                  items: const [
-                    DropdownMenuItem(value: 'coins', child: Text('كوينز')),
-                    DropdownMenuItem(value: 'gems', child: Text('جواهر')),
-                  ],
-                  onChanged: (value) {
-                    setDialogState(() {
-                      selectedCurrency = value!;
-                    });
-                  },
-                ),
-                const SizedBox(height: 12),
-                GestureDetector(
-                  onTap: () async {
-                    final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
-                    if (image != null) {
-                      await _uploadImage(image);
+                  const SizedBox(height: 12),
+                  GestureDetector(
+                    onTap: () async {
+                      final result = await FilePicker.platform.pickFiles(
+                        type: FileType.custom,
+                        allowedExtensions: ['jpg', 'jpeg', 'png', 'gif'],
+                      );
+                      if (result == null || result.files.single.path == null) return;
+                      final extension = result.files.single.extension?.toLowerCase() ?? 'jpg';
+                      await _uploadMedia(File(result.files.single.path!), extension);
+                      if (!context.mounted) return;
                       setDialogState(() {
                         imageUrl = _imageUrl;
+                        mediaType = extension == 'gif' ? 'animated' : 'static';
+                        imageUrlController.text = _imageUrl ?? '';
                       });
-                    }
-                  },
-                  child: Container(
-                    height: 150,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFC5A059)),
+                    },
+                    child: Container(
+                      height: 150,
+                      color: Colors.white10,
+                      child: imageUrl == null
+                          ? const Center(child: Text('اختيار صورة ثابتة أو GIF متحرك', style: TextStyle(color: Color(0xFFC5A059))))
+                          : Image.network(imageUrl!, fit: BoxFit.cover),
                     ),
-                    child: imageUrl != null
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.network(imageUrl!, fit: BoxFit.cover),
-                          )
-                        : const Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.add_photo_alternate, color: Color(0xFFC5A059), size: 40),
-                                SizedBox(height: 8),
-                                Text(
-                                  'اضغط لرفع صورة',
-                                  style: TextStyle(color: Color(0xFFC5A059)),
-                                ),
-                              ],
-                            ),
-                          ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء', style: TextStyle(color: Colors.white)),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (nameController.text.isEmpty || imageUrl == null || priceController.text.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('يرجى ملء جميع الحقول'), backgroundColor: Colors.red),
-                  );
-                  return;
-                }
-
-                try {
-                  await _db.collection('room_themes').doc(themeId).update({
-                    'name': nameController.text,
-                    'imageUrl': imageUrl,
-                    'price': double.parse(priceController.text),
-                    'currencyType': selectedCurrency,
-                    'updatedAt': FieldValue.serverTimestamp(),
-                  });
-
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('تم تعديل الموضوع بنجاح ✅'), backgroundColor: Colors.green),
-                    );
-                    Navigator.pop(context);
-                  }
-                } catch (e) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('فشل تعديل الموضوع: $e'), backgroundColor: Colors.red),
-                    );
-                  }
-                }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFC5A059),
-                foregroundColor: Colors.black,
+                ],
               ),
-              child: const Text('حفظ', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
-          ],
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+              ElevatedButton(
+                onPressed: () async {
+                  final enteredImageUrl = imageUrlController.text.trim();
+                  if (nameController.text.isEmpty || enteredImageUrl.isEmpty || priceController.text.isEmpty) return;
+                  try {
+                    final savedMediaType = enteredImageUrl.toLowerCase().split('?').first.endsWith('.gif') ? 'animated' : mediaType;
+                    await _db.collection('room_themes').doc(themeId).update({
+                      'name': nameController.text,
+                      'imageUrl': enteredImageUrl,
+                      'price': double.parse(priceController.text),
+                      'currencyType': selectedCurrency,
+                      'mediaType': savedMediaType,
+                      'updatedAt': FieldValue.serverTimestamp(),
+                    });
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تعديل الموضوع بنجاح ✅')));
+                    Navigator.pop(context);
+                  } catch (e) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('فشل تعديل الموضوع: $e')));
+                  }
+                },
+                child: const Text('حفظ'),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
+      );
   }
 
   @override
@@ -345,6 +308,24 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
             style: const TextStyle(color: Colors.white),
           ),
           const SizedBox(height: 12),
+          TextField(
+            controller: _imageUrlController,
+            decoration: InputDecoration(
+              labelText: 'رابط الصورة',
+              labelStyle: const TextStyle(color: Color(0xFFC5A059)),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: Color(0xFFC5A059)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: Color(0xFFC5A059)),
+              ),
+            ),
+            style: const TextStyle(color: Colors.white),
+            onChanged: (value) => setState(() => _imageUrl = value.trim()),
+          ),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             initialValue: _selectedCurrency,
             decoration: InputDecoration(
@@ -362,8 +343,8 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
             dropdownColor: const Color(0xFF042F2C),
             style: const TextStyle(color: Colors.white),
             items: const [
-              DropdownMenuItem(value: 'coins', child: Text('كوينز')),
-              DropdownMenuItem(value: 'gems', child: Text('جواهر')),
+              DropdownMenuItem(value: 'stars', child: Text('نجوم')),
+              DropdownMenuItem(value: 'points', child: Text('نقاط')),
             ],
             onChanged: (value) {
               setState(() {
@@ -372,8 +353,13 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
             },
           ),
           const SizedBox(height: 12),
+          const Text(
+            'الوسائط: صورة ثابتة أو صورة متحركة GIF',
+            style: TextStyle(color: Color(0xFFC5A059), fontSize: 12),
+          ),
+          const SizedBox(height: 6),
           GestureDetector(
-            onTap: _pickImage,
+            onTap: _pickMedia,
             child:Container(
               height: 150,
               decoration: BoxDecoration(
@@ -393,7 +379,7 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
                           Icon(Icons.add_photo_alternate, color: Color(0xFFC5A059), size: 40),
                           SizedBox(height: 8),
                           Text(
-                            'اضغط لرفع صورة',
+                            'اضغط لاختيار صورة ثابتة أو GIF متحرك',
                             style: TextStyle(color: Color(0xFFC5A059)),
                           ),
                         ],
@@ -452,7 +438,9 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
             final String imageUrl = data['imageUrl'] ?? '';
             final String name = data['name'] ?? '';
             final double price = (data['price'] ?? 0).toDouble();
-            final String currencyType = data['currencyType'] ?? 'coins';
+            final String currencyType = data['currencyType'] ?? 'stars';
+            final bool isAnimated = data['mediaType'] == 'animated' ||
+              imageUrl.toLowerCase().split('?').first.endsWith('.gif');
 
             return Card(
               color: const Color(0xFF042F2C),
@@ -461,20 +449,30 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
                 padding: const EdgeInsets.all(12),
                 child: Row(
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.network(
-                        imageUrl,
-                        width: 80,
-                        height: 80,
-                        fit: BoxFit.cover,
-                        errorBuilder: (c, e, s) => Container(
-                          width: 80,
-                          height: 80,
-                          color: Colors.white10,
-                          child: const Icon(Icons.image, color: Colors.white24),
+                    Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.network(
+                            imageUrl,
+                            width: 80,
+                            height: 80,
+                            fit: BoxFit.cover,
+                            errorBuilder: (c, e, s) => Container(
+                              width: 80,
+                              height: 80,
+                              color: Colors.white10,
+                              child: const Icon(Icons.image, color: Colors.white24),
+                            ),
+                          ),
                         ),
-                      ),
+                        if (isAnimated)
+                          const Positioned(
+                            right: 4,
+                            bottom: 4,
+                            child: Icon(Icons.gif_box, color: Colors.amber, size: 20),
+                          ),
+                      ],
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -499,14 +497,14 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
                             child: Row(
                               children: [
                                 Icon(
-                                  currencyType == 'gems' ? Icons.diamond : Icons.monetization_on,
-                                  color: currencyType == 'gems' ? Colors.cyan : Colors.amber,
+                                  currencyType == 'points' ? Icons.circle : Icons.stars_rounded,
+                                  color: currencyType == 'points' ? Colors.cyan : Colors.amber,
                                   size: 16,
                                 ),
                                 const SizedBox(width: 4),
                                 Flexible(
                                   child: Text(
-                                    '$price ${currencyType == 'gems' ? 'جواهر' : 'كوينز'}',
+                                    '$price ${currencyType == 'points' ? 'نقاط' : 'نجوم'}',
                                     style: const TextStyle(color: Color(0xFFC5A059)),
                                     overflow: TextOverflow.ellipsis,
                                   ),

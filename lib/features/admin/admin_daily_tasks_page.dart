@@ -29,7 +29,7 @@ class _AdminDailyTasksPageState extends State<AdminDailyTasksPage> {
     final data = doc.data() ?? {};
     final email = user.email?.toLowerCase();
     final isOwner = data['isOwner'] == true;
-    final isAdmin = data['role'] == 'admin';
+    final isAdmin = data['role'] == 'admin' || data['role'] == 'manager';
     final isRoyalEmail = email == 'royaldoor86@gmail.com' ||
         email == 'doorty86@gmail.com' ||
         email == 'amjidhadi96@gmail.com' ||
@@ -78,7 +78,7 @@ class _AdminDailyTasksPageState extends State<AdminDailyTasksPage> {
         'id': DateTime.now().millisecondsSinceEpoch.toString(),
         'title': '',
         'desc': '',
-        'type': 'coin',
+        'type': 'star',
         'reward': 0,
         'isAd': false,
       });
@@ -172,9 +172,9 @@ class _AdminDailyTasksPageState extends State<AdminDailyTasksPage> {
                               value: task['type'],
                               items: const [
                                 DropdownMenuItem(
-                                    value: 'coin', child: Text('نجوم ⭐')),
+                                    value: 'star', child: Text('نجوم ⭐')),
                                 DropdownMenuItem(
-                                    value: 'gem', child: Text('جواهر')),
+                                    value: 'point', child: Text('نقاط')),
                                 DropdownMenuItem(
                                     value: 'xp', child: Text('XP')),
                               ],

@@ -6,14 +6,117 @@ service cloud.firestore {
     function isSignedIn() { return request.auth != null; }
     function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
 
+    function ownsTitle(userId, titleId, titleName, titleImageUrl) {
+      let inventoryPath = /databases/$(database)/documents/users/$(userId)/inventory/$(titleId);
+      return isOwner(userId) &&
+        titleId is string && titleId != '' &&
+        exists(inventoryPath) &&
+        get(inventoryPath).data.get('type', '') == 'title' &&
+        get(inventoryPath).data.get('name', '') == titleName &&
+        get(inventoryPath).data.get('imageUrl', '') == titleImageUrl;
+    }
+
+    function validTitlePurchase(userId, itemId) {
+      let userPath = /databases/$(database)/documents/users/$(userId);
+      let titlePath = /databases/$(database)/documents/titles/$(itemId);
+      return isOwner(userId) &&
+        request.resource.data.get('type', '') == 'title' &&
+        request.resource.data.get('titleId', '') == itemId &&
+        exists(titlePath) &&
+        get(titlePath).data.get('isActive', false) == true &&
+        get(titlePath).data.get('price', -1) is number &&
+        get(titlePath).data.get('price', -1) >= 0 &&
+        request.resource.data.get('name', '') == get(titlePath).data.get('name', '') &&
+        request.resource.data.get('imageUrl', '') == get(titlePath).data.get('imageUrl', '') &&
+        request.resource.data.get('price', -1) == get(titlePath).data.get('price', -2) &&
+        get(userPath).data.get('points', 0) >= get(titlePath).data.get('price', -1) &&
+        getAfter(userPath).data.get('points', 0) ==
+          get(userPath).data.get('points', 0) - get(titlePath).data.get('price', 0);
+    }
+
     // دالة الأدمن المتطورة (تتحقق من الرتبة في مستند المستخدم)
     function isAdmin() {
       return isSignedIn() &&
              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
              (
                get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true ||
-               get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') in ['admin', 'owner', 'developer', 'manager']
+               get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isOwner', false) == true ||
+               get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') in ['admin', 'owner', 'developer', 'manager', 'super_admin'] ||
+               request.auth.token.get('email', '') in ['royaldoor86@gmail.com', 'doorty86@gmail.com', 'amjidhadi96@gmail.com', 'shahadhadi.h@gmail.com']
              );
+    }
+
+    function isFamilyMember(familyId) {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('familyId', '') == familyId
+      );
+    }
+
+    function isFamilyManager(familyId) {
+      return isAdmin() || (
+        isFamilyMember(familyId) &&
+        (
+          get(/databases/$(database)/documents/families/$(familyId)).data.get('creatorId', '') == request.auth.uid ||
+          get(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid)).data.get('role', 'member') in ['leader', 'admin', 'moderator']
+        )
+      );
+    }
+
+    function isJoiningFamily(familyId) {
+      return isSignedIn() &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('familyId', '') == familyId &&
+        getAfter(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid)).data.get('uid', '') == request.auth.uid;
+    }
+
+    function isLeavingFamily(familyId) {
+      return isSignedIn() &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('familyId', '') == '' &&
+        !getAfter(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid)).exists;
+    }
+
+    function isChatParticipant(chatData) {
+      return isSignedIn() && (
+        chatData.get('ownerId', '') == request.auth.uid ||
+        request.auth.uid in chatData.get('participantIds', []) ||
+        request.auth.uid in chatData.get('participants', [])
+      );
+    }
+
+    function isDirectChatId(chatId) {
+      return isSignedIn() &&
+        (chatId.matches('^' + request.auth.uid + '_.*') ||
+         chatId.matches('^.*_' + request.auth.uid + '$'));
+    }
+
+    function isRoomMember(roomId) {
+      return isSignedIn() && (
+        get(/databases/$(database)/documents/rooms/$(roomId)).data.get('ownerId', '') == request.auth.uid ||
+        exists(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid)) ||
+        isAdmin()
+      );
+    }
+
+    function canViewUserContent(ownerId, privacy) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(ownerId)) &&
+        (
+          ownerId == request.auth.uid ||
+          (
+            get(/databases/$(database)/documents/users/$(ownerId)).data.get('isPrivate', false) == false &&
+            get(/databases/$(database)/documents/users/$(ownerId)).data.get('profileVisibilityPublic', true) == true &&
+            privacy == 'public' &&
+            !(request.auth.uid in get(/databases/$(database)/documents/users/$(ownerId)).data.get('blockedUsers', []))
+          ) ||
+          (
+            privacy == 'friends_only' &&
+            (
+              request.auth.uid in get(/databases/$(database)/documents/users/$(ownerId)).data.get('followers', []) ||
+              request.auth.uid in get(/databases/$(database)/documents/users/$(ownerId)).data.get('following', [])
+            ) &&
+            !(request.auth.uid in get(/databases/$(database)/documents/users/$(ownerId)).data.get('blockedUsers', []))
+          )
+        );
     }
 
     // --- 1. الإعدادات والبيانات العامة (لضمان استقرار الإقلاع) ---
@@ -21,8 +124,37 @@ service cloud.firestore {
     match /settings/{id} { allow read: if true; allow write: if isAdmin(); }
     match /app_texts/{id} { allow read: if true; allow write: if isAdmin(); }
     match /announcements/{id} { allow read: if true; allow write: if isAdmin(); }
-    match /global_announcements/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /global_announcements/{id} {
+      allow read: if true;
+      allow create: if isAdmin() ||
+        (isSignedIn() &&
+         request.resource.data.get('type', '') == 'battle_start' &&
+         request.resource.data.get('senderId', '') == request.auth.uid &&
+         exists(/databases/$(database)/documents/rooms/$(request.resource.data.get('roomId', ''))) &&
+         (
+           get(/databases/$(database)/documents/rooms/$(request.resource.data.get('roomId', ''))).data.get('ownerId', '') == request.auth.uid ||
+           request.auth.uid in get(/databases/$(database)/documents/rooms/$(request.resource.data.get('roomId', ''))).data.get('admins', []) ||
+           request.auth.uid in get(/databases/$(database)/documents/rooms/$(request.resource.data.get('roomId', ''))).data.get('moderators', [])
+         ));
+      allow update, delete: if isAdmin();
+    }
     match /meta/{id} { allow read: if true; }
+
+    match /loyalty_packages/{packageId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // --- المعرفات المميزة (special_ids) ---
+    match /special_ids/{id} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin();
+      allow update: if isAdmin() ||
+          // السماح بتحديث حقول البيع عند الشراء
+          (isSignedIn() &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isSold', 'ownerUid', 'soldTo', 'soldAt', 'returnedAt']));
+      allow delete: if isAdmin();
+    }
 
     // --- 2. المتاجر والسلع والتأثيرات (يجب أن يراها الجميع) ---
     match /gifts/{id} { allow read: if true; allow write: if isAdmin(); }
@@ -30,7 +162,10 @@ service cloud.firestore {
     match /bubbles/{id} { allow read: if true; allow write: if isAdmin(); }
     match /covers/{id} { allow read: if true; allow write: if isAdmin(); }
     match /entry_effects/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /id_covers/{id} { allow read: if true; allow write: if isAdmin(); }
     match /mic_styles/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /royal_seats/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /profile_gifs/{id} { allow read: if true; allow write: if isAdmin(); }
     match /recharge_plans/{id} { allow read: if true; allow write: if isAdmin(); }
     match /store_items/{id} { allow read: if true; allow write: if isAdmin(); }
     match /store_packages/{id} { allow read: if true; allow write: if isAdmin(); }
@@ -39,19 +174,329 @@ service cloud.firestore {
     match /room_themes/{id} { allow read: if true; allow write: if isAdmin(); }
     match /vehicles/{id} { allow read: if true; allow write: if isAdmin(); }
     match /badges_templates/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /titles/{id} { allow read: if true; allow write: if isAdmin(); }
     match /levels/{id} { allow read: if true; }
     match /store_levels/{id} { allow read: if true; }
 
+    // --- تثبيت الغرف وإدارة عروض التثبيت ---
+    match /pin_offers/{id} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // --- طلبات الصداقة ---
+    match /friendRequests/{requestId} {
+      allow read: if isSignedIn() &&
+          (resource.data.get('senderId', '') == request.auth.uid ||
+           resource.data.get('receiverId', '') == request.auth.uid);
+      allow create: if isSignedIn() &&
+          request.resource.data.get('senderId', '') == request.auth.uid;
+      allow update: if isSignedIn() &&
+          (resource.data.get('senderId', '') == request.auth.uid ||
+           resource.data.get('receiverId', '') == request.auth.uid ||
+           request.resource.data.get('senderId', '') == request.auth.uid ||
+           resource.resource.data.get('receiverId', '') == request.auth.uid);
+      allow delete: if isSignedIn() &&
+          (resource.data.get('senderId', '') == request.auth.uid ||
+           resource.data.get('receiverId', '') == request.auth.uid);
+    }
+
+    // --- دعوات اللعب ---
+    match /gameInvites/{inviteId} {
+      // القراءة: المرسل والمستقبل فقط
+      allow read: if isSignedIn() &&
+          (resource.data.get('senderId', '') == request.auth.uid ||
+           resource.data.get('receiverId', '') == request.auth.uid);
+      
+      // الإنشاء: المرسل فقط (senderId == uid)
+      allow create: if isSignedIn() &&
+          request.resource.data.get('senderId', '') == request.auth.uid &&
+          request.resource.data.get('status', '') == 'pending' &&
+          request.resource.data.get('createdAt', '') == request.time &&
+          request.resource.data.get('expiresAt', '') > request.time;
+      
+      // التحديث:
+      // - المرسل يمكن إلغاء الدعوة: pending -> cancelled
+      // - المستقبل يمكن قبول الدعوة: pending -> joining
+      // - المستقبل يمكن رفض الدعوة: pending -> rejected
+      // - النظام يمكن تحديث الحالة: joining -> joined
+      // - النظام يمكن تحديث الفشل: joining -> failed
+      // - المستقبل يمكن إعادة المحاولة: failed -> pending
+      // - منع تغيير senderId أو receiverId أو roomName
+      // - منع تعديل الحقول المحمية خارج الانتقالات المحددة
+      allow update: if isSignedIn() &&
+          // التحقق من الانتقالات المسموحة فقط
+          (
+            // 1. المرسل يمكن إلغاء الدعوة: pending -> cancelled
+            (resource.data.get('senderId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'pending' &&
+             request.resource.data.get('status', '') == 'cancelled') ||
+            
+            // 2. المستقبل يمكن قبول الدعوة: pending -> joining
+            // - يجب أن يكون المستقبل
+            // - يجب أن تكون الدعوة غير منتهية
+            (resource.data.get('receiverId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'pending' &&
+             request.resource.data.get('status', '') == 'joining' &&
+             resource.data.get('expiresAt', request.time) > request.time) ||
+            
+            // 3. المستقبل يمكن رفض الدعوة: pending -> rejected
+            // - يجب أن يكون المستقبل
+            (resource.data.get('receiverId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'pending' &&
+             request.resource.data.get('status', '') == 'rejected') ||
+            
+            // 4. النظام يمكن تحديث الحالة: joining -> joined
+            // - يجب أن يكون المستقبل
+            (resource.data.get('receiverId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'joining' &&
+             request.resource.data.get('status', '') == 'joined') ||
+            
+            // 5. النظام يمكن تحديث الفشل: joining -> failed
+            // - يجب أن يكون المستقبل
+            (resource.data.get('receiverId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'joining' &&
+             request.resource.data.get('status', '') == 'failed') ||
+            
+            // 6. المستقبل يمكن إعادة المحاولة: failed -> pending
+            // - يجب أن يكون المستقبل
+            (resource.data.get('receiverId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'failed' &&
+             request.resource.data.get('status', '') == 'pending')
+          ) &&
+          // منع تغيير الحقول المحمية
+          request.resource.data.get('senderId', '') == resource.data.get('senderId', '') &&
+          request.resource.data.get('receiverId', '') == resource.data.get('receiverId', '') &&
+          request.resource.data.get('roomName', '') == resource.data.get('roomName', '') &&
+          request.resource.data.get('playerCount', '') == resource.data.get('playerCount', '') &&
+          request.resource.data.get('entryPoints', '') == resource.data.get('entryPoints', '') &&
+          request.resource.data.get('senderName', '') == resource.data.get('senderName', '') &&
+          request.resource.data.get('senderPhoto', '') == resource.data.get('senderPhoto', '') &&
+          request.resource.data.get('gameType', '') == resource.data.get('gameType', '') &&
+          request.resource.data.get('createdAt', '') == resource.data.get('createdAt', '') &&
+          request.resource.data.get('expiresAt', '') == resource.data.get('expiresAt', '');
+      
+      // الحذف: المرسل فقط (لإلغاء الدعوة)
+      allow delete: if isSignedIn() &&
+          resource.data.get('senderId', '') == request.auth.uid;
+    }
+
+    // --- دعوات اللعب ---
+    match /gameInvites/{inviteId} {
+      // القراءة: المرسل والمستقبل فقط
+      allow read: if isSignedIn() &&
+          (resource.data.get('senderId', '') == request.auth.uid ||
+           resource.data.get('receiverId', '') == request.auth.uid);
+      
+      // الإنشاء: المرسل فقط (senderId == uid)
+      allow create: if isSignedIn() &&
+          request.resource.data.get('senderId', '') == request.auth.uid &&
+          request.resource.data.get('status', '') == 'pending' &&
+          request.resource.data.get('createdAt', '') == request.time &&
+          request.resource.data.get('expiresAt', '') > request.time;
+      
+      // التحديث:
+      // - المرسل يمكن إلغاء الدعوة: pending -> cancelled
+      // - المستقبل يمكن قبول الدعوة: pending -> joining
+      // - المستقبل يمكن رفض الدعوة: pending -> rejected
+      // - النظام يمكن تحديث الحالة: joining -> joined
+      // - النظام يمكن تحديث الفشل: joining -> failed
+      // - المستقبل يمكن إعادة المحاولة: failed -> pending
+      // - منع تغيير senderId أو receiverId أو roomName
+      // - منع تعديل الحقول المحمية خارج الانتقالات المحددة
+      allow update: if isSignedIn() &&
+          // التحقق من الانتقالات المسموحة فقط
+          (
+            // 1. المرسل يمكن إلغاء الدعوة: pending -> cancelled
+            (resource.data.get('senderId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'pending' &&
+             request.resource.data.get('status', '') == 'cancelled') ||
+            
+            // 2. المستقبل يمكن قبول الدعوة: pending -> joining
+            // - يجب أن يكون المستقبل
+            // - يجب أن تكون الدعوة غير منتهية
+            (resource.data.get('receiverId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'pending' &&
+             request.resource.data.get('status', '') == 'joining' &&
+             resource.data.get('expiresAt', request.time) > request.time) ||
+            
+            // 3. المستقبل يمكن رفض الدعوة: pending -> rejected
+            // - يجب أن يكون المستقبل
+            (resource.data.get('receiverId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'pending' &&
+             request.resource.data.get('status', '') == 'rejected') ||
+            
+            // 4. النظام يمكن تحديث الحالة: joining -> joined
+            // - يجب أن يكون المستقبل
+            (resource.data.get('receiverId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'joining' &&
+             request.resource.data.get('status', '') == 'joined') ||
+            
+            // 5. النظام يمكن تحديث الفشل: joining -> failed
+            // - يجب أن يكون المستقبل
+            (resource.data.get('receiverId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'joining' &&
+             request.resource.data.get('status', '') == 'failed') ||
+            
+            // 6. المستقبل يمكن إعادة المحاولة: failed -> pending
+            // - يجب أن يكون المستقبل
+            (resource.data.get('receiverId', '') == request.auth.uid &&
+             resource.data.get('status', '') == 'failed' &&
+             request.resource.data.get('status', '') == 'pending')
+          ) &&
+          // منع تغيير الحقول المحمية
+          request.resource.data.get('senderId', '') == resource.data.get('senderId', '') &&
+          request.resource.data.get('receiverId', '') == resource.data.get('receiverId', '') &&
+          request.resource.data.get('roomName', '') == resource.data.get('roomName', '') &&
+          request.resource.data.get('playerCount', '') == resource.data.get('playerCount', '') &&
+          request.resource.data.get('entryPoints', '') == resource.data.get('entryPoints', '') &&
+          request.resource.data.get('senderName', '') == resource.data.get('senderName', '') &&
+          request.resource.data.get('senderPhoto', '') == resource.data.get('senderPhoto', '') &&
+          request.resource.data.get('gameType', '') == resource.data.get('gameType', '') &&
+          request.resource.data.get('createdAt', '') == resource.data.get('createdAt', '') &&
+          request.resource.data.get('expiresAt', '') == resource.data.get('expiresAt', '');
+      
+      // الحذف: المرسل فقط (لإلغاء الدعوة)
+      allow delete: if isSignedIn() &&
+          resource.data.get('senderId', '') == request.auth.uid;
+    }
+
+    // --- جلسات الألعاب ---
+    match /gameSessions/{sessionId} {
+      // القراءة: صاحب الجلسة فقط
+      allow read: if isSignedIn() &&
+          resource.data.get('userId', '') == request.auth.uid;
+      
+      // الإنشاء: المستخدم فقط لجلساته الخاصة
+      allow create: if isSignedIn() &&
+          request.resource.data.get('userId', '') == request.auth.uid &&
+          request.resource.data.get('status', '') == 'active' &&
+          request.resource.data.get('startedAt', '') == request.time;
+      
+      // التحديث: صاحب الجلسة فقط
+      allow update: if isSignedIn() &&
+          resource.data.get('userId', '') == request.auth.uid &&
+          request.resource.data.get('userId', '') == request.auth.uid;
+      
+      // الحذف: صاحب الجلسة أو الأدمن
+      allow delete: if isSignedIn() &&
+          (resource.data.get('userId', '') == request.auth.uid || isAdmin());
+    }
+
     // --- 3. المستخدمون (الحماية والبيانات الشخصية) ---
     match /users/{userId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
-      allow update: if isOwner(userId) || isAdmin();
+      // القراءة: المستخدم صاحب البيانات أو الأدمن فقط
+      allow read: if isOwner(userId) || isAdmin();
+      // حذف الحساب يمر عبر Cloud Function لتنظيف البيانات المرتبطة أولاً.
+      allow delete: if false;
+      
+      // الإنشاء: للمستخدم المسجل فقط مع التحقق من البيانات
+      allow create: if isSignedIn() &&
+          request.resource.data.get('isAdmin', false) == false &&
+          request.resource.data.get('isOwner', false) == false &&
+          request.resource.data.get('role', 'user') == 'user' &&
+          request.resource.data.get('points', 0) == 0 &&
+          request.resource.data.get('stars', 0) == 0 &&
+          request.resource.data.get('loyaltyGems', 0) == 0 &&
+          request.resource.data.get('loyalty_gems', 0) == 0 &&
+          request.resource.data.get('loyaltyDinarBalance', 0) == 0 &&
+          request.resource.data.get('loyalty_dinar_balance', 0) == 0 &&
+          request.resource.data.get('rewardGems', 0) == 0 &&
+          request.resource.data.get('rewardPoints', 0) == 0 &&
+          request.resource.data.get('rewardStars', 0) == 0 &&
+          request.resource.data.get('rewards_wallet_points', 0) == 0 &&
+          request.resource.data.get('rewards_wallet_stars', 0) == 0 &&
+          request.resource.data.get('royalXP', 0) == 0 &&
+          request.resource.data.get('xp', 0) == 0 &&
+          request.resource.data.get('userLevel', 1) == 1 &&
+          request.resource.data.get('level', 1) == 1 &&
+          request.resource.data.get('gems', 0) == 0 &&
+          request.resource.data.get('coins', 0) == 0 &&
+          request.resource.data.get('ageVerified', false) == true &&
+          request.resource.data.keys().hasAll(['birthDate', 'ageVerified']);
+      
+      // التحديث: المالك أو الأدمن فقط
+      allow update: if isAdmin() ||
+          (isOwner(userId) &&
+              request.resource.data.get('birthDate', resource.data.get('birthDate', null)) == resource.data.get('birthDate', null) &&
+              request.resource.data.get('ageVerified', resource.data.get('ageVerified', false)) == resource.data.get('ageVerified', false) &&
+            (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['activeTitleId', 'activeTitleName', 'activeTitleImageUrl']) ||
+             (request.resource.data.get('activeTitleId', '') == '' &&
+              request.resource.data.get('activeTitleName', '') == '' &&
+              request.resource.data.get('activeTitleImageUrl', '') == '') ||
+             ownsTitle(userId,
+               request.resource.data.get('activeTitleId', ''),
+               request.resource.data.get('activeTitleName', ''),
+               request.resource.data.get('activeTitleImageUrl', ''))) &&
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                'role',
+                'isAdmin',
+                'isOwner',
+                'vipRank',
+                'vipExpiryDate',
+                'accountLevel',
+                'isVerified',
+                'isBanned',
+                'banned',
+                'wallet',
+                'points',
+                'stars',
+                'royal_task_cycle_date',
+                'royal_tasks_completed',
+                'reward_task_step',
+                'royalArticleChallengeIds',
+                'loyaltyGems',
+                'loyalty_gems',
+                'loyaltyDinarBalance',
+                'loyalty_dinar_balance',
+                'rewardGems',
+                'rewardPoints',
+                'rewardStars',
+                'rewards_wallet_points',
+                'rewards_wallet_stars',
+                'harvest_wallet',
+                'harvestWallet',
+                'harvest_stars_wallet',
+                'harvestStarsWallet',
+                'royalXP',
+                'xp',
+                'userLevel',
+                'level',
+                'coins',
+                'gems',
+                'familyCoins',
+                'familyGems',
+                'agencyStars',
+                'agentData',
+                'privilegeSettings',
+                'privileges',
+                'hasAntiKick'
+              ])) ||
+              (isOwner(userId) &&
+               request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['friends', 'followers', 'following']));
 
       // إعدادات الإشعارات والخصوصية - يمكن للمستخدم تحديث إعداداته الخاصة
       match /settings/{all=**} {
         allow read: if isOwner(userId) || isAdmin();
         allow write: if isOwner(userId) || isAdmin();
+      }
+
+      match /sessions/{sessionId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create, update, delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /wallets/{walletId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create, update: if isOwner(userId) || isAdmin();
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /trades/{tradeId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) || isAdmin();
+        allow update, delete: if isOwner(userId) || isAdmin();
       }
 
       // قائمة المحظورين - يمكن للمستخدم إدارة قائمته الخاصة
@@ -61,51 +506,279 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
-      match /{allSub=**} {
-        allow read: if isOwner(userId) || isAdmin() || isSignedIn();
-        allow write: if isOwner(userId) || isAdmin();
+      match /friendly_logs/{logId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+            request.resource.data.get('action', '') != 'friendship_reward_conversion';
+        allow update, delete: if false;
       }
+
+      match /referrals/{referralId} {
+        allow read: if isOwner(userId) || isAdmin() || isSignedIn();
+        allow write: if false;
+      }
+
+      match /{allSub=**} {
+        allow read: if isOwner(userId) || isAdmin();
+      }
+
+      // Inventory collection - المستخدم يمكن قراءة وكتابة مقتنياته الخاصة، والأدمن يمكنه منح مقتنيات
+      match /inventory/{itemId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isAdmin() ||
+            (isOwner(userId) &&
+             (request.resource.data.get('type', '') != 'title' ||
+              validTitlePurchase(userId, itemId)));
+        allow update: if isOwner(userId) && resource.data.get('type', '') != 'title';
+        allow delete: if isOwner(userId) &&
+            (resource.data.get('type', '') != 'title' ||
+           getAfter(/databases/$(database)/documents/users/$(userId)).data.get('activeTitleId', '') != itemId);
+      }
+
+      // Royal ID History collection - المستخدم يمكن قراءة وكتابة سجل معرفاته
+      match /royalIdHistory/{historyId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) || isAdmin();
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+
+      match /loyalty_status/{statusId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+            request.resource.data.keys().hasOnly(['lastActivation', 'updatedAt']);
+        allow update: if isOwner(userId) &&
+            request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['lastActivation', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /loyalty_wallet_logs/{logId} {
+        allow read: if isAdmin() || isOwner(resource.data.userId);
+        allow write: if false;
+      }
+    }
+
+    // XO uses a private per-user wallet for entry fees and winnings.
+    match /users/{userId}/wallets/{walletId} {
+      allow read, write: if isOwner(userId) || isAdmin();
+    }
+    match /users/{userId}/trades/{tradeId} {
+      allow read, write: if isOwner(userId) || isAdmin();
+    }
+
+    // بيانات التهيئة الخاصة بالمستخدم.
+    match /wallets/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create, update: if isOwner(userId) || isAdmin();
+      allow delete: if isAdmin();
+    }
+    match /account_linking/{userId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+          (userId == request.auth.uid ||
+           request.resource.data.get('primaryUid', '') == request.auth.uid ||
+           isAdmin());
+      allow delete: if isAdmin();
+    }
+    match /guild_challenges/{challengeId} {
+      allow read: if true;
+      allow create: if isAdmin() ||
+          (isSignedIn() &&
+           request.resource.data.get('leaderId', '') == request.auth.uid);
+      allow update, delete: if isAdmin() ||
+          (isSignedIn() && resource.data.get('leaderId', '') == request.auth.uid);
+    }
+    match /challenge_participants/{participantId} {
+      allow read: if isAdmin() ||
+        (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.get('userId', '') == request.auth.uid &&
+        exists(/databases/$(database)/documents/guild_challenges/$(request.resource.data.get('challengeId', '')));
+      allow update: if isAdmin() ||
+        (isSignedIn() && resource.data.get('userId', '') == request.auth.uid &&
+         request.resource.data.get('userId', '') == request.auth.uid);
+      allow delete: if isAdmin() ||
+        (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
+    }
+    match /daily_rewards_claims/{claimId} {
+      allow read: if isSignedIn() &&
+          resource.data.get('userId', '') == request.auth.uid;
+      allow create: if isSignedIn() &&
+          request.resource.data.get('userId', '') == request.auth.uid;
+      allow update, delete: if isAdmin();
     }
 
     // --- 4. التواصل الاجتماعي (المنشورات، اليوميات، اللحظات) ---
     match /posts/{postId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
+      allow read: if isSignedIn() &&
+          (resource.data.get('privacy', 'public') == 'public' ||
+           canViewUserContent(resource.data.get('authorId', ''), resource.data.get('privacy', 'public')));
+      allow create: if isSignedIn() &&
+          request.resource.data.get('authorId', request.auth.uid) == request.auth.uid &&
+          request.resource.data.get('privacy', 'public') in ['public', 'friendsOnly', 'friendsOfFriends', 'private'];
       allow update: if isSignedIn() && (resource.data.authorId == request.auth.uid || isAdmin() || request.resource.data.diff(resource.data).affectedKeys().hasAny(['likes', 'commentCount', 'sharesCount']));
       allow delete: if (isSignedIn() && resource.data.authorId == request.auth.uid) || isAdmin();
 
-      match /comments/{id} { allow read, write: if isSignedIn(); }
+        match /comments/{id} {
+        allow read: if canViewUserContent(get(/databases/$(database)/documents/posts/$(postId)).data.get('authorId', ''), get(/databases/$(database)/documents/posts/$(postId)).data.get('privacy', 'public'));
+        allow create: if isSignedIn() &&
+            request.resource.data.get('text', '').size() <= 4000 &&
+          request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
+        allow update, delete: if isAdmin() ||
+          (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
+        }
     }
 
     match /stories/{storyId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
+      allow read: if isSignedIn() &&
+          (resource.data.get('privacy', 'public') == 'public' ||
+           canViewUserContent(resource.data.get('userId', ''), resource.data.get('privacy', 'public')));
+      allow create: if isSignedIn() &&
+          request.resource.data.get('userId', request.auth.uid) == request.auth.uid &&
+          request.resource.data.get('privacy', 'public') in ['public', 'friendsOnly', 'friendsOfFriends', 'private'];
       allow update, delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      match /replies/{id} { allow read, write: if isSignedIn(); }
+        match /replies/{id} {
+        allow read: if canViewUserContent(get(/databases/$(database)/documents/stories/$(storyId)).data.get('userId', ''), get(/databases/$(database)/documents/stories/$(storyId)).data.get('privacy', 'public'));
+        allow create: if isSignedIn() &&
+            request.resource.data.get('text', '').size() <= 4000 &&
+          request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
+        allow update, delete: if isAdmin() ||
+          (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
+        }
     }
 
-    match /moments/{id} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
-      allow update, delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    match /reels/{reelId} {
+      allow read: if isSignedIn() &&
+          (resource.data.get('privacy', 'public') == 'public' ||
+           canViewUserContent(resource.data.get('authorId', ''), resource.data.get('privacy', 'public')));
+      allow create: if isSignedIn() &&
+          request.resource.data.get('authorId', request.auth.uid) == request.auth.uid;
+      allow update: if isSignedIn() &&
+          (resource.data.authorId == request.auth.uid || isAdmin() ||
+           request.resource.data.diff(resource.data).affectedKeys().hasAny(['likes', 'savedBy', 'viewers', 'commentCount', 'shareCount', 'viewCount']));
+      allow delete: if isSignedIn() && (resource.data.authorId == request.auth.uid || isAdmin());
+
+      match /comments/{id} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() &&
+            request.resource.data.get('text', '').size() <= 4000 &&
+            request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
+        allow update, delete: if isAdmin() ||
+            (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
+      }
     }
 
-    match /daily_posts/{id} { allow read, write: if isSignedIn(); }
+    match /daily_posts/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.get('text', '').size() <= 4000 &&
+        request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
+      allow update, delete: if isAdmin() ||
+        (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
+    }
+
+    // --- المجتمع الملكي ---
+    match /royal_community_posts/{postId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && resource.data.get('authorId', request.auth.uid) == request.auth.uid;
+      allow delete: if isSignedIn() && resource.data.get('authorId', request.auth.uid) == request.auth.uid;
+
+      match /likes/{likeId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn();
+        allow delete: if isSignedIn();
+      }
+
+      match /comments/{commentId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn();
+        allow update, delete: if isSignedIn() && resource.data.get('authorId', request.auth.uid) == request.auth.uid;
+      }
+    }
+
+    // --- القصص (Stories) ---
+    match /royal_community_stories/{storyId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (
+        resource.data.get('authorId', '') == request.auth.uid ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers'])
+      );
+      allow delete: if isSignedIn() && resource.data.get('authorId', '') == request.auth.uid;
+    }
+
+    // --- المشاركات المشتركة ---
+    match /shared_posts/{postId} {
+      allow create: if isSignedIn();
+      allow read: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+    }
 
     // --- 5. الرسائل والمحادثات والغرف (حل مشكلة الاختفاء) ---
     match /chatRooms/{id} {
-      allow read, write: if isSignedIn();
-      match /{all=**} { allow read, write: if isSignedIn(); }
+      allow read: if isChatParticipant(resource.data) || isDirectChatId(id);
+      allow create: if isSignedIn() &&
+          (request.resource.data.get('participantIds', []).hasAny([request.auth.uid]) ||
+           request.resource.data.get('participants', []).hasAny([request.auth.uid]) ||
+           isDirectChatId(id));
+      allow update, delete: if isSignedIn() &&
+          (resource.data.get('ownerId', '') == request.auth.uid ||
+           request.auth.uid in resource.data.get('participantIds', []) ||
+           request.auth.uid in resource.data.get('participants', []) ||
+           isDirectChatId(id));
+      match /messages/{messageId} {
+        allow read: if isChatParticipant(get(/databases/$(database)/documents/chatRooms/$(id)).data) || isDirectChatId(id);
+        allow create: if (isChatParticipant(get(/databases/$(database)/documents/chatRooms/$(id)).data) || isDirectChatId(id)) &&
+            request.resource.data.get('senderId', request.auth.uid) == request.auth.uid &&
+            request.resource.data.get('text', '').size() <= 4000;
+        // المرسل يعدّل رسالته بحرية (تعديل النص)؛ المشاركون الآخرون
+        // يقتصرون على حقول الحالة فقط — لا يمكنهم تغيير النص أو المرفقات.
+        allow update: if isAdmin() ||
+          (isSignedIn() && (
+            resource.data.get('senderId', '') == request.auth.uid ||
+            ((isChatParticipant(get(/databases/$(database)/documents/chatRooms/$(id)).data) || isDirectChatId(id)) &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'isRead', 'readAt', 'deliveredAt', 'reactions',
+               'deletedFor', 'isPinned'
+             ]))
+          ));
+        allow delete: if isAdmin() ||
+          (isSignedIn() &&
+           (resource.data.get('senderId', '') == request.auth.uid ||
+            isDirectChatId(id)));
+      }
     }
     match /chats/{id} {
-      allow read, write: if isSignedIn();
-      match /{all=**} { allow read, write: if isSignedIn(); }
+      allow read: if isChatParticipant(resource.data);
+      allow create: if isSignedIn() &&
+          request.resource.data.get('participantIds', []).hasAny([request.auth.uid]);
+      allow update, delete: if isSignedIn() &&
+          (resource.data.get('ownerId', '') == request.auth.uid ||
+           request.auth.uid in resource.data.get('participantIds', []));
     }
     match /messages/{id} {
-      allow read, write: if isSignedIn();
-      match /{all=**} { allow read, write: if isSignedIn(); }
+      allow read: if isSignedIn() &&
+          (resource.data.get('senderId', '') == request.auth.uid ||
+           request.auth.uid in resource.data.get('participantIds', []));
+      allow create: if isSignedIn() &&
+          request.resource.data.get('text', '').size() <= 4000 &&
+          request.resource.data.get('senderId', request.auth.uid) == request.auth.uid;
+      allow update, delete: if isSignedIn() &&
+          resource.data.get('senderId', '') == request.auth.uid;
     }
-    match /conversations/{id} { allow read, write: if isSignedIn(); }
+    match /conversations/{id} {
+      allow read: if isSignedIn() &&
+          (resource.data.get('senderId', '') == request.auth.uid ||
+           resource.data.get('userId', '') == request.auth.uid ||
+           request.auth.uid in resource.data.get('participantIds', []));
+      allow create: if isSignedIn() &&
+          (request.resource.data.get('senderId', request.auth.uid) == request.auth.uid ||
+           request.resource.data.get('userId', request.auth.uid) == request.auth.uid);
+      allow update, delete: if isSignedIn() &&
+          (resource.data.get('senderId', '') == request.auth.uid ||
+           resource.data.get('userId', '') == request.auth.uid);
+    }
     match /rooms/{roomId} {
       allow read: if true;
       allow create: if isSignedIn();
@@ -119,13 +792,38 @@ service cloud.firestore {
       // السماح للمستخدمين بتحديث تواجدهم الخاص
       match /online_users/{userId} {
         allow read: if isSignedIn();
-        allow write: if isSignedIn() && request.auth.uid == userId;
+        allow write: if isRoomManager(roomId) ||
+            (isSignedIn() && request.auth.uid == userId);
       }
+
+      match /bans/{userId} {
+        allow read: if isSignedIn() &&
+            (userId == request.auth.uid || isRoomManager(roomId));
+        allow write: if isRoomManager(roomId);
+      }
+
+      match /members/{memberId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && memberId == request.auth.uid &&
+            request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
+        allow update, delete: if isRoomManager(roomId) ||
+            (isSignedIn() && memberId == request.auth.uid);
+      }
+
+        match /fan_club/{userId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && userId == request.auth.uid &&
+          request.resource.data.get('uid', request.auth.uid) == request.auth.uid;
+        allow update, delete: if isRoomManager(roomId) ||
+          (isSignedIn() && userId == request.auth.uid);
+        }
 
       // السماح للجميع بإرسال رسائل وحذف رسائلهم الخاصة
       match /chat/{messageId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn();
+        allow read: if isRoomMember(roomId);
+        allow create: if isRoomMember(roomId) &&
+            request.resource.data.get('text', '').size() <= 4000 &&
+            request.resource.data.get('senderId', request.auth.uid) == request.auth.uid;
         allow delete: if isSignedIn() && (
           request.auth.uid == resource.data.senderId ||
           isRoomManager(roomId)
@@ -135,13 +833,23 @@ service cloud.firestore {
       // السماح بإدارة المايكات
       match /mic_seats/{seatId} {
         allow read: if isSignedIn();
-        allow write: if isSignedIn(); // التطبيق يتحكم في المنطق، القواعد تسمح تقنياً
+        allow create: if isRoomManager(roomId) ||
+            (isSignedIn() &&
+             request.resource.data.get('userId', request.auth.uid) == request.auth.uid);
+        allow update, delete: if isRoomManager(roomId) ||
+            (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
       }
 
-      // Subcollections general fallback
-      match /{all=**} {
-        allow read: if isSignedIn();
-        allow write: if isSignedIn() && isRoomManager(roomId);
+      match /silenced/{userId} {
+        allow read: if isSignedIn() &&
+            (userId == request.auth.uid || isRoomManager(roomId));
+        allow create, update, delete: if isRoomManager(roomId);
+      }
+
+      match /penalty_logs/{logId} {
+        allow read: if isRoomManager(roomId) || isAdmin();
+        allow create: if isRoomManager(roomId);
+        allow update, delete: if isAdmin();
       }
 
       function isRoomManager(rId) {
@@ -151,18 +859,59 @@ service cloud.firestore {
                (room.moderators != null && request.auth.uid in room.moderators) ||
                isAdmin();
       }
+
+      // طلبات المايك: العضو ينشئ طلبه، ومديرو الغرفة يديرون الطابور.
+      match /mic_requests/{requestId} {
+        allow read: if isRoomManager(roomId) ||
+          (isSignedIn() && requestId == request.auth.uid);
+        allow create: if isSignedIn() &&
+            requestId == request.auth.uid &&
+            request.resource.data.get('userId', '') == request.auth.uid;
+        allow update, delete: if isRoomManager(roomId) ||
+            (isSignedIn() && requestId == request.auth.uid);
+      }
     }
 
     // --- 6. الاقتصاد والعملات والمحفظة ---
-    match /payments/{id} { allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); allow create: if isSignedIn(); }
-    match /purchases/{id} { allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); allow create: if isSignedIn(); }
+    match /payments/{id} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    match /purchases/{id} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
     match /investments/{id} { allow read, write: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); }
     match /reward_transactions/{id} { allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); }
     match /harvest_transactions/{id} { allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); }
-    match /agent_transactions/{id} { allow read: if isSignedIn(); }
+    match /agent_transactions/{id} {
+      allow read: if isAdmin() ||
+          (isSignedIn() &&
+           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('agencyId', '') ==
+             resource.data.get('agencyId', ''));
+      allow create: if isAdmin();
+    }
+    match /purchase_logs/{id} {
+      allow read: if isAdmin() ||
+        (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.get('userId', '') == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
 
     // --- 7. الألعاب والفعاليات والـ PK ---
     match /games/{id} { allow read: if true; allow write: if isSignedIn(); }
+    match /royal_xo_rooms/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+          (request.resource.data.get('hostId', request.auth.uid) == request.auth.uid ||
+           request.resource.data.get('guestId', request.auth.uid) == request.auth.uid);
+      allow update, delete: if isSignedIn() &&
+          (resource.data.get('hostId', '') == request.auth.uid ||
+           resource.data.get('guestId', '') == request.auth.uid || isAdmin());
+    }
     match /pk_battles/{id} { allow read, write: if isSignedIn(); }
     match /pk_random_matches/{id} { allow read, write: if isSignedIn(); }
     match /room_battles/{id} { allow read, write: if isSignedIn(); }
@@ -172,8 +921,56 @@ service cloud.firestore {
     // --- 8. العائلات والعلاقات ---
     match /families/{id} {
       allow read: if true;
-      allow write: if isSignedIn();
-      match /{all=**} { allow read, write: if isSignedIn(); }
+      allow create: if isAdmin() || (isSignedIn() &&
+          request.resource.data.get('creatorId', '') == request.auth.uid);
+      allow update: if isAdmin() || isFamilyMember(id) || isJoiningFamily(id) || isLeavingFamily(id);
+      allow delete: if isAdmin() ||
+          (isSignedIn() && resource.data.get('creatorId', '') == request.auth.uid);
+
+      match /messages/{messageId} {
+        allow read: if isFamilyMember(id) || isAdmin();
+        allow create: if isFamilyMember(id) &&
+          request.resource.data.get('text', '').size() <= 4000 &&
+            request.resource.data.get('senderId', '') == request.auth.uid;
+        allow update: if isFamilyMember(id) &&
+            (resource.data.get('senderId', '') == request.auth.uid ||
+             request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['reactions']));
+        allow delete: if isFamilyManager(id) ||
+            (isSignedIn() && resource.data.get('senderId', '') == request.auth.uid);
+      }
+
+      match /members/{memberId} {
+        allow read: if true;
+        allow create: if isFamilyManager(id) ||
+            (isSignedIn() && memberId == request.auth.uid &&
+            request.resource.data.get('uid', '') == request.auth.uid &&
+            (!get(/databases/$(database)/documents/families/$(id)).data.get('isPrivate', false) ||
+              get(/databases/$(database)/documents/families/$(id)).data.get('creatorId', '') == request.auth.uid));
+        allow update, delete: if isFamilyManager(id) ||
+            (isSignedIn() && memberId == request.auth.uid);
+      }
+
+        match /requests/{requestId} {
+        allow read: if isFamilyManager(id) ||
+          (isSignedIn() && requestId == request.auth.uid);
+        allow create: if isSignedIn() && requestId == request.auth.uid &&
+          request.resource.data.get('uid', '') == request.auth.uid;
+        allow update, delete: if isFamilyManager(id) ||
+          (isSignedIn() && requestId == request.auth.uid);
+        }
+
+      match /purchased_items/{itemId} {
+        allow read: if isFamilyMember(id) || isAdmin();
+        allow create: if isFamilyMember(id) &&
+          request.resource.data.get('purchasedBy', request.auth.uid) == request.auth.uid;
+        allow update, delete: if isFamilyManager(id);
+      }
+
+      match /{all=**} {
+        allow read: if isFamilyMember(id) || isAdmin();
+        allow write: if isFamilyManager(id);
+      }
     }
     match /friends/{id} { allow read, write: if isSignedIn(); }
     match /follows/{id} { allow read, write: if isSignedIn(); }
@@ -183,11 +980,39 @@ service cloud.firestore {
 
     // --- 9. الإدارة والرقابة ---
     match /admin_config/{id} { allow read, write: if isAdmin(); }
+    match /admin_roles/{id} { allow read, write: if isAdmin(); }
     match /admin_logs/{id} { allow read, write: if isAdmin(); }
+    match /harvest_transfers/{id} { allow read, write: if isAdmin(); }
     match /audit_logs/{id} { allow read, write: if isAdmin(); }
-    match /reports/{id} { allow read: if isAdmin(); allow create: if isSignedIn(); }
+    match /rate_limits/{id} {
+      allow read, write: if isSignedIn() &&
+        id.matches('^' + request.auth.uid + '_[A-Za-z0-9_-]+$');
+    }
+    match /anti_cheat_logs/{userId} {
+      allow read, create, update: if isOwner(userId);
+      allow delete: if false;
+    }
+    match /security_logs/{id} {
+      allow create: if isSignedIn() &&
+        request.resource.data.get('userId', '') == request.auth.uid;
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+    match /reports/{id} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn() &&
+          request.resource.data.get('reporterId', '') == request.auth.uid &&
+          request.resource.data.get('targetId', '').size() > 0 &&
+          request.resource.data.get('type', '') in ['user', 'room', 'post', 'story', 'message', 'family'] &&
+          request.resource.data.get('reason', '').size() > 0 &&
+          request.resource.data.get('reason', '').size() <= 500 &&
+          request.resource.data.get('description', '').size() <= 2000 &&
+          request.resource.data.get('status', 'new') == 'new';
+      allow update, delete: if isAdmin();
+    }
     match /banned_users/{id} { allow read: if isSignedIn(); allow write: if isAdmin(); }
     match /agencies/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /verifications/{id} { allow read: if true; allow write: if isAdmin(); }
 
     // --- 9.1 إدارة الأمان المتقدم ---
     match /user_devices/{id} { allow read, write: if isAdmin(); }
@@ -199,6 +1024,14 @@ service cloud.firestore {
     // --- 9.2 إدارة الإشعارات ---
     match /notification_templates/{id} { allow read, write: if isAdmin(); }
     match /notification_logs/{id} { allow read, write: if isAdmin(); }
+    match /broadcast_logs/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /notification_broadcast_limits/{adminUid} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
     match /promotions/{id} { allow read: if true; allow write: if isAdmin(); }
 
     // --- 9.3 إدارة الدعم الفني ---
@@ -232,24 +1065,84 @@ service cloud.firestore {
       allow create: if isSignedIn();
       allow update, delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
     }
-    match /daily_tasks/{id} { allow read, write: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); }
+    match /notifications/{userId}/items/{itemId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow update, delete: if isOwner(userId) || isAdmin();
+      allow create: if isAdmin();
+    }
+    match /admin_settings/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /daily_tasks/{id} {
+      allow read: if isSignedIn() && (id == request.auth.uid || isAdmin());
+      allow write: if false;
+      match /days/{dayKey} {
+        allow read: if isOwner(id) || isAdmin();
+        allow write: if false;
+      }
+    }
     match /daily_tasks_templates/{id} { allow read: if true; allow write: if isAdmin(); }
-    match /daily_logins/{id} { allow read, write: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); }
+    match /daily_logins/{id} {
+      allow read: if isSignedIn() && (id == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
 
     // --- 11. العائلات والمكافآت ---
-    match /family_daily_rewards/{id} { allow read, write: if isSignedIn(); }
-    match /family_wars/{id} { allow read: if true; allow write: if isSignedIn(); }
-    match /family_challenges/{id} { allow read: if true; allow write: if isSignedIn(); }
-    match /family_votes/{id} { allow read, write: if isSignedIn(); }
+    match /family_daily_rewards/{id} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+    match /family_wars/{id} {
+      allow read: if true;
+      allow create: if isFamilyManager(request.resource.data.challengerId) ||
+          isFamilyManager(request.resource.data.targetId);
+      allow update: if isFamilyMember(resource.data.challengerId) ||
+          isFamilyMember(resource.data.targetId) || isAdmin();
+      allow delete: if isAdmin();
+    }
+    match /family_challenges/{id} {
+      allow read: if true;
+      allow create: if isFamilyManager(request.resource.data.familyId);
+      allow update: if isFamilyMember(resource.data.familyId) || isAdmin();
+      allow delete: if isFamilyManager(resource.data.familyId);
+    }
+    match /family_votes/{id} {
+      allow read: if isSignedIn();
+      allow create: if isFamilyMember(request.resource.data.familyId) &&
+          request.resource.data.get('voterId', request.auth.uid) == request.auth.uid;
+      allow update, delete: if isFamilyMember(resource.data.familyId) &&
+          resource.data.get('voterId', request.auth.uid) == request.auth.uid;
+    }
     match /family_alliances/{id} { allow read: if true; allow write: if isAdmin(); }
+
+    // --- أدوات إدارة العائلات الملكية ---
+    match /family_requests/{id} { allow read, write: if isAdmin(); }
+    match /family_tasks_config/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /family_store_items/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /family_badges/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /family_notifications/{id} {
+      allow read: if isSignedIn() &&
+        (isAdmin() || isFamilyMember(resource.data.get('familyId', '')));
+      allow create: if isSignedIn() &&
+        isFamilyMember(request.resource.data.get('familyId', ''));
+      allow update: if isSignedIn() &&
+        (isAdmin() || isFamilyMember(resource.data.get('familyId', '')));
+      allow delete: if isSignedIn() &&
+        (isAdmin() || isFamilyMember(resource.data.get('familyId', '')));
+    }
 
     // --- 12. التحديات والـ VIP ---
     match /challenges/{id} { allow read: if true; allow write: if isSignedIn(); }
-    match /vip_subscriptions/{id} { allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); allow create: if isSignedIn(); }
+    match /vip_subscriptions/{id} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
     match /vip_packages/{id} { allow read: if true; allow write: if isAdmin(); }
 
-    // --- 13. الحصاد والاستثمار ---
-    match /harvest_listings/{id} { allow read: if true; allow write: if isSignedIn(); }
+    // --- 13. الهدايا وباقات الولاء ---
     match /harvests/{id} { allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); }
 
     // --- 14. تتبع الجلسات والزوار ---
@@ -258,12 +1151,27 @@ service cloud.firestore {
     match /blocked_users/{id} { allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); allow write: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); }
 
     // --- 15. الهدايا والمؤثرات ---
-    match /gifts_sent/{id} { allow read: if isSignedIn() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin()); allow create: if isSignedIn(); }
+    match /gifts_sent/{id} {
+      allow read: if isSignedIn() &&
+          (resource.data.senderId == request.auth.uid ||
+           resource.data.receiverId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+          request.resource.data.senderId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    match /sent_gifts/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+          request.resource.data.get('senderId', request.auth.uid) == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    match /rooms/{roomId}/gift_events/{eventId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin();
+    }
     match /congrats_effects/{id} { allow read: if true; allow write: if isAdmin(); }
 
-    // --- 16. قاعدة عامة نهائية ---
-    match /{document=**} {
-      allow read, write: if isSignedIn();
-    }
+    // لا توجد قاعدة عامة نهائية؛ كل مجموعة يجب أن تعرّف صلاحياتها صراحةً.
   }
 }

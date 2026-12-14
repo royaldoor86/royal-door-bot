@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
 /// خدمة التواجد الحقيقية - تعتمد على Firebase Realtime Database
@@ -97,6 +98,8 @@ class PresenceService {
     }
   }
 
+  int _hbCount = 0;
+
   /// نبضات القلب للحفاظ على الاتصال نشطاً
   Future<void> _heartbeat() async {
     if (_currentUserId == null || _userStatusRef == null) return;
@@ -107,6 +110,18 @@ class PresenceService {
       });
     } catch (e) {
       debugPrint('Presence: Error sending heartbeat: $e');
+    }
+
+    // تحديث lastSeen في Firestore كل ~60 ثانية (كل 3 نبضات) —
+    // تبقي isCurrentlyOnline دقيقة في الشات حتى لو بقي المستخدم متصلاً ساعات
+    _hbCount++;
+    if (_hbCount % 3 == 0) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(_currentUserId!)
+            .update({'lastSeen': FieldValue.serverTimestamp()});
+      } catch (_) {}
     }
   }
 
@@ -137,6 +152,7 @@ class PresenceService {
       
       data.forEach((key, value) {
         if (value is Map) {
+          if (value['hidden'] == true) return;
           final online = value['online'] == true;
           final lastSeen = value['last_seen'] as int?;
           
@@ -166,6 +182,7 @@ class PresenceService {
       
       data.forEach((key, value) {
         if (value is Map) {
+          if (value['hidden'] == true) return;
           final online = value['online'] == true;
           final lastSeen = value['last_seen'] as int?;
           final userId = value['user_id']?.toString();
@@ -188,6 +205,21 @@ class PresenceService {
     });
   }
 
+  /// إخفاء/إظهار المستخدم من قوائم المتصلين (امتياز التخفي VIP)
+  Future<void> setIncognito(bool hidden) async {
+    final uid = _currentUserId ?? _auth.currentUser?.uid;
+    if (uid == null) return;
+    try {
+      await _database
+          .child('presence')
+          .child(uid)
+          .update({'hidden': hidden});
+      debugPrint('Presence: incognito=$hidden for $uid');
+    } catch (e) {
+      debugPrint('Presence: Error setting incognito: $e');
+    }
+  }
+
   /// التحقق مما إذا كان مستخدم معين متصلاً
   Stream<bool> isUserOnline(String userId) {
     return _database
@@ -197,6 +229,7 @@ class PresenceService {
         .map((event) {
       final data = event.snapshot.value as Map?;
       if (data == null) return false;
+      if (data['hidden'] == true) return false;
 
       final online = data['online'] == true;
       final lastSeen = data['last_seen'] as int?;

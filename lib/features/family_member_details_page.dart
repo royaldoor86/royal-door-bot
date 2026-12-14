@@ -114,7 +114,7 @@ class _FamilyMemberDetailsPageState extends State<FamilyMemberDetailsPage> {
                       fontSize: 22,
                       fontWeight: FontWeight.bold)),
               const SizedBox(height: 5),
-              Text('المستوى: ${userData.calculatedRoyalLevel}',
+              Text('المستوى: ${userData.userLevel}',
                   style: const TextStyle(color: Colors.amber, fontSize: 14)),
             ],
           ),
@@ -394,9 +394,8 @@ class _FamilyMemberDetailsPageState extends State<FamilyMemberDetailsPage> {
         }
 
         final userData = snapshot.data!.data() as Map<String, dynamic>?;
-        final gems = userData?['gems'] ?? 0;
+        final points = userData?['points'] ?? 0;
         final stars = userData?['stars'] ?? 0;
-        final coins = userData?['coins'] ?? 0;
 
         return AppTheme.glassContainer(
           padding: const EdgeInsets.all(20),
@@ -409,11 +408,11 @@ class _FamilyMemberDetailsPageState extends State<FamilyMemberDetailsPage> {
                       fontSize: 18,
                       fontWeight: FontWeight.bold)),
               const SizedBox(height: 15),
-              _statRow('الجواهر', '$gems 💎', Colors.cyanAccent),
+              _statRow('النقاط', '$points 🍎', Colors.cyanAccent),
               const SizedBox(height: 10),
               _statRow('النجوم', '$stars ⭐', Colors.amber),
               const SizedBox(height: 10),
-              _statRow('الكوينز', '$coins 🪙', Colors.orange),
+              _statRow('النجوم', '$stars 🪙', Colors.orange),
             ],
           ),
         );

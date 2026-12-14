@@ -1,11 +1,12 @@
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
+import {grantRoyalXP} from "./xpGrant";
 
 const db = admin.firestore();
 
 /**
  * إرسال هدية في الغرفة
- * يتحقق من الرصيد، يخصم العملة، ويحدث أرباح الغرفة
+ * يتحقق من الرصيد، يخصم النقاط، ويسجل الهدية داخل الغرفة
  */
 export const sendGift = functions.region("us-central1").https.onCall(async (data, context) => {
   if (!context.auth) {
@@ -13,7 +14,14 @@ export const sendGift = functions.region("us-central1").https.onCall(async (data
   }
 
   const senderId = context.auth.uid;
-  const { roomId, giftId, receiverId, count = 1, currency = "stars" } = data;
+  const { roomId, giftId, receiverId, count = 1, currency = "points" } = data;
+
+  if (currency !== "points" && currency !== "stars") {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "الهدايا تستخدم النقاط أو النجوم المكتسبة داخل التطبيق فقط",
+    );
+  }
 
   if (!roomId || !giftId || !receiverId) {
     throw new functions.https.HttpsError("invalid-argument", "بيانات غير مكتملة");
@@ -69,15 +77,8 @@ export const sendGift = functions.region("us-central1").https.onCall(async (data
         timestamp: admin.firestore.FieldValue.serverTimestamp(),
       });
 
-      // 6. تحديث أرباح الغرفة (1% من قيمة الهدية)
+      // 6. تسجيل حدث الهدية فقط؛ لا توجد أرباح أو نسبة للغرفة
       const roomRef = db.collection("rooms").doc(roomId);
-      const roomDoc = await transaction.get(roomRef);
-      if (roomDoc.exists) {
-        const roomEarnings = totalCost * 0.01; // 1%
-        transaction.update(roomRef, {
-          pendingEarnings: admin.firestore.FieldValue.increment(roomEarnings),
-        });
-      }
 
       // 7. تسجيل حدث الهدية في الغرفة
       const giftEventRef = roomRef.collection("gift_events").doc();
@@ -107,67 +108,99 @@ export const sendGift = functions.region("us-central1").https.onCall(async (data
 });
 
 /**
- * جمع أرباح الغرفة
- * يحول الأرباح المعلقة إلى محفظة المالك
+ * هدية داخل المحادثات الخاصة — تحوّل الرصيد فعلياً من المرسل إلى المستلم.
+ * (على عكس sendRoomGift الذي يخصم فقط ويسجل الحدث داخل الغرفة)
  */
-export const collectRoomEarnings = functions.region("us-central1").https.onCall(async (data, context) => {
+export const sendChatGift = functions.region("us-central1").https.onCall(async (data, context) => {
   if (!context.auth) {
     throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول");
   }
 
-  const { roomId } = data;
-  if (!roomId) {
-    throw new functions.https.HttpsError("invalid-argument", "معرف الغرفة مطلوب");
+  const senderId = context.auth.uid;
+  const { giftId, receiverId, chatRoomId, count = 1, currency = "points" } = data;
+
+  if (currency !== "points" && currency !== "stars") {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "الهدايا تستخدم النقاط أو النجوم المكتسبة داخل التطبيق فقط",
+    );
+  }
+
+  if (!giftId || !receiverId || receiverId === senderId) {
+    throw new functions.https.HttpsError(
+      "invalid-argument", "بيانات الهدية غير مكتملة");
+  }
+
+  if (count < 1 || count > 99) {
+    throw new functions.https.HttpsError(
+      "invalid-argument", "عدد الهدايا يجب أن يكون بين 1 و 99");
   }
 
   try {
     await db.runTransaction(async (transaction) => {
-      const roomRef = db.collection("rooms").doc(roomId);
-      const roomDoc = await transaction.get(roomRef);
-      
-      if (!roomDoc.exists) {
-        throw new functions.https.HttpsError("not-found", "الغرفة غير موجودة");
+      const senderRef = db.collection("users").doc(senderId);
+      const receiverRef = db.collection("users").doc(String(receiverId));
+      const giftRef = db.collection("gifts").doc(giftId);
+
+      const [senderDoc, receiverDoc, giftDoc] = await Promise.all([
+        transaction.get(senderRef),
+        transaction.get(receiverRef),
+        transaction.get(giftRef),
+      ]);
+
+      if (!senderDoc.exists || !receiverDoc.exists) {
+        throw new functions.https.HttpsError("not-found", "المستخدم غير موجود");
+      }
+      if (!giftDoc.exists) {
+        throw new functions.https.HttpsError("not-found", "الهدية غير موجودة");
       }
 
-      const roomData = roomDoc.data();
-      const ownerId = roomData?.ownerId;
-      const pendingEarnings = roomData?.pendingEarnings || 0;
-
-      if (context.auth.uid !== ownerId) {
-        throw new functions.https.HttpsError("permission-denied", "فقط المالك يمكنه جمع الأرباح");
+      const senderData = senderDoc.data()!;
+      const giftData = giftDoc.data()!;
+      const price = Number(giftData[currency] ?? giftData.price ?? 0);
+      if (!Number.isFinite(price) || price < 0) {
+        throw new functions.https.HttpsError(
+          "failed-precondition", "سعر الهدية غير صالح");
       }
 
-      if (pendingEarnings <= 0) {
-        throw new functions.https.HttpsError("failed-precondition", "لا توجد أرباح لجمعها");
+      const totalCost = price * count;
+      const balance = Number(senderData[currency] ?? 0);
+      if (balance < totalCost) {
+        throw new functions.https.HttpsError("failed-precondition", "رصيدك غير كافٍ");
       }
 
-      // إضافة الأرباح لمحفظة المالك
-      const ownerRef = db.collection("users").doc(ownerId);
-      transaction.update(ownerRef, {
-        stars: admin.firestore.FieldValue.increment(pendingEarnings),
+      // تحويل الرصيد: خصم من المرسل + إضافة للمستلم
+      transaction.update(senderRef, {
+        [currency]: admin.firestore.FieldValue.increment(-totalCost),
+        totalGiftsSent: admin.firestore.FieldValue.increment(count),
       });
+      transaction.set(receiverRef, {
+        [currency]: admin.firestore.FieldValue.increment(totalCost),
+        totalGiftsReceived: admin.firestore.FieldValue.increment(count),
+      }, { merge: true });
 
-      // تصفير الأرباح المعلقة
-      transaction.update(roomRef, {
-        pendingEarnings: 0,
-      });
-
-      // تسجيل العملية
-      const earningsLogRef = ownerRef.collection("earnings_logs").doc();
-      transaction.set(earningsLogRef, {
-        roomId,
-        amount: pendingEarnings,
-        currency: "stars",
+      transaction.set(senderRef.collection("gift_transactions").doc(), {
+        giftId,
+        giftName: giftData?.name || "Unknown",
+        receiverId: String(receiverId),
+        chatRoomId: chatRoomId || null,
+        count,
+        currency,
+        totalCost,
         timestamp: admin.firestore.FieldValue.serverTimestamp(),
       });
     });
 
-    return { success: true, message: "تم جمع الأرباح بنجاح" };
+    // XP للمرسل بعد نجاح التحويل
+    await grantRoyalXP(senderId, "gift_sent", count);
+
+    return { success: true, message: "تم إرسال الهدية بنجاح" };
   } catch (error: any) {
-    console.error("Error collecting earnings:", error);
+    console.error("Error sending chat gift:", error);
     if (error instanceof functions.https.HttpsError) {
       throw error;
     }
-    throw new functions.https.HttpsError("internal", "فشل في جمع الأرباح");
+    throw new functions.https.HttpsError("internal", "فشل في إرسال الهدية");
   }
 });
+

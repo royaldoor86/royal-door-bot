@@ -186,6 +186,7 @@ class GlassCard extends StatelessWidget {
   final BorderRadius? borderRadius;
   final List<BoxShadow>? shadows;
   final bool hasBorder;
+  final bool scrollable;
 
   const GlassCard({
     super.key,
@@ -198,6 +199,7 @@ class GlassCard extends StatelessWidget {
     this.borderRadius,
     this.shadows,
     this.hasBorder = true,
+    this.scrollable = false,
   });
 
   @override
@@ -232,7 +234,14 @@ class GlassCard extends StatelessWidget {
                       : null,
                   boxShadow: shadows ?? DesignTokens.shadowMd,
                 ),
-                child: child,
+                child: scrollable
+                    ? ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+                        ),
+                        child: SingleChildScrollView(child: child),
+                      )
+                    : child,
               ),
             ),
           ),
@@ -475,6 +484,7 @@ class RoyalTextField extends StatelessWidget {
   final TextInputType keyboardType;
   final int? maxLines;
   final int? minLines;
+  final int? maxLength;
   final TextAlign textAlign;
   final String? Function(String?)? validator;
   final void Function(String)? onChanged;
@@ -491,6 +501,7 @@ class RoyalTextField extends StatelessWidget {
     this.keyboardType = TextInputType.text,
     this.maxLines = 1,
     this.minLines,
+    this.maxLength,
     this.textAlign = TextAlign.right,
     this.validator,
     this.onChanged,
@@ -504,6 +515,7 @@ class RoyalTextField extends StatelessWidget {
       keyboardType: keyboardType,
       maxLines: maxLines,
       minLines: minLines,
+      maxLength: maxLength,
       obscureText: obscureText,
       validator: validator,
       onChanged: onChanged,
@@ -602,7 +614,7 @@ class RoyalDivider extends StatelessWidget {
 // أيقونات العملات الملكية
 // ============================================
 
-/// أيقونة الدرهم الذهبي الملكي (الكوينز)
+/// أيقونة الدرهم الذهبي الملكي (النجوم)
 class RoyalCoinIcon extends StatelessWidget {
   final double size;
   final Color? color;

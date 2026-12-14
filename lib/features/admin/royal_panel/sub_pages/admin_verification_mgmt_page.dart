@@ -14,13 +14,23 @@ class _AdminVerificationMgmtPageState extends State<AdminVerificationMgmtPage> {
   final Color primaryDark = const Color(0xFF0A1F1C);
   final Color accentGold = const Color(0xFFC5A059);
 
-  // اللون الأزرق الطبيعي الموحد للتوثيق
-  final String standardBlueHex = '#FF2196F3';
+  static const verificationColors = <Map<String, dynamic>>[
+    {'name': 'أزرق ملكي', 'value': '#FF2196F3', 'color': Color(0xFF2196F3)},
+    {'name': 'ذهبي', 'value': '#FFFFC107', 'color': Color(0xFFFFC107)},
+    {'name': 'أرجواني', 'value': '#FF9C27B0', 'color': Color(0xFF9C27B0)},
+    {'name': 'أخضر زمردي', 'value': '#FF00A86B', 'color': Color(0xFF00A86B)},
+    {'name': 'أحمر ملكي', 'value': '#FFE53935', 'color': Color(0xFFE53935)},
+    {'name': 'وردي', 'value': '#FFE91E63', 'color': Color(0xFFE91E63)},
+    {'name': 'سماوي', 'value': '#FF00ACC1', 'color': Color(0xFF00ACC1)},
+    {'name': 'فضي', 'value': '#FFB0BEC5', 'color': Color(0xFFB0BEC5)},
+  ];
 
   Color _parseColor(String? hex) {
     try {
       String cleanHex =
-          (hex ?? standardBlueHex).replaceAll('#', '').replaceAll('0x', '');
+            (hex ?? verificationColors.first['value'] as String)
+              .replaceAll('#', '')
+              .replaceAll('0x', '');
       if (cleanHex.length == 6) cleanHex = 'FF$cleanHex';
       return Color(int.parse(cleanHex, radix: 16));
     } catch (_) {
@@ -109,7 +119,7 @@ class _AdminVerificationMgmtPageState extends State<AdminVerificationMgmtPage> {
         title: Text(data['name'] ?? 'توثيق حساب',
             style: const TextStyle(
                 color: Colors.white, fontWeight: FontWeight.bold)),
-        subtitle: Text('السعر: ${data['price']} كوينز',
+        subtitle: Text('السعر: ${data['price']} نجوم',
             style: TextStyle(color: accentGold, fontSize: 13)),
         trailing: IconButton(
           icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
@@ -145,6 +155,7 @@ class _AdminVerificationMgmtPageState extends State<AdminVerificationMgmtPage> {
   void _showAddDialog() {
     final nameCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
+    String selectedColor = verificationColors.first['value'] as String;
 
     showDialog(
       context: context,
@@ -161,18 +172,45 @@ class _AdminVerificationMgmtPageState extends State<AdminVerificationMgmtPage> {
               _buildLabel('اسم الحزمة (مثال: توثيق رويال)'),
               _buildField(nameCtrl, 'الاسم'),
               const SizedBox(height: 15),
-              _buildLabel('السعر بالكوينز'),
+              _buildLabel('السعر بالنجوم'),
               _buildField(priceCtrl, '0', isNumber: true),
+              const SizedBox(height: 15),
+              _buildLabel('اختر لون التوثيق'),
+              StatefulBuilder(
+                builder: (context, setColorState) => Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: verificationColors.map((option) {
+                    final value = option['value'] as String;
+                    final isSelected = selectedColor == value;
+                    return InkWell(
+                      onTap: () => setColorState(() => selectedColor = value),
+                      borderRadius: BorderRadius.circular(30),
+                      child: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: option['color'] as Color,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isSelected ? Colors.white : Colors.transparent,
+                            width: 3,
+                          ),
+                        ),
+                        child: isSelected
+                            ? const Icon(Icons.check, color: Colors.white)
+                            : null,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
               const SizedBox(height: 20),
-              Center(
-                child: Column(
-                  children: [
-                    const Text('لون علامة التوثيق (أزرق افتراضي)',
-                        style: TextStyle(color: Colors.white54, fontSize: 11)),
-                    const SizedBox(height: 10),
-                    Icon(Icons.verified,
-                        color: _parseColor(standardBlueHex), size: 50),
-                  ],
+              Builder(
+                builder: (context) => Icon(
+                  Icons.verified,
+                  color: _parseColor(selectedColor),
+                  size: 50,
                 ),
               ),
             ],
@@ -185,11 +223,30 @@ class _AdminVerificationMgmtPageState extends State<AdminVerificationMgmtPage> {
                   const Text('إلغاء', style: TextStyle(color: Colors.white38))),
           ElevatedButton(
             onPressed: () async {
-              if (nameCtrl.text.isEmpty || priceCtrl.text.isEmpty) return;
+              final color = selectedColor;
+              final existing = await _db.collection('verifications').get();
+              if (existing.docs.length >= 10) {
+                if (ctx.mounted) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+                      content: Text('يمكن إنشاء 10 ألوان توثيق فقط')));
+                }
+                return;
+              }
+              if (nameCtrl.text.isEmpty ||
+                  priceCtrl.text.isEmpty ||
+                  !_isValidColor(color)) {
+                if (ctx.mounted) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+                      content: Text('أدخل الاسم والسعر ولون HEX صحيح')));
+                }
+                return;
+              }
               await _db.collection('verifications').add({
                 'name': nameCtrl.text.trim(),
-                'price': int.parse(priceCtrl.text),
-                'color': standardBlueHex,
+                'price': int.tryParse(priceCtrl.text) ?? 0,
+                'color': color,
+                'isActive': true,
+                'type': 'account_verification',
                 'createdAt': FieldValue.serverTimestamp(),
               });
               if (!mounted) return;
@@ -202,6 +259,11 @@ class _AdminVerificationMgmtPageState extends State<AdminVerificationMgmtPage> {
         ],
       ),
     );
+  }
+
+  bool _isValidColor(String value) {
+    final hex = value.replaceFirst('#', '');
+    return RegExp(r'^[0-9A-F]{6}([0-9A-F]{2})?$').hasMatch(hex);
   }
 
   Widget _buildLabel(String text) => Padding(

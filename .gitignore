@@ -114,6 +114,11 @@ celerybeat.pid
 *.sage.py
 # Environments
 .env
+.env.*
+!*.env.example
+android/key.properties
+**/*.keystore
+**/*.jks
 .envrc
 .venv
 env/

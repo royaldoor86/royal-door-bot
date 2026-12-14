@@ -1,39 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../app_theme.dart';
-import '../services/ad_manager.dart';
 
-class PrivacyPage extends StatefulWidget {
+class PrivacyPage extends StatelessWidget {
   const PrivacyPage({super.key});
 
   @override
-  State<PrivacyPage> createState() => _PrivacyPageState();
-}
-
-class _PrivacyPageState extends State<PrivacyPage> {
-  BannerAd? _bannerAd;
-  bool _isAdLoaded = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadBannerAd();
-  }
-
-  void _loadBannerAd() {
-    _bannerAd = AdManager().getBannerAd(
-      size: AdSize.banner,
-      onAdLoaded: () => setState(() => _isAdLoaded = true),
-    );
-  }
-
-  @override
-  void dispose() {
-    _bannerAd?.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -51,10 +23,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
           iconTheme: const IconThemeData(color: Colors.white),
         ),
         body: AppTheme.background(
-          child: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
+          child: SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: AppTheme.glassContainer(
                     padding: const EdgeInsets.all(20),
@@ -88,11 +57,12 @@ class _PrivacyPageState extends State<PrivacyPage> {
                         ),
                         SizedBox(height: 6),
                         Text(
-                          '''- معلومات الحساب: الاسم، البريد الإلكتروني، صورة الملف الشخصي، ورقم الهاتف عند التحقق.
-- محتوى المستخدم: الرسائل، الصور، الفيديو، الصوت، والمشاركات داخل التطبيق.
-- بيانات الجهاز: نوع الجهاز، نظام التشغيل، اللغة، إصدار التطبيق.
-- بيانات الاستخدام: سلوكك داخل التطبيق، الغرف التي تدخلها، الرسائل التي ترسلها، والميزات التي تستخدمها.
-- بيانات التحليلات والإعلانات: معرف الإعلان، التفاعل مع الإعلانات، وقياس أداء التطبيق.''',
+                          '''- معلومات الحساب وتسجيل الدخول: الاسم، البريد الإلكتروني، صورة الملف الشخصي، رقم الهاتف، ومعرّفات مزودي تسجيل الدخول.
+- محتوى المستخدم: الرسائل، الصور، الفيديو، الصوت، المنشورات، القصص، وبيانات الغرف التي تنشئها.
+- بيانات الجهاز والتشخيص: نوع الجهاز، نظام التشغيل، اللغة، إصدار التطبيق، ومعرّفات الجلسة والأخطاء.
+- بيانات الاستخدام: التفاعل مع الغرف والألعاب والميزات والإشعارات والإعلانات.
+- بيانات الإعلانات: معرّف الإعلانات وبيانات التفاعل مع إعلانات Google AdMob وفق إعدادات الموافقة والجهاز.
+- بيانات الدعم والأمان: البلاغات، الحظر، سجلات النشاط، وبيانات منع الاحتيال.''',
                           textAlign: TextAlign.right,
                           style: TextStyle(color: Colors.white70, height: 1.5),
                         ),
@@ -106,11 +76,12 @@ class _PrivacyPageState extends State<PrivacyPage> {
                         ),
                         SizedBox(height: 6),
                         Text(
-                          '''- لتشغيل وظائف التطبيق الأساسية مثل الغرف الصوتية والمكالمات والدردشة.
-- لإدارة الحساب وتسجيل الدخول والمصادقة.
-- لإرسال الإشعارات والتنبيهات المتعلقة بالتحديثات والعروض.
-- لتحسين جودة التطبيق وتطوير الميزات.
-- لحماية التطبيق والمستخدمين من الإساءة والاحتيال.''',
+                          '''- تشغيل الحساب، الدردشة، الغرف الصوتية ومكالمات الصوت والفيديو.
+- المصادقة وتسجيل الدخول عبر البريد والهاتف وGoogle وFacebook وApple.
+- تخزين ومزامنة المحتوى والملفات والإشعارات.
+- تشخيص الأعطال وتحسين الأداء والأمان.
+- عرض الإعلانات وقياس أدائها وفق خيارات الموافقة المتاحة.
+- استقبال البلاغات وتطبيق الحظر ومكافحة الإساءة والاحتيال.''',
                           textAlign: TextAlign.right,
                           style: TextStyle(color: Colors.white70, height: 1.5),
                         ),
@@ -124,7 +95,14 @@ class _PrivacyPageState extends State<PrivacyPage> {
                         ),
                         SizedBox(height: 6),
                         Text(
-                          'يستخدم التطبيق خدمات Firebase وGoogle AdMob ومزودي خدمات ضروريين آخرين لتشغيل التحليلات والإشعارات والتخزين. لا نشارك بياناتك إلا بما يخدم تشغيل التطبيق.',
+                          '''نستخدم مزودي الخدمات التاليين:
+- Firebase: المصادقة، Firestore، Storage، قاعدة البيانات، الإشعارات، App Check، والوظائف السحابية.
+- Agora: تشغيل الصوت والفيديو في الغرف والمكالمات، وقد يعالج معرّفات الغرفة والمستخدم وحالة الاتصال.
+- Google Sign-In وFacebook Login وApple Sign-In: تسجيل الدخول عند اختيارك لها.
+- Google AdMob: عرض الإعلانات وقياسها ومعالجة معرّف الإعلانات وفق إعدادات Google.
+- WebView ومزودو المحتوى الخارجي: تشغيل بعض الألعاب أو عرض محتوى وروابط يختارها المستخدم.
+
+قد تعالج هذه الجهات البيانات على خوادم خارج بلدك وفق سياساتها وشروطها. لا نبيع بياناتك الشخصية.''',
                           textAlign: TextAlign.right,
                           style: TextStyle(color: Colors.white70, height: 1.5),
                         ),
@@ -156,10 +134,11 @@ class _PrivacyPageState extends State<PrivacyPage> {
                         ),
                         SizedBox(height: 6),
                         Text(
-                          '''- يمكنك طلب الاطلاع على بياناتك أو تعديلها.
-- يمكنك طلب حذف بياناتك من التطبيق.
-- يمكنك إيقاف الإشعارات من إعدادات التطبيق أو الجهاز.
-- يمكنك تعطيل الإعلانات المخصصة من إعدادات Google إذا كانت متاحة.''',
+                          '''- الوصول إلى بياناتك أو تصحيحها.
+- حذف الحساب والبيانات من إعدادات التطبيق، مع الاحتفاظ المحدود بما يلزم قانونيًا.
+- إيقاف الإشعارات والصلاحيات من إعدادات الجهاز.
+- التحكم في الإعلانات المخصصة من إعدادات Google أو شاشة الموافقة عند توفرها.
+- التواصل معنا عبر support@royaldoor.live لطلبات الخصوصية.''',
                           textAlign: TextAlign.right,
                           style: TextStyle(color: Colors.white70, height: 1.5),
                         ),
@@ -187,7 +166,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
                         ),
                         SizedBox(height: 6),
                         Text(
-                          'قد يتم تعديل هذه السياسة من وقت لآخر. آخر تحديث يظهر في أسفل الصفحة، واستمرارك في استخدام التطبيق يعني قبولك بالإصدار الأخير.',
+                          'نحتفظ بالبيانات ما دام الحساب فعالًا أو حسب الحاجة لتقديم الخدمة والأمان والالتزامات القانونية. قد تتغير هذه السياسة، وسنحدّث تاريخها عند التغيير.',
                           textAlign: TextAlign.right,
                           style: TextStyle(color: Colors.white70, height: 1.5),
                         ),
@@ -205,23 +184,13 @@ class _PrivacyPageState extends State<PrivacyPage> {
                         Align(
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            'آخر تحديث: أبريل 2026',
+                            'آخر تحديث: 21 أغسطس 2026',
                             style: TextStyle(color: Colors.white38, fontSize: 12),
                           ),
                         ),
                       ],
                     ),
                   ),
-                ),
-              ),
-              if (_isAdLoaded)
-                Container(
-                  alignment: Alignment.center,
-                  width: _bannerAd!.size.width.toDouble(),
-                  height: _bannerAd!.size.height.toDouble(),
-                  child: AdWidget(ad: _bannerAd!),
-                ),
-            ],
           ),
         ),
       ),
@@ -236,7 +205,8 @@ class _ContactEmail extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: () async {
-        final Uri websiteUri = Uri.parse('https://www.royaldoor.live');
+        final Uri websiteUri = Uri.parse(
+          'https://royaldoor86-e6489.web.app/privacy-policy.html');
         if (await canLaunchUrl(websiteUri)) {
           await launchUrl(websiteUri, mode: LaunchMode.externalApplication);
         }

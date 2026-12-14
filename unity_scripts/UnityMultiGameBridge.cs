@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -23,6 +24,7 @@ public class UnityMultiGameBridge : MonoBehaviour
     public string gameName = "Royal Snake";
     public string bundlePath = "";
     public string sceneName = "";
+    public List<FlutterFriendData> friends = new List<FlutterFriendData>();
 
     [Header("عناصر الواجهة (اختياري)")]
     public Text nameText;
@@ -63,8 +65,16 @@ public class UnityMultiGameBridge : MonoBehaviour
 
             if (payload != null)
             {
+                // حفظ userId إذا كان موجوداً
+                if (!string.IsNullOrEmpty(payload.userId))
+                {
+                    PlayerPrefs.SetString("currentUserId", payload.userId);
+                    Debug.Log($"UnityMultiGameBridge: Saved userId to PlayerPrefs: {payload.userId}");
+                }
+
                 playerName = string.IsNullOrEmpty(payload.name) ? "اللاعب" : payload.name;
-                profilePicUrl = payload.profilePic ?? "";
+                // Use profilePic as the primary field from Firestore
+                profilePicUrl = !string.IsNullOrEmpty(payload.profilePic) ? payload.profilePic : "";
                 currentPoints = Mathf.Max(0, payload.points);
                 entryCost = payload.entryCost > 0 ? payload.entryCost : 100;
                 winReward = payload.winReward > 0 ? payload.winReward : 200;
@@ -84,25 +94,60 @@ public class UnityMultiGameBridge : MonoBehaviour
         }
     }
 
+    public void SetFriendsFromFlutter(string jsonMessage)
+    {
+        try
+        {
+            var payload = JsonUtility.FromJson<FlutterFriendsPayload>(jsonMessage);
+            friends = payload != null && payload.friends != null
+                ? new List<FlutterFriendData>(payload.friends)
+                : new List<FlutterFriendData>();
+            Debug.Log($"UnityMultiGameBridge: Received {friends.Count} friends from Flutter");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"UnityMultiGameBridge: Failed to parse friends: {e.Message}");
+        }
+    }
+
+    public void OnInviteReceived(string jsonMessage)
+    {
+        var gameManager = GameObject.Find("GameManager");
+        if (gameManager != null)
+            gameManager.SendMessage("JoinInviteFromFlutter", jsonMessage, SendMessageOptions.DontRequireReceiver);
+    }
+
+    /// <summary>
+    /// تحديث النقاط فقط من Flutter (للمزامنة الحية)
+    /// </summary>
+    public void SetPlayerPointsFromFlutter(string pointsString)
+    {
+        if (int.TryParse(pointsString, out int points))
+        {
+            currentPoints = Mathf.Max(0, points);
+            PlayerPrefs.SetInt("playerPoints", currentPoints);
+            PlayerPrefs.Save();
+            UpdateUI();
+            Debug.Log($"UnityMultiGameBridge: Points updated from Flutter: {currentPoints}");
+        }
+        else
+        {
+            Debug.LogError($"UnityMultiGameBridge: Invalid points value: {pointsString}");
+        }
+    }
+
     /// <summary>
     /// يتم استدعاؤها عند فوز اللاعب في اللعبة لتحديث النقاط في Flutter و Firestore
     /// </summary>
     public void OnPlayerWon()
     {
-        currentPoints += winReward;
-        UpdateUI();
-        SaveToPlayerPrefs();
-
-        var message = JsonUtility.ToJson(new GameEventPayload
+        var gameManager = GameObject.Find("GameManager")?.GetComponent<GameManager>();
+        if (gameManager == null || string.IsNullOrEmpty(gameManager.ActiveMatchId))
         {
-            action = "PlayerWon",
-            gameId = gameId,
-            reward = winReward,
-            currentPoints = currentPoints
-        });
-
-        SendToFlutter(message);
-        Debug.Log($"UnityMultiGameBridge: Player WON. Sent reward {winReward} to Flutter.");
+            Debug.LogError("UnityMultiGameBridge: Cannot report win without an active match");
+            return;
+        }
+        gameManager.ReportPlayerWon(gameManager.ActiveMatchId);
     }
 
     /// <summary>
@@ -110,16 +155,13 @@ public class UnityMultiGameBridge : MonoBehaviour
     /// </summary>
     public void OnPlayerLost()
     {
-        var message = JsonUtility.ToJson(new GameEventPayload
+        var gameManager = GameObject.Find("GameManager")?.GetComponent<GameManager>();
+        if (gameManager == null || string.IsNullOrEmpty(gameManager.ActiveMatchId))
         {
-            action = "PlayerLost",
-            gameId = gameId,
-            reward = 0,
-            currentPoints = currentPoints
-        });
-
-        SendToFlutter(message);
-        Debug.Log("UnityMultiGameBridge: Player LOST.");
+            Debug.LogError("UnityMultiGameBridge: Cannot report loss without an active match");
+            return;
+        }
+        gameManager.ReportPlayerLost(gameManager.ActiveMatchId);
     }
 
     /// <summary>
@@ -190,7 +232,9 @@ public class UnityMultiGameBridge : MonoBehaviour
     [Serializable]
     private class UserDataPayload
     {
-        public string action;
+        public string type;          // "PLAYER_DATA" - التنسيق الجديد
+        public string action;        // للاستمرارية مع التنسيق القديم
+        public string userId;
         public string name;
         public string profilePic;
         public int points;
@@ -210,4 +254,18 @@ public class UnityMultiGameBridge : MonoBehaviour
         public int reward;
         public int currentPoints;
     }
+}
+
+[Serializable]
+public class FlutterFriendData
+{
+    public string userId;
+    public string name;
+    public string profilePic;
+}
+
+[Serializable]
+public class FlutterFriendsPayload
+{
+    public FlutterFriendData[] friends;
 }

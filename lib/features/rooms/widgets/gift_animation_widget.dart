@@ -55,6 +55,10 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
     return u.endsWith('.mp4') || u.endsWith('.mov') || u.endsWith('.webm');
   }
 
+  bool get _isGiftVideo => widget.giftType == 'video' ||
+      (widget.giftVideoUrl?.isNotEmpty ?? false) ||
+      _isVideo(_effectiveMediaUrl);
+
   bool _isGif(String url) {
     final u = url.toLowerCase();
     return u.endsWith('.gif');
@@ -65,15 +69,18 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
     super.initState();
 
     _mainController = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1000));
+        vsync: this, duration: const Duration(milliseconds: 500));
     _opacityAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
         CurvedAnimation(parent: _mainController, curve: Curves.easeIn));
 
     final mediaUrl = _effectiveMediaUrl;
-    final isVideo = widget.giftType == 'video' || _isVideo(mediaUrl);
+    final isVideo = _isGiftVideo;
 
-    // تايمر أمان عام لضمان اختفاء الهدية مهما حدث في التحميل
-    _startDisplayTimer(const Duration(seconds: 20));
+    // بدء الأنيميشن فوراً بدون انتظار التحميل
+    _mainController.forward();
+
+    // يبقى الفيديو مفتوحًا حتى يختار المستخدم تخطيه.
+    if (!isVideo) _startDisplayTimer(const Duration(seconds: 20));
 
     if (isVideo && mediaUrl.isNotEmpty) {
       _videoController = VideoPlayerController.networkUrl(Uri.parse(mediaUrl))
@@ -82,33 +89,27 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
 
           setState(() {});
           _videoController?.setVolume(1.0);
-          _videoController?.setLooping(false);
+          _videoController?.setLooping(true);
+          _videoController?.addListener(_restartVideoIfEnded);
           _videoController?.play();
 
-          // نبدأ التايمر فقط بعد تشغيل الفيديو بنجاح
-          if (!_isClosing) {
-            _timerStarted = true;
-            final rawDuration =
-                _videoController?.value.duration ?? const Duration(seconds: 8);
-            final videoDuration = rawDuration > Duration.zero
-                ? rawDuration
-                : const Duration(seconds: 8);
-
-            // وقت عرض الفيديو + 3 ثواني
-            _startDisplayTimer(videoDuration + const Duration(seconds: 3));
-          }
         }).catchError((error) {
           debugPrint("Video initialization error: $error");
-          if (mounted && !_timerStarted) {
-            _startDisplayTimer(const Duration(seconds: 8));
-          }
         });
     } else {
       _playGiftSound();
       // للصور والـ GIF، سيتم تحديث التايمر في imageBuilder
     }
+  }
 
-    _mainController.forward();
+  void _restartVideoIfEnded() {
+    final controller = _videoController;
+    if (controller != null && controller.value.isInitialized &&
+        controller.value.position >= controller.value.duration &&
+        !_isClosing) {
+      controller.seekTo(Duration.zero);
+      controller.play();
+    }
   }
 
   void _finishAnimation() {
@@ -143,6 +144,7 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
   void dispose() {
     _displayTimer?.cancel();
     _mainController.dispose();
+    _videoController?.removeListener(_restartVideoIfEnded);
     _videoController?.dispose();
     _audioPlayer.dispose();
     super.dispose();
@@ -188,7 +190,7 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
               builder: (context, child) {
                 final mediaUrl = _effectiveMediaUrl;
                 final isVideo =
-                    widget.giftType == 'video' || _isVideo(mediaUrl);
+                    _isGiftVideo;
                 return Opacity(
                   opacity: _opacityAnimation.value,
                   child: isVideo
@@ -250,6 +252,29 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
             ),
           ),
           // معلومات الهدية بتصميم ناعم وعصري
+          Positioned(
+            top: 45,
+            right: 20,
+            child: FadeTransition(
+              opacity: _opacityAnimation,
+              child: Builder(
+                builder: (context) {
+                  final isVideo = _isGiftVideo;
+                  if (!isVideo) return const SizedBox.shrink();
+                  return TextButton(
+                    onPressed: _finishAnimation,
+                    style: TextButton.styleFrom(
+                      backgroundColor: Colors.black.withValues(alpha: 0.35),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                    ),
+                    child: const Text('تخطي', style: TextStyle(fontSize: 11)),
+                  );
+                },
+              ),
+            ),
+          ),
           Positioned(
             bottom: 50,
             left: 20,

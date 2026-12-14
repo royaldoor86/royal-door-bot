@@ -45,12 +45,12 @@ class _RoomReportSheetState extends State<RoomReportSheet> {
         'reporterId': user.uid,
         'reporterName': user.displayName ?? 'مستخدم',
         'targetId': widget.roomId,
-        'targetType': 'room',
+        'type': 'room',
         'targetName': widget.roomName,
         'reason': _selectedReason,
-        'details': _reasonController.text.trim(),
-        'timestamp': FieldValue.serverTimestamp(),
-        'status': 'pending',
+        'description': _reasonController.text.trim(),
+        'createdAt': FieldValue.serverTimestamp(),
+        'status': 'new',
       });
 
       if (mounted) {

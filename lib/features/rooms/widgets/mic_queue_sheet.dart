@@ -52,17 +52,24 @@ class MicQueueSheet extends StatelessWidget {
                   child: const Icon(Icons.mic_external_on_rounded, color: AppTheme.royalGold, size: 24),
                 ),
                 const SizedBox(width: 15),
-                const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('قائمة الانتظار الملكية',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold)),
-                    Text('تحكم في طابور المايك بذكاء',
-                        style: TextStyle(color: Colors.white38, fontSize: 11)),
-                  ],
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('قائمة الانتظار الملكية',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold)),
+                      Text('تحكم في طابور المايك بذكاء',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white38, fontSize: 11)),
+                    ],
+                  ),
                 ),
                 const Spacer(),
                 if (hasPower)
@@ -77,7 +84,8 @@ class MicQueueSheet extends StatelessWidget {
           ),
           const Divider(color: Colors.white10, height: 1),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
+            child: hasPower
+                ? StreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('rooms')
                   .doc(roomId)
@@ -104,7 +112,13 @@ class MicQueueSheet extends StatelessWidget {
                   },
                 );
               },
-            ),
+                )
+                : const Center(
+                    child: Text(
+                      'طلبات المايك متاحة لمديري الغرفة فقط',
+                      style: TextStyle(color: Colors.white38),
+                    ),
+                  ),
           ),
         ],
       ),
@@ -134,9 +148,10 @@ class MicQueueSheet extends StatelessWidget {
   }
 
   Widget _buildEmptyState() {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
         Container(
           padding: const EdgeInsets.all(30),
           decoration: BoxDecoration(
@@ -151,14 +166,20 @@ class MicQueueSheet extends StatelessWidget {
         const SizedBox(height: 8),
         const Text('سيظهر المستخدمون هنا عند طلبهم صعود المايك',
             style: TextStyle(color: Colors.white12, fontSize: 12)),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _buildRequestItem(BuildContext context, Map<String, dynamic> data) {
     final userId = data['userId'] ?? '';
     final name = data['name'] ?? 'مستخدم ملكي';
-    final photoUrl = data['photoUrl'] ?? '';
+    final rawPhotoUrl = data['photoUrl']?.toString() ?? '';
+    final photoUri = Uri.tryParse(rawPhotoUrl);
+    final photoUrl = photoUri != null &&
+        (photoUri.scheme == 'http' || photoUri.scheme == 'https')
+      ? rawPhotoUrl
+      : '';
     final Timestamp? ts = data['timestamp'] as Timestamp?;
     final timeStr = ts != null ? intl.DateFormat('HH:mm').format(ts.toDate()) : 'الآن';
 
@@ -174,7 +195,8 @@ class MicQueueSheet extends StatelessWidget {
         child: Material(
           color: Colors.transparent,
           child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 6),
+            dense: true,
             leading: Stack(
               children: [
                 Container(
@@ -253,19 +275,21 @@ class MicQueueSheet extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(15),
-      child: Column(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.15),
               shape: BoxShape.circle,
             ),
-            child: Icon(icon, color: color, size: 22),
+            child: Icon(icon, color: color, size: 18),
           ),
-          const SizedBox(height: 4),
-          Text(label, style: TextStyle(color: color, fontSize: 9, fontWeight: FontWeight.bold)),
+          const SizedBox(width: 4),
+          Text(label,
+              style: TextStyle(
+                  color: color, fontSize: 9, fontWeight: FontWeight.bold)),
         ],
       ),
     );

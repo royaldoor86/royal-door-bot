@@ -41,17 +41,20 @@ class VIPService {
       if (!userDoc.exists) throw Exception('المستخدم غير موجود');
 
       final userData = userDoc.data();
-      final currentGems =
-          (userData?['rewardGems'] ?? userData?['harvestWallet'] ?? 0)
-              .toDouble();
+        final currentGems = (userData?['rewardGems'] ??
+            userData?['harvest_wallet'] ??
+            userData?['points'] ??
+            0)
+          .toDouble();
 
       if (currentGems < package.price) {
-        throw Exception('رصيد الجواهر غير كافٍ');
+        throw Exception('رصيد النقاط غير كافٍ');
       }
 
       // خصم المبلغ
       transaction.update(userRef, {
         'rewardGems': FieldValue.increment(-package.price),
+        'harvest_wallet': FieldValue.increment(-package.price),
         'harvestWallet': FieldValue.increment(-package.price), // للتوافقية
       });
 
@@ -59,6 +62,9 @@ class VIPService {
       final expiresAt =
           DateTime.now().add(Duration(days: package.durationDays));
       transaction.update(userRef, {
+        'vipRank': package.level.name,
+        'vipExpiryDate': Timestamp.fromDate(expiresAt),
+        'isVIP': true,
         'vip_status': {
           'level': package.level.name,
           'activatedAt': FieldValue.serverTimestamp(),

@@ -9,6 +9,7 @@ import 'dart:io'; // flutter_ignore: dart_io_import.
 import 'package:file_picker/file_picker.dart' as file_picker;
 import 'package:flutter_image_compress_common/flutter_image_compress_common.dart' as flutter_image_compress_common;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart' as flutter_local_notifications;
+import 'package:geolocator_android/geolocator_android.dart' as geolocator_android;
 import 'package:google_sign_in_android/google_sign_in_android.dart' as google_sign_in_android;
 import 'package:image_picker_android/image_picker_android.dart' as image_picker_android;
 import 'package:local_auth_android/local_auth_android.dart' as local_auth_android;
@@ -22,6 +23,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart' as webview
 import 'package:file_picker/file_picker.dart' as file_picker;
 import 'package:flutter_image_compress_common/flutter_image_compress_common.dart' as flutter_image_compress_common;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart' as flutter_local_notifications;
+import 'package:geolocator_apple/geolocator_apple.dart' as geolocator_apple;
 import 'package:google_sign_in_ios/google_sign_in_ios.dart' as google_sign_in_ios;
 import 'package:image_picker_ios/image_picker_ios.dart' as image_picker_ios;
 import 'package:local_auth_darwin/local_auth_darwin.dart' as local_auth_darwin;
@@ -38,6 +40,7 @@ import 'package:file_picker/file_picker.dart' as file_picker;
 import 'package:file_selector_linux/file_selector_linux.dart' as file_selector_linux;
 import 'package:flutter_keyboard_visibility_linux/flutter_keyboard_visibility_linux.dart' as flutter_keyboard_visibility_linux;
 import 'package:flutter_local_notifications_linux/flutter_local_notifications_linux.dart' as flutter_local_notifications_linux;
+import 'package:geolocator_linux/geolocator_linux.dart' as geolocator_linux;
 import 'package:image_picker_linux/image_picker_linux.dart' as image_picker_linux;
 import 'package:package_info_plus/package_info_plus.dart' as package_info_plus;
 import 'package:path_provider_linux/path_provider_linux.dart' as path_provider_linux;
@@ -53,6 +56,7 @@ import 'package:file_selector_macos/file_selector_macos.dart' as file_selector_m
 import 'package:flutter_image_compress_macos/flutter_image_compress_macos.dart' as flutter_image_compress_macos;
 import 'package:flutter_keyboard_visibility_macos/flutter_keyboard_visibility_macos.dart' as flutter_keyboard_visibility_macos;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart' as flutter_local_notifications;
+import 'package:geolocator_apple/geolocator_apple.dart' as geolocator_apple;
 import 'package:google_sign_in_ios/google_sign_in_ios.dart' as google_sign_in_ios;
 import 'package:image_picker_macos/image_picker_macos.dart' as image_picker_macos;
 import 'package:local_auth_darwin/local_auth_darwin.dart' as local_auth_darwin;
@@ -109,6 +113,15 @@ class _PluginRegistrant {
       } catch (err) {
         print(
           '`flutter_local_notifications` threw an error: $err. '
+          'The app may not function as expected until you remove this plugin from pubspec.yaml'
+        );
+      }
+
+      try {
+        geolocator_android.GeolocatorAndroid.registerWith();
+      } catch (err) {
+        print(
+          '`geolocator_android` threw an error: $err. '
           'The app may not function as expected until you remove this plugin from pubspec.yaml'
         );
       }
@@ -227,6 +240,15 @@ class _PluginRegistrant {
       } catch (err) {
         print(
           '`flutter_local_notifications` threw an error: $err. '
+          'The app may not function as expected until you remove this plugin from pubspec.yaml'
+        );
+      }
+
+      try {
+        geolocator_apple.GeolocatorApple.registerWith();
+      } catch (err) {
+        print(
+          '`geolocator_apple` threw an error: $err. '
           'The app may not function as expected until you remove this plugin from pubspec.yaml'
         );
       }
@@ -377,6 +399,15 @@ class _PluginRegistrant {
       }
 
       try {
+        geolocator_linux.GeolocatorLinux.registerWith();
+      } catch (err) {
+        print(
+          '`geolocator_linux` threw an error: $err. '
+          'The app may not function as expected until you remove this plugin from pubspec.yaml'
+        );
+      }
+
+      try {
         image_picker_linux.ImagePickerLinux.registerWith();
       } catch (err) {
         print(
@@ -508,6 +539,15 @@ class _PluginRegistrant {
       } catch (err) {
         print(
           '`flutter_local_notifications` threw an error: $err. '
+          'The app may not function as expected until you remove this plugin from pubspec.yaml'
+        );
+      }
+
+      try {
+        geolocator_apple.GeolocatorApple.registerWith();
+      } catch (err) {
+        print(
+          '`geolocator_apple` threw an error: $err. '
           'The app may not function as expected until you remove this plugin from pubspec.yaml'
         );
       }

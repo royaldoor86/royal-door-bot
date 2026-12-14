@@ -84,9 +84,9 @@ class AllianceModel {
   }
 
   // حساب الموارد المشتركة
-  int get totalSharedGems => sharedResources['gems'] ?? 0;
+  int get totalSharedGems => sharedResources['points'] ?? 0;
   int get totalSharedStars => sharedResources['stars'] ?? 0;
-  int get totalSharedCoins => sharedResources['coins'] ?? 0;
+  int get totalSharedCoins => sharedResources['stars'] ?? 0;
 
   // الفوائد الافتراضية حسب نوع التحالف
   static Map<String, dynamic> getDefaultBenefits(String allianceType) {

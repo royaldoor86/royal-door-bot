@@ -220,7 +220,7 @@ class _MemberRanksPageState extends State<MemberRanksPage> {
       'daily_bonus': '🎁 مكافأة يومية',
       'exclusive_badge': '🏅 شارة حصرية',
       'war_bonus': '⚔️ مكافأة حرب',
-      'vip_chat': '💎 دردشة VIP',
+      'vip_chat': '🍎 دردشة VIP',
       'royal_perks': '👑 مزايا ملكية',
     };
 
@@ -331,7 +331,7 @@ class _MemberRanksPageState extends State<MemberRanksPage> {
       'manage_wars': '⚔️ إدارة الحروب',
       'promote_members': '⬆️ ترقية أعضاء',
       'manage_perks': '🎁 إدارة المزايا',
-      'vip_chat': '💎 دردشة VIP',
+      'vip_chat': '🍎 دردشة VIP',
       'edit_settings': '⚙️ تعديل الإعدادات',
       'royal_perks': '👑 مزايا ملكية',
     };
@@ -393,8 +393,8 @@ class _MemberRanksPageState extends State<MemberRanksPage> {
           runSpacing: 8,
           children: rewards.entries.map((entry) {
             String label = '';
-            if (entry.key.contains('gems')) {
-              label = '💎 ${entry.value} جوهرة';
+            if (entry.key.contains('points')) {
+              label = '🍎 ${entry.value} نقطة';
             } else if (entry.key.contains('stars'))
               label = '⭐ ${entry.value} نجمة';
             else if (entry.key.contains('bonus'))

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../features/voice_room_page.dart';
 import 'firestore_service.dart';
 
@@ -27,7 +28,7 @@ class RoomNavigationService {
     final String? roomImage = room['roomImage'] ?? room['image'];
     final String ownerId = room['ownerId'] ?? '';
     final String? password = room['password']?.toString();
-    final int membershipFee = room['membershipFee'] ?? 0;
+    final int entryPoints = room['entryPoints'] ?? 0;
 
     if (roomId.isNotEmpty) {
       await FirestoreService().trackRoomVisit(userId: user.uid, roomId: roomId);
@@ -67,9 +68,9 @@ class RoomNavigationService {
         .doc(user.uid)
         .get();
 
-    if (!memberDoc.exists && membershipFee > 0) {
-      final bool? paid = await _showMembershipFeeDialog(
-          context, roomId, roomName, membershipFee, userData, ownerId);
+    if (!memberDoc.exists && entryPoints > 0) {
+        final bool? paid = await _showEntryPointsDialog(
+          context, roomId, entryPoints, userData);
       if (paid != true) return;
     }
 
@@ -82,22 +83,20 @@ class RoomNavigationService {
     }
   }
 
-  static Future<bool?> _showMembershipFeeDialog(
+  static Future<bool?> _showEntryPointsDialog(
       BuildContext context,
       String roomId,
-      String roomName,
       int fee,
-      Map<String, dynamic> userData,
-      String ownerId) {
+      Map<String, dynamic> userData) {
     return showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A2E),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('رسوم العضوية 💎',
+        title: const Text('نقاط الدخول',
             style: TextStyle(color: Colors.white, fontSize: 18)),
         content: Text(
-            'تتطلب هذه الغرفة رسوم عضوية قدرها $fee جوهرة للانضمام.\nرصيدك الحالي: ${userData['gems'] ?? 0}',
+            'تتطلب هذه الغرفة $fee نقطة دخول مجانية مكتسبة للانضمام.\nرصيدك الحالي: ${userData['points'] ?? 0}',
             style: const TextStyle(color: Colors.white70, fontSize: 14)),
         actions: [
           TextButton(
@@ -107,42 +106,19 @@ class RoomNavigationService {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.cyan),
             onPressed: () async {
-              final int currentGems = (userData['gems'] ?? 0).toInt();
+              final int currentGems = (userData['points'] ?? 0).toInt();
               if (currentGems < fee) {
                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('رصيد الجواهر غير كافٍ ❌'),
+                    content: Text('رصيد النقاط غير كافٍ ❌'),
                     backgroundColor: Colors.redAccent));
                 return;
               }
 
               try {
-                final user = FirebaseAuth.instance.currentUser!;
-                // خصم الجواهر وإضافة العضوية
-                await FirebaseFirestore.instance.runTransaction((tx) async {
-                  tx.update(
-                      FirebaseFirestore.instance
-                          .collection('users')
-                          .doc(user.uid),
-                      {'gems': FieldValue.increment(-fee)});
-
-                  // إضافة الجواهر لمالك الغرفة (بعد خصم عمولة بسيطة مثلاً أو كاملة)
-                  tx.update(
-                      FirebaseFirestore.instance
-                          .collection('users')
-                          .doc(ownerId),
-                      {'gems': FieldValue.increment(fee)});
-
-                  tx.set(
-                      FirebaseFirestore.instance
-                          .collection('rooms')
-                          .doc(roomId)
-                          .collection('members')
-                          .doc(user.uid),
-                      {
-                        'joinedAt': FieldValue.serverTimestamp(),
-                        'role': 'member'
-                      });
-                });
+                // خصم نقاط الدخول وتسجيل العضوية يتمان في السيرفر
+                await FirebaseFunctions.instance
+                    .httpsCallable('payRoomEntryFee')
+                    .call({'roomId': roomId});
                 if (context.mounted) Navigator.pop(context, true);
               } catch (e) {
                 if (context.mounted) {
@@ -152,7 +128,7 @@ class RoomNavigationService {
                 }
               }
             },
-            child: const Text('دفع ودخول', style: TextStyle(color: Colors.black)),
+            child: const Text('تسجيل النقاط والدخول', style: TextStyle(color: Colors.black)),
           ),
         ],
       ),

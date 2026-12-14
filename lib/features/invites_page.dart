@@ -5,7 +5,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/foundation.dart';
 import '../services/firestore_service.dart';
-import '../services/telegram_web_app_service.dart';
 import '../models/user_model.dart';
 import '../app_theme.dart';
 import '../theme/design_tokens.dart';
@@ -24,7 +23,7 @@ class _InvitesPageState extends State<InvitesPage> {
   // الحصول على رتبة السفير بناءً على عدد المدعوين
   String _getAmbassadorRank(int count) {
     if (count >= 100) return "سفير ملكي فوق العادة 👑";
-    if (count >= 50) return "سفير ماسي 💎";
+    if (count >= 50) return "سفير ماسي 🍎";
     if (count >= 20) return "سفير ذهبي 🥇";
     if (count >= 5) return "سفير فضي 🥈";
     return "سفير ملكي ناشئ 🌱";
@@ -44,27 +43,20 @@ class _InvitesPageState extends State<InvitesPage> {
   }
 
   void _shareInvite(String code, String name) {
-    // If running in Telegram Web App, use Telegram sharing
-    if (kIsWeb && TelegramWebAppService.isTelegramWebApp()) {
-      TelegramWebAppService.shareFriendInvite(code);
-      return;
-    }
-    
-    // Otherwise use regular share
     final String shareMessage = '''
 👑 دعوة ملكية خاصة من [$name] 👑
 
 انضم الآن إلى "رويال دور" - المجتمع الأكثر رقياً للأصوات والنخبة!
 
 🎁 مكافأة انضمام حصرية لك:
-✅ 5 جوهرة ملكية 💎
-✅ 5 كوينز ملكي 💰
+✅ 5 نقطة ملكية 🍎
+✅ 5 نجوم ملكي ⭐
 
 استخدم كود الدعوة الخاص بي عند التسجيل:
 📌 الكود: $code
 
 🔗 حمل التطبيق الآن وابدأ رحلتك الملكية:
-https://royaldur.com/app
+https://play.google.com/store/apps/details?id=com.royaldoor.live
 ''';
 
     Share.share(
@@ -95,8 +87,10 @@ https://royaldur.com/app
 
             // قراءة البيانات الحقيقية من المستند
             int invitedCount = userData.agentData?['invitedCount'] ?? 0;
-            int totalGems =
+            int totalPoints =
                 (userData.agentData?['referralEarnings'] ?? 0).toInt();
+            int totalStars =
+              (userData.agentData?['referralStars'] ?? invitedCount * 5).toInt();
             String myCode = userData.royalId;
 
             return Scaffold(
@@ -132,7 +126,7 @@ https://royaldur.com/app
                       const SizedBox(height: 120),
                       _buildProfileHeader(userData, invitedCount),
                       const SizedBox(height: 40),
-                      _buildStatsGrid(invitedCount, totalGems),
+                      _buildStatsGrid(invitedCount, totalPoints, totalStars),
                       const SizedBox(height: 30),
                       _buildInviteCodeSection(myCode),
                       const SizedBox(height: 40),
@@ -240,7 +234,7 @@ https://royaldur.com/app
     );
   }
 
-  Widget _buildStatsGrid(int count, int gems) {
+  Widget _buildStatsGrid(int count, int points, int stars) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Row(
@@ -249,13 +243,13 @@ https://royaldur.com/app
               child: _statCard('أصدقاء الدعوة', count.toString(),
                   Icons.group_add, Colors.blueAccent)),
           const SizedBox(width: 15),
-          Expanded(
-              child: _statCard('أرباح الجواهر', gems.toString(),
-                  Icons.diamond_rounded, Colors.cyanAccent)),
+            Expanded(
+              child: _statCard('مكافأة النقاط', points.toString(),
+                  Icons.circle_rounded, Colors.cyanAccent)),
           const SizedBox(width: 15),
-          Expanded(
-              child: _statCard('أرباح الكوينز', (count * 5).toString(),
-                  Icons.monetization_on, Colors.orangeAccent)),
+            Expanded(
+                  child: _statCard('مكافأة النجوم', stars.toString(),
+                  Icons.stars_rounded, Colors.orangeAccent)),
         ],
       ),
     );
@@ -320,7 +314,7 @@ https://royaldur.com/app
           ),
           const SizedBox(height: 10),
           const Text(
-              'شارك هذا الكود مع أصدقائك للحصول على 5 جواهر و 5 كوينز عن كل عملية تسجيل',
+              'شارك هذا الكود مع أصدقائك للحصول على 5 نقاط و 5 نجوم عن كل عملية تسجيل',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white24, fontSize: 11)),
         ],
@@ -482,7 +476,7 @@ https://royaldur.com/app
                       decoration: BoxDecoration(
                           color: Colors.green.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(10)),
-                      child: const Text('+5 💎 +5 💰',
+                      child: const Text('+5 🍎 +5 ⭐',
                           style: TextStyle(
                               color: Colors.greenAccent,
                               fontSize: 12,

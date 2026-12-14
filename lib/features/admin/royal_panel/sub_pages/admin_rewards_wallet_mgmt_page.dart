@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class AdminHarvestWalletMgmtPage extends StatefulWidget {
   const AdminHarvestWalletMgmtPage({super.key});
@@ -16,6 +18,42 @@ class _AdminHarvestWalletMgmtPageState
   final Color bgColor = const Color(0xFF0A1F1C);
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  bool _canResetWallet = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOwnerPermission();
+  }
+
+  Future<void> _loadOwnerPermission() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final uid = user.uid;
+    final snapshot = await _db.collection('users').doc(uid).get();
+    final data = snapshot.data() ?? <String, dynamic>{};
+    if (!mounted) return;
+    const allowedRoles = [
+      'admin',
+      'owner',
+      'developer',
+      'manager',
+      'super_admin',
+    ];
+    const allowedEmails = {
+      'royaldoor86@gmail.com',
+      'doorty86@gmail.com',
+      'amjidhadi96@gmail.com',
+      'shahadhadi.h@gmail.com',
+    };
+    final email = user.email?.toLowerCase() ?? '';
+    setState(() {
+      _canResetWallet = data['isAdmin'] == true ||
+          data['isOwner'] == true ||
+          allowedRoles.contains(data['role']?.toString() ?? '') ||
+          allowedEmails.contains(email);
+    });
+  }
 
   @override
   void dispose() {
@@ -31,7 +69,7 @@ class _AdminHarvestWalletMgmtPageState
         backgroundColor: bgColor,
         appBar: AppBar(
           backgroundColor: const Color(0xFF051211),
-          title: Text('شحن وتعديل أرصدة الرعية',
+          title: Text('محفظة الولاء الملكي',
               style: TextStyle(color: goldColor, fontWeight: FontWeight.bold)),
           actions: [
             IconButton(
@@ -72,13 +110,8 @@ class _AdminHarvestWalletMgmtPageState
               itemBuilder: (context, index) {
                 final userDoc = users[index];
                 final data = userDoc.data() as Map<String, dynamic>;
-
-                final stars = _parseDouble(data['stars'] ?? data['coins'] ?? 0);
-                final gems = _parseDouble(data['gems'] ?? 0);
-                final rewardGems = _parseDouble(
-                    data['rewardGems'] ?? data['harvest_wallet'] ?? 0);
-                final rewardStars = _parseDouble(
-                    data['rewardStars'] ?? data['harvest_stars_wallet'] ?? 0);
+                final loyaltyGems = _parseDouble(data['loyaltyGems']);
+                final loyaltyDinar = _parseDouble(data['loyaltyDinarBalance']);
 
                 return Container(
                   margin: const EdgeInsets.only(bottom: 12),
@@ -118,27 +151,42 @@ class _AdminHarvestWalletMgmtPageState
                           spacing: 10,
                           runSpacing: 4,
                           children: [
-                            _miniStat(Icons.stars,
-                                "${stars.toStringAsFixed(0)} ⭐", Colors.amber),
-                            _miniStat(Icons.diamond,
-                                "${gems.toStringAsFixed(0)} 💎", Colors.cyan),
                             _miniStat(
-                                Icons.account_balance_wallet,
-                                "${rewardGems.toStringAsFixed(0)} 💎",
-                                Colors.greenAccent),
+                                Icons.diamond,
+                                "${loyaltyGems.toStringAsFixed(0)} جوهرة",
+                                Colors.amberAccent),
                             _miniStat(
-                                Icons.star,
-                                "${rewardStars.toStringAsFixed(0)} ⭐",
-                                Colors.orangeAccent),
+                                Icons.currency_exchange,
+                                "${loyaltyDinar.toStringAsFixed(0)} د.ع",
+                                Colors.lightGreenAccent),
                           ],
                         ),
                       ],
                     ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.add_circle_outline_rounded,
-                          color: Colors.greenAccent, size: 32),
-                      onPressed: () => _showAdjustDialog(
-                          userDoc.id, data['name'] ?? 'مستخدم', data),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_canResetWallet)
+                          IconButton(
+                            tooltip: 'تصفير محفظة الولاء',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.restart_alt_rounded,
+                                color: Colors.redAccent, size: 25),
+                            onPressed: () => _confirmResetLoyaltyWallet(
+                              userDoc.id,
+                              data['name']?.toString() ?? 'مستخدم',
+                              data,
+                            ),
+                          ),
+                        IconButton(
+                          tooltip: 'شحن أو خصم الولاء',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.add_circle_outline_rounded,
+                              color: Colors.greenAccent, size: 30),
+                          onPressed: () => _showAdjustDialog(
+                              userDoc.id, data['name'] ?? 'مستخدم', data),
+                        ),
+                      ],
                     ),
                   ),
                 );
@@ -163,6 +211,71 @@ class _AdminHarvestWalletMgmtPageState
                 fontWeight: FontWeight.bold)),
       ],
     );
+  }
+
+  Future<void> _confirmResetLoyaltyWallet(
+    String userId,
+    String userName,
+    Map<String, dynamic> userData,
+  ) async {
+    final currentGems = _parseDouble(userData['loyaltyGems']);
+    final currentDinar = _parseDouble(userData['loyaltyDinarBalance']);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF0F1B25),
+        title: const Text(
+          'تصفير محفظة الولاء؟',
+          style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          'سيتم تصفير جواهر الولاء (${currentGems.toStringAsFixed(0)}) والدينار (${currentDinar.toStringAsFixed(0)}) للمستخدم $userName، وإنهاء باقاته النشطة مع حفظها في السجل. لا يمكن التراجع عن العملية.',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            icon: const Icon(Icons.restart_alt_rounded),
+            label: const Text('تصفير المحفظة'),
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(
+        child: CircularProgressIndicator(color: Colors.amberAccent),
+      ),
+    );
+    try {
+      final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('adminResetLoyaltyData')
+          .call(<String, dynamic>{'userId': userId});
+      if (!mounted) return;
+      Navigator.pop(context);
+      final data = Map<String, dynamic>.from(result.data as Map);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+          'تم التصفير. أُنهيت ${data['deletedPackages'] ?? 0} باقة نشطة وأُرسل إشعار للمستخدم.',
+        ),
+        backgroundColor: Colors.green,
+      ));
+    } catch (error) {
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('تعذر تصفير الولاء: $error'),
+        backgroundColor: Colors.redAccent,
+      ));
+    }
   }
 
   void _showSearchDialog() {
@@ -212,8 +325,9 @@ class _AdminHarvestWalletMgmtPageState
       String userId, String userName, Map<String, dynamic> userData) {
     final amountController = TextEditingController();
     final reasonController = TextEditingController();
-    String selectedWallet = 'stars'; // stars, gems, rewardGems, rewardStars
+    String selectedWallet = 'loyaltyGems';
     String operationType = 'increase'; // increase, decrease
+    bool isSubmitting = false;
 
     showDialog(
       context: context,
@@ -222,22 +336,12 @@ class _AdminHarvestWalletMgmtPageState
           double currentBalance = 0;
           String currencyName = "";
 
-          if (selectedWallet == 'stars') {
-            currentBalance =
-                _parseDouble(userData['stars'] ?? userData['coins'] ?? 0);
-            currencyName = "نجمة ⭐";
-          } else if (selectedWallet == 'gems') {
-            currentBalance = _parseDouble(userData['gems'] ?? 0);
-            currencyName = "جوهرة 💎";
-          } else if (selectedWallet == 'rewardGems') {
-            currentBalance = _parseDouble(
-                userData['rewardGems'] ?? userData['harvest_wallet'] ?? 0);
-            currencyName = "جوهرة ملكية 💎";
-          } else if (selectedWallet == 'rewardStars') {
-            currentBalance = _parseDouble(userData['rewardStars'] ??
-                userData['harvest_stars_wallet'] ??
-                0);
-            currencyName = "نجمة ملكية ⭐";
+          if (selectedWallet == 'loyaltyDinar') {
+            currentBalance = _parseDouble(userData['loyaltyDinarBalance'] ?? 0);
+            currencyName = "د.ع الولاء";
+          } else if (selectedWallet == 'loyaltyGems') {
+            currentBalance = _parseDouble(userData['loyaltyGems'] ?? 0);
+            currencyName = "جوهرة الولاء";
           }
 
           return AlertDialog(
@@ -246,7 +350,7 @@ class _AdminHarvestWalletMgmtPageState
                 borderRadius: BorderRadius.circular(25),
                 side: BorderSide(color: goldColor, width: 0.5)),
             title: Text(
-              'شحن حساب: $userName',
+              'محفظة الولاء الملكي: $userName',
               style: TextStyle(
                   color: goldColor, fontSize: 16, fontWeight: FontWeight.bold),
               textAlign: TextAlign.center,
@@ -260,13 +364,12 @@ class _AdminHarvestWalletMgmtPageState
                     runSpacing: 5,
                     alignment: WrapAlignment.center,
                     children: [
-                      _choiceChip('نجوم', 'stars', selectedWallet,
+                      _choiceChip('جواهر الولاء', 'loyaltyGems', selectedWallet,
                           (v) => dialogSetState(() => selectedWallet = v)),
-                      _choiceChip('جواهر', 'gems', selectedWallet,
-                          (v) => dialogSetState(() => selectedWallet = v)),
-                      _choiceChip('جواهر ملكية', 'rewardGems', selectedWallet,
-                          (v) => dialogSetState(() => selectedWallet = v)),
-                      _choiceChip('نجوم ملكية', 'rewardStars', selectedWallet,
+                      _choiceChip(
+                          'دينار الولاء',
+                          'loyaltyDinar',
+                          selectedWallet,
                           (v) => dialogSetState(() => selectedWallet = v)),
                     ],
                   ),
@@ -275,7 +378,7 @@ class _AdminHarvestWalletMgmtPageState
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       _opBtn(
-                          'شحن رصيد',
+                          'شحن',
                           'increase',
                           operationType,
                           Colors.green,
@@ -283,7 +386,7 @@ class _AdminHarvestWalletMgmtPageState
                               dialogSetState(() => operationType = 'increase')),
                       const SizedBox(width: 10),
                       _opBtn(
-                          'خصم رصيد',
+                          'خصم',
                           'decrease',
                           operationType,
                           Colors.red,
@@ -308,8 +411,8 @@ class _AdminHarvestWalletMgmtPageState
                           const TextStyle(color: Colors.white38, fontSize: 12),
                       border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(15)),
-                      prefixIcon: const Icon(Icons.monetization_on_rounded,
-                          color: Colors.amber),
+                      prefixIcon:
+                          const Icon(Icons.stars_rounded, color: Colors.amber),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -333,85 +436,75 @@ class _AdminHarvestWalletMgmtPageState
                   child: const Text('إلغاء',
                       style: TextStyle(color: Colors.white24))),
               ElevatedButton(
-                onPressed: () async {
-                  final amt =
-                      double.tryParse(amountController.text.trim())?.abs() ?? 0;
-                  if (amt <= 0) {
-                    return;
-                  }
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        final amt =
+                            double.tryParse(amountController.text.trim());
+                        if (amt == null ||
+                            !amt.isFinite ||
+                            amt <= 0 ||
+                            amt % 1 != 0) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+                            content: Text('أدخل مبلغاً صحيحاً كاملاً أكبر من صفر'),
+                          ));
+                          return;
+                        }
 
-                  final finalAdjustment =
-                      operationType == 'increase' ? amt : -amt;
+                        final operation = operationType;
+                        dialogSetState(() => isSubmitting = true);
+                        try {
+                          final callable = FirebaseFunctions.instanceFor(
+                                  region: 'us-central1')
+                              .httpsCallable('adjustLoyaltyWallet');
+                          await callable.call(<String, dynamic>{
+                            'userId': userId,
+                            'wallet': selectedWallet == 'loyaltyGems'
+                                ? 'gems'
+                                : 'dinar',
+                            'operation': operation,
+                            'amount': amt,
+                            'reason': reasonController.text.trim().isEmpty
+                                ? 'تعديل إداري من الديوان الملكي'
+                                : reasonController.text.trim(),
+                          });
 
-                  try {
-                    await _db.runTransaction((transaction) async {
-                      final userRef = _db.collection('users').doc(userId);
-
-                      Map<String, dynamic> updates = {
-                        selectedWallet: FieldValue.increment(finalAdjustment),
-                      };
-
-                      if (selectedWallet == 'stars') {
-                        updates['coins'] =
-                            FieldValue.increment(finalAdjustment);
-                      }
-
-                      // للتوافق مع الحقول القديمة
-                      if (selectedWallet == 'rewardGems') {
-                        updates['harvest_wallet'] =
-                            FieldValue.increment(finalAdjustment);
-                        updates['harvestWallet'] =
-                            FieldValue.increment(finalAdjustment);
-                      }
-                      if (selectedWallet == 'rewardStars') {
-                        updates['harvest_stars_wallet'] =
-                            FieldValue.increment(finalAdjustment);
-                        updates['starsHarvestWallet'] =
-                            FieldValue.increment(finalAdjustment);
-                      }
-
-                      transaction.update(userRef, updates);
-
-                      // سجل العملية
-                      final transferRef =
-                          _db.collection('harvest_transfers').doc();
-                      transaction.set(transferRef, {
-                        'userId': userId,
-                        'amount': amt,
-                        'currency': selectedWallet,
-                        'type': 'admin_adjustment',
-                        'subType': operationType,
-                        'reason': reasonController.text.isEmpty
-                            ? 'تعديل من إدارة الاقتصاد'
-                            : reasonController.text,
-                        'timestamp': FieldValue.serverTimestamp(),
-                      });
-                    });
-
-                    if (context.mounted) {
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                          content: Text('تم تنفيذ العملية بنجاح ✅'),
-                          backgroundColor: Colors.green));
-                    }
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text('خطأ: $e'),
-                          backgroundColor: Colors.red));
-                    }
-                  }
-                },
+                          if (mounted && ctx.mounted) {
+                            Navigator.pop(ctx);
+                            ScaffoldMessenger.of(this.context)
+                                .showSnackBar(const SnackBar(
+                              content: Text('تم تحديث المحفظة بنجاح ✅'),
+                              backgroundColor: Colors.green,
+                            ));
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            dialogSetState(() => isSubmitting = false);
+                            ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+                              content: Text('تعذر تحديث المحفظة: $e'),
+                              backgroundColor: Colors.red,
+                            ));
+                          }
+                        }
+                      },
                 style: ElevatedButton.styleFrom(
                   backgroundColor:
                       operationType == 'increase' ? Colors.green : Colors.red,
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12)),
                 ),
-                child: Text(
-                    operationType == 'increase' ? 'تأكيد الشحن' : 'تأكيد الخصم',
-                    style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.bold)),
+                child: isSubmitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(
+                        operationType == 'increase'
+                            ? 'تأكيد الشحن'
+                            : 'تأكيد الخصم',
+                        style: const TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.bold)),
               ),
             ],
           );

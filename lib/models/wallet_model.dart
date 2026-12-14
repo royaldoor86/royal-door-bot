@@ -3,7 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 class Wallet {
   final String id;
   final String userId;
-  final String type; // coins, gems, royalPoints
+  final String type; // stars, points, royalPoints
   double balance;
   double totalReward;
   int totalTrades;

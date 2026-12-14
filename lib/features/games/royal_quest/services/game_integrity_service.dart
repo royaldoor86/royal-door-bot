@@ -109,10 +109,10 @@ class GameIntegrityService {
     final playerBalance = gameState['playerBalance'] as Map<String, dynamic>?;
     if (playerBalance == null) return false;
     
-    final gems = playerBalance['gems'] as int? ?? 0;
-    final coins = playerBalance['coins'] as int? ?? 0;
+    final points = playerBalance['points'] as int? ?? 0;
+    final stars = playerBalance['stars'] as int? ?? 0;
     
-    if (gems < 0 || coins < 0) {
+    if (points < 0 || stars < 0) {
       await logTamperingAttempt('Negative balance detected');
       return false;
     }

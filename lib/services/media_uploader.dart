@@ -12,7 +12,7 @@ class MediaUploader {
 
   static final FirebaseStorage _storage = FirebaseStorage.instance;
 
-  /// 🔹 ضغط صورة قبل الرفع
+  /// 🍎 ضغط صورة قبل الرفع
   static Future<Uint8List?> _compressImage(
     dynamic file, {
     int minWidth = 1080,

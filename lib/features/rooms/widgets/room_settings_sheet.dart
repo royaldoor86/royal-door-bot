@@ -23,7 +23,7 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
   bool _showRoomMessage = true;
   bool _adminOnlyMic = false;
   bool _requireMicApproval = false;
-  int _membershipFee = 0;
+  int _entryPoints = 0;
   bool _mutePublic = false;
   int _minLevelRequired = 1;
   String? _roomPassword;
@@ -52,7 +52,7 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
         _adminOnlyMic = data['adminOnlyMic'] ?? false;
         _requireMicApproval = data['requireMicApproval'] ?? false;
         _showRoomMessage = data['showRoomMessage'] ?? true;
-        _membershipFee = data['membershipFee'] ?? 0;
+        _entryPoints = data['entryPoints'] ?? 0;
         _mutePublic = data['mutePublic'] ?? false;
         _minLevelRequired = data['minLevelRequired'] ?? 1;
         _roomPassword = data['password'];
@@ -211,8 +211,8 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
         _buildGridItem(
             Icons.admin_panel_settings, "صلاحيات المشرف", Colors.purple,
             onTap: _showModeratorPermissionsUI),
-        _buildGridItem(Icons.stars_rounded, "رسوم العضوية", Colors.yellow,
-            onTap: _setMembershipFeesUI),
+        _buildGridItem(Icons.stars_rounded, "نقاط الدخول", Colors.yellow,
+            onTap: _setEntryPointsUI),
         _buildGridItem(
             Icons.person_remove_outlined, "تصفية الأعضاء", Colors.orange,
             onTap: _removeInactiveMembers),
@@ -325,13 +325,13 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
     );
   }
 
-  void _setMembershipFeesUI() {
+  void _setEntryPointsUI() {
     showDialog(
         context: context,
-        builder: (context) => _MembershipFeesDialog(
+        builder: (context) => _EntryPointsDialog(
             roomId: widget.roomId,
-            initialFee: _membershipFee,
-            onChanged: (val) => setState(() => _membershipFee = val)));
+            initialFee: _entryPoints,
+            onChanged: (val) => setState(() => _entryPoints = val)));
   }
 
   void _removeInactiveMembers() {
@@ -1274,19 +1274,19 @@ class _MicApprovalDialogState extends State<_MicApprovalDialog> {
   }
 }
 
-class _MembershipFeesDialog extends StatefulWidget {
+class _EntryPointsDialog extends StatefulWidget {
   final String roomId;
   final int initialFee;
   final ValueChanged<int> onChanged;
-  const _MembershipFeesDialog(
+  const _EntryPointsDialog(
       {required this.roomId,
       required this.initialFee,
       required this.onChanged});
   @override
-  State<_MembershipFeesDialog> createState() => _MembershipFeesDialogState();
+  State<_EntryPointsDialog> createState() => _EntryPointsDialogState();
 }
 
-class _MembershipFeesDialogState extends State<_MembershipFeesDialog> {
+class _EntryPointsDialogState extends State<_EntryPointsDialog> {
   late TextEditingController _controller;
   bool _isSaving = false;
   @override
@@ -1319,7 +1319,7 @@ class _MembershipFeesDialogState extends State<_MembershipFeesDialog> {
                       borderRadius:
                           BorderRadius.vertical(top: Radius.circular(20))),
                   child: Stack(alignment: Alignment.center, children: [
-                    const Text('رسوم العضوية',
+                    const Text('نقاط الدخول',
                         style: TextStyle(
                             color: Colors.white,
                             fontSize: 18,
@@ -1336,7 +1336,7 @@ class _MembershipFeesDialogState extends State<_MembershipFeesDialog> {
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: Column(children: [
                     const Text(
-                        'يرجى تحديد رسوم العضوية لغرفتك. يمكن للمستخدمين الانضمام إلى غرفتك من خلال دفع الرسوم. ستحصل على المكافأة على أساس الحد اليومي.',
+                        'حدد نقاط الدخول لمرة واحدة للانضمام إلى نادي المعجبين. لا يحصل مالك الغرفة على أي مكافأة من هذه النقاط.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             color: Colors.black54, fontSize: 13, height: 1.4)),
@@ -1362,9 +1362,9 @@ class _MembershipFeesDialogState extends State<_MembershipFeesDialog> {
                     const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.diamond, color: Colors.cyan, size: 20),
+                          Icon(Icons.circle, color: Colors.cyan, size: 20),
                           SizedBox(width: 5),
-                          Text('الرسوم 0 - 2000',
+                          Text('النقاط 0 - 2000',
                               style: TextStyle(
                                   color: Colors.black45,
                                   fontSize: 14,
@@ -1414,7 +1414,7 @@ class _MembershipFeesDialogState extends State<_MembershipFeesDialog> {
     int fee = int.tryParse(_controller.text) ?? 0;
     if (fee > 2000) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('الحد الأقصى للرسوم هو 2000 💎')));
+          const SnackBar(content: Text('الحد الأقصى لنقاط الدخول هو 2000')));
       return;
     }
     setState(() => _isSaving = true);
@@ -1422,13 +1422,13 @@ class _MembershipFeesDialogState extends State<_MembershipFeesDialog> {
       await FirebaseFirestore.instance
           .collection('rooms')
           .doc(widget.roomId)
-          .update({'membershipFee': fee});
+          .update({'entryPoints': fee});
       widget.onChanged(fee);
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('فشل في حفظ الرسوم ❌')));
+            .showSnackBar(const SnackBar(content: Text('فشل في حفظ نقاط الدخول ❌')));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -2002,11 +2002,6 @@ class _ModeratorPermissionsScreenState
                           'السماح للمشرف ببدء لعبة حرب الفواكه',
                           perms['canStartFruitWar'] ?? false,
                           (v) => _updatePerm('canStartFruitWar', v)),
-                      _buildDivider(),
-                      _buildPermissionSwitch(
-                          'السماح للمشرف ببدء نقل القنبلة',
-                          perms['canStartBombTransfer'] ?? false,
-                          (v) => _updatePerm('canStartBombTransfer', v)),
                       _buildDivider(),
                       _buildPermissionSwitch(
                           'السماح للمشرف ببدء لعبة طبيب أسنان التمساح',

@@ -47,7 +47,10 @@ class _RoomUserRankingSheetState extends State<RoomUserRankingSheet> {
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                final users = snapshot.data!.docs;
+                final users = snapshot.data!.docs
+                    .where((d) =>
+                        (d.data() as Map<String, dynamic>)['hideRank'] != true)
+                    .toList();
                 if (users.isEmpty) {
                   return const Center(
                     child: Text(

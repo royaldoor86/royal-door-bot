@@ -273,7 +273,7 @@ class _RankPerksPageState extends State<RankPerksPage> {
       },
       'vip_chat': {
         'name': 'دردشة VIP',
-        'icon': '💎',
+        'icon': '🍎',
         'description': 'دردشة خاصة للأعضاء المميزين',
         'action': null,
       },

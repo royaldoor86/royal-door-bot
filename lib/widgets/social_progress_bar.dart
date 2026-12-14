@@ -27,7 +27,7 @@ class SocialProgressBar extends StatelessWidget {
         final currentLevel = points.level;
         final currentCoins = points.totalCoins;
 
-        // حساب التقدم بناءً على 50 كوينز 🪙 لكل مستوى
+        // حساب التقدم بناءً على 50 نجوم 🪙 لكل مستوى
         const int pointsPerLevel = 50;
         final int levelStartPoints = (currentLevel - 1) * pointsPerLevel;
         final int levelEndPoints = currentLevel * pointsPerLevel;
@@ -99,11 +99,11 @@ class SocialProgressBar extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'الكوينز 🪙: $currentCoins',
+                    'النجوم 🪙: $currentCoins',
                     style: const TextStyle(color: Colors.white70, fontSize: 12),
                   ),
                   Text(
-                    'بقي ${levelEndPoints - currentCoins} كوينز 🪙 للمستوى ${currentLevel + 1}',
+                    'بقي ${levelEndPoints - currentCoins} نجوم 🪙 للمستوى ${currentLevel + 1}',
                     style: const TextStyle(color: Colors.white38, fontSize: 11),
                   ),
                 ],
@@ -152,7 +152,7 @@ class SocialProgressBar extends StatelessWidget {
       ),
       child: const Center(
         child: Text(
-          'ابدأ بالتفاعل الاجتماعي لكسب الكوينز 🪙 الودية',
+          'ابدأ بالتفاعل الاجتماعي لكسب النجوم 🪙 الودية',
           style: TextStyle(color: Colors.white38),
         ),
       ),

@@ -3,7 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 class FrameModel {
   final String id;
   final String name;
-  final String imageUrl; // Animated GIF, PNG, WebP or JSON Lottie URL
+  final String imageUrl; // PNG, GIF, WebP, SVG or JSON Lottie URL
   final int price;
   final bool isActive;
   final bool onSale;
@@ -14,7 +14,7 @@ class FrameModel {
   final int? minVipLevel;
   final bool isProfileFrame;
   final bool isFamilyFrame;
-  final String format; // png, gif, webp, json
+  final String format; // png, gif, webp, json, svg
 
   FrameModel({
     required this.id,
@@ -37,9 +37,11 @@ class FrameModel {
 
   // دالة ذكية لتحديد الصيغة تلقائياً من الرابط إذا لم تكن محددة
   static String getFormatFromUrl(String url) {
-    if (url.contains('.json')) return 'json';
-    if (url.contains('.gif')) return 'gif';
-    if (url.contains('.webp')) return 'webp';
+    final cleanUrl = url.toLowerCase().split('?').first;
+    if (cleanUrl.endsWith('.json')) return 'json';
+    if (cleanUrl.endsWith('.svg')) return 'svg';
+    if (cleanUrl.endsWith('.gif')) return 'gif';
+    if (cleanUrl.endsWith('.webp')) return 'webp';
     return 'png';
   }
 

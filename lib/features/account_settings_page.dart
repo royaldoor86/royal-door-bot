@@ -401,10 +401,29 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
   Widget _buildSectionTitle(String title) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(25, 20, 25, 10),
-      child: HeadingText(title,
-          color: DesignTokens.primaryGold,
-          fontWeight: FontWeight.bold,
-          fontSize: 13),
+      child: Row(
+        children: [
+          Container(
+            width: 4,
+            height: 18,
+            decoration: BoxDecoration(
+              color: DesignTokens.primaryGold,
+              borderRadius: BorderRadius.circular(4),
+              boxShadow: [
+                BoxShadow(
+                  color: DesignTokens.primaryGold.withValues(alpha: 0.7),
+                  blurRadius: 10,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 9),
+          HeadingText(title,
+              color: DesignTokens.primaryGoldLight,
+              fontWeight: FontWeight.bold,
+              fontSize: 13),
+        ],
+      ),
     );
   }
 
@@ -413,23 +432,81 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       required String title,
       Widget? trailing,
       required VoidCallback onTap}) {
+    final accent = _settingAccent(icon);
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            accent.withValues(alpha: 0.30),
+            const Color(0xFF241A3B).withValues(alpha: 0.78),
+            const Color(0xFF120D24).withValues(alpha: 0.92),
+          ],
+          begin: Alignment.centerRight,
+          end: Alignment.centerLeft,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: accent.withValues(alpha: 0.48), width: 1.1),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withValues(alpha: 0.28),
+            blurRadius: 24,
+            spreadRadius: 0,
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.38),
+            blurRadius: 14,
+            offset: const Offset(0, 7),
+          ),
+        ],
+      ),
       child: GlassCard(
         padding: const EdgeInsets.all(0),
+        borderRadius: BorderRadius.circular(20),
+        hasBorder: false,
+        shadows: [
+          BoxShadow(
+            color: accent.withValues(alpha: 0.20),
+            blurRadius: 20,
+            spreadRadius: 0,
+          ),
+        ],
         child: ListTile(
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
           leading: Container(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(11),
             decoration: BoxDecoration(
-                color: DesignTokens.primaryGold.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, color: DesignTokens.primaryGold, size: 20),
+                color: accent.withValues(alpha: 0.24),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(
+                    color: accent.withValues(alpha: 0.72), width: 1.1),
+                boxShadow: [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.48),
+                    blurRadius: 16,
+                    spreadRadius: 1,
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.24),
+                    blurRadius: 5,
+                    offset: const Offset(0, 3),
+                  ),
+                ]),
+            child: Icon(icon, color: accent, size: 23),
           ),
           title: Text(title,
               style: const TextStyle(
                   color: DesignTokens.neutralWhite,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500)),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  shadows: [
+                    Shadow(
+                      color: Color(0x8C000000),
+                      blurRadius: 5,
+                      offset: const Offset(0, 1),
+                    ),
+                  ])),
           trailing: trailing ??
               const Icon(Icons.arrow_forward_ios,
                   size: 14, color: Colors.white24),
@@ -444,29 +521,93 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       required String title,
       required bool value,
       required Function(bool) onChanged}) {
+    final accent = _settingAccent(icon);
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            accent.withValues(alpha: 0.28),
+            const Color(0xFF241A3B).withValues(alpha: 0.78),
+          ],
+          begin: Alignment.centerRight,
+          end: Alignment.centerLeft,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: accent.withValues(alpha: 0.44), width: 1.1),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withValues(alpha: 0.25),
+            blurRadius: 23,
+            spreadRadius: 0,
+          ),
+        ],
+      ),
       child: GlassCard(
         padding: const EdgeInsets.all(0),
+        borderRadius: BorderRadius.circular(20),
+        hasBorder: false,
+        shadows: [
+          BoxShadow(
+            color: accent.withValues(alpha: 0.19),
+            blurRadius: 20,
+            spreadRadius: 0,
+          ),
+        ],
         child: SwitchListTile(
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
           secondary: Container(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(11),
             decoration: BoxDecoration(
-                color: DesignTokens.primaryGold.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, color: DesignTokens.primaryGold, size: 20),
+                color: accent.withValues(alpha: 0.24),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(
+                    color: accent.withValues(alpha: 0.68), width: 1.1),
+                boxShadow: [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.42),
+                    blurRadius: 16,
+                    spreadRadius: 1,
+                  ),
+                ]),
+            child: Icon(icon, color: accent, size: 23),
           ),
           title: Text(title,
               style: const TextStyle(
                   color: DesignTokens.neutralWhite,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500)),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  shadows: [
+                    Shadow(
+                      color: Colors.black54,
+                      blurRadius: 5,
+                      offset: Offset(0, 1),
+                    ),
+                  ])),
           value: value,
-          activeThumbColor: DesignTokens.primaryGold,
+          activeThumbColor: accent,
           inactiveTrackColor: Colors.white10,
           onChanged: onChanged,
         ),
       ),
     );
+  }
+
+  Color _settingAccent(IconData icon) {
+    if (icon == Icons.security_outlined || icon == Icons.phonelink_lock) {
+      return const Color(0xFF4DA3FF);
+    }
+    if (icon == Icons.notifications_active_outlined ||
+        icon == Icons.volume_up_outlined) {
+      return const Color(0xFFFF6B9D);
+    }
+    if (icon == Icons.link || icon == Icons.devices) {
+      return const Color(0xFF58D6C5);
+    }
+    if (icon == Icons.delete_sweep_outlined || icon == Icons.logout_rounded) {
+      return const Color(0xFFFF6B6B);
+    }
+    return DesignTokens.primaryGold;
   }
 }

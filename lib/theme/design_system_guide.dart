@@ -299,7 +299,7 @@ Widget build(BuildContext context) {
         padding: RoyalDesignSystem.getPaddingForScreen(context),
         child: Column(
           children: [
-            DisplayText('سوق المكافآت الملكي'),
+            DisplayText('سوق مكافآت الولاء الملكية'),
             SizedBox(height: DesignTokens.spacing.xl),
             GridView.count(
               crossAxisCount: ResponsiveBreakpoints.getGridColumns(context),

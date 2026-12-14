@@ -2,7 +2,7 @@ name: royaldoor
 description: A new Flutter project
 publish_to: 'none'
 
-version: 1.0.0+15
+version: 1.0.7+27
 
 environment:
   sdk: ">=3.0.0 <4.0.0"
@@ -29,16 +29,16 @@ dependencies:
   audioplayers: ^5.2.1
 
   marquee: ^2.2.3
-  file_picker: ^8.3.7
+  file_picker: ^10.3.10
 
-  firebase_core: ^4.9.0
-  firebase_auth: ^6.5.1
-  cloud_firestore: ^6.4.1
-  firebase_storage: ^13.4.1
-  firebase_messaging: ^16.2.2
-  firebase_analytics: ^12.4.1
-  firebase_database: ^12.4.1
-  cloud_functions: ^6.3.1
+  firebase_core: ^4.13.0
+  firebase_auth: ^6.5.7
+  cloud_firestore: ^6.8.0
+  firebase_storage: ^13.4.6
+  firebase_messaging: ^16.5.0
+  firebase_analytics: ^12.4.6
+  firebase_database: ^12.4.7
+  cloud_functions: ^6.3.6
 
   connectivity_plus: ^7.0.0
   background_fetch: ^1.5.0
@@ -57,7 +57,6 @@ dependencies:
   email_validator: ^2.1.0
   flutter_dotenv: ^5.1.0
   phone_number: ^2.1.0
-  sentry_flutter: ^8.14.2
 
   # التحقق من الهوية والأمان
   encrypt: ^5.0.1
@@ -125,13 +124,16 @@ dependencies:
   pro_image_editor: ^12.4.4
 
   flutter_ringtone_player: ^4.0.0+4
-  firebase_app_check: ^0.4.4+1
+  firebase_app_check: ^0.4.6
   # flutter_embed_unity: ^2.0.0 # Disabled - causing crash
   # flutter_embed_unity: ^2.0.0
 
-  teledart: ^0.6.0
 
   webview_flutter: ^4.10.0
+  flutter_fortune_wheel: ^1.3.2
+  rxdart: ^0.28.0
+  geolocator: ^14.0.2
+  # flutter_unity_widget: ^2022.2.1 # Temporarily disabled - Unity library not found
 
 dependency_overrides:
   flutter_foreground_task: ^9.1.0
@@ -145,6 +147,9 @@ dev_dependencies:
   flutter_lints: ^3.0.2
   build_runner: ^2.4.12
   flutter_launcher_icons: ^0.14.4
+  mockito: ^5.4.4
+  mocktail: ^1.0.4
+  meta: ^1.15.0
 
 flutter_launcher_icons:
   android: true
@@ -169,7 +174,7 @@ flutter:
     # - assets/frames/ # Folder not found
     - assets/sounds/
     - assets/lottie/
-    - assets/games/backgammon/
+    - assets/id.n/
     - assets/general_questions.json
     - assets/religious_questions.json
     - assets/sports_questions.json

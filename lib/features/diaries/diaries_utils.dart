@@ -13,10 +13,9 @@ import 'package:flutter/foundation.dart';
 import '../../models/post_model.dart';
 import '../../models/chat_model.dart';
 import '../../models/user_model.dart';
+import '../../models/reel_model.dart';
 import '../../services/firestore_service.dart';
-import '../../services/telegram_web_app_service.dart';
 import '../../app_theme.dart';
-
 String formatPostDate(DateTime dt) {
   try {
     final now = DateTime.now();
@@ -66,7 +65,7 @@ Future<void> downloadMedia(BuildContext context, String url,
 
 Future<void> sharePostWithMedia(BuildContext context, PostModel post) async {
   const String playStoreUrl =
-      'https://play.google.com/store/apps/details?id=com.royaldur.app';
+      'https://play.google.com/store/apps/details?id=com.royaldoor.live';
   const String appStoreUrl = 'https://apps.apple.com/app/id6739543323';
   final String shareLink = 'https://royaldur.app/post/${post.id}';
 
@@ -142,21 +141,6 @@ Future<void> sharePostWithMedia(BuildContext context, PostModel post) async {
                     content: Text('تم نسخ الرابط بنجاح ✅'),
                     backgroundColor: Colors.green),
               );
-            },
-          ),
-          ListTile(
-            leading: const CircleAvatar(
-                backgroundColor: Colors.blue,
-                child: Icon(Icons.telegram, color: Colors.white)),
-            title: const Text('مشاركة عبر تيليجرام',
-                style: TextStyle(color: Colors.white)),
-            onTap: () {
-              Navigator.pop(ctx);
-              if (kIsWeb && TelegramWebAppService.isTelegramWebApp()) {
-                TelegramWebAppService.shareText(shareText);
-              } else {
-                Share.share(shareText);
-              }
             },
           ),
           ListTile(
@@ -785,10 +769,12 @@ void _sharePostToFamily(BuildContext context, PostModel post) async {
 
     await familyChatRef.add({
       'senderId': uid,
-      'senderName': post.authorName,
+      'senderName': uid == post.authorId ? post.authorName : (userDoc.data()?['name'] ?? ''),
       'senderPic': post.authorPic,
       'text': 'منشور مشترك: ${post.content.take(100)}',
       'postId': post.id,
+      'postAuthorName': post.authorName,
+      'postContent': post.content,
       'postImage': (post.imageUrls?.isNotEmpty == true)
           ? post.imageUrls![0]
           : post.imageUrl,
@@ -811,6 +797,187 @@ void _sharePostToFamily(BuildContext context, PostModel post) async {
       );
     }
   }
+}
+
+Future<void> shareReelWithMedia(BuildContext context, ReelModel reel) async {
+  const String playStoreUrl =
+      'https://play.google.com/store/apps/details?id=com.royaldoor.live';
+  const String appStoreUrl = 'https://apps.apple.com/app/id6739543323';
+  final String shareLink = 'https://royaldur.app/reel/${reel.id}';
+
+  final String shareText = '''
+👑 رويال دور - Royal Dur 👑
+🎬 ريلز ملكي من: ${reel.authorName}
+📝 "${reel.caption.take(150)}"
+🔗 $shareLink
+📥 Android: $playStoreUrl
+🍎 iOS: $appStoreUrl
+''';
+
+  showModalBottomSheet(
+    context: context,
+    backgroundColor: const Color(0xFF1A1A1A),
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
+    builder: (ctx) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 15),
+          const Text('مشاركة الريلز',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16)),
+          const SizedBox(height: 20),
+          ListTile(
+            leading: const CircleAvatar(
+                backgroundColor: Colors.blueAccent,
+                child: Icon(Icons.send_rounded, color: Colors.white)),
+            title: const Text('إرسال للأصدقاء (داخل التطبيق)',
+                style: TextStyle(color: Colors.white)),
+            onTap: () {
+              Navigator.pop(ctx);
+              _showReelShareToFriendsSheet(context, reel, shareLink);
+            },
+          ),
+          ListTile(
+            leading: const CircleAvatar(
+                backgroundColor: Colors.green,
+                child: Icon(Icons.link, color: Colors.white)),
+            title: const Text('نسخ رابط الريلز',
+                style: TextStyle(color: Colors.white)),
+            onTap: () {
+              Navigator.pop(ctx);
+              Clipboard.setData(ClipboardData(text: shareLink));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                    content: Text('تم نسخ الرابط بنجاح ✅'),
+                    backgroundColor: Colors.green),
+              );
+            },
+          ),
+          ListTile(
+            leading: const CircleAvatar(
+                backgroundColor: AppTheme.royalGold,
+                child: Icon(Icons.share, color: Colors.black)),
+            title: const Text('مشاركة للتطبيقات الخارجية',
+                style: TextStyle(color: Colors.white)),
+            onTap: () async {
+              Navigator.pop(ctx);
+              try {
+                if (reel.thumbnailUrl != null && reel.thumbnailUrl!.isNotEmpty) {
+                  final res = await http.get(Uri.parse(reel.thumbnailUrl!));
+                  final dir = await getTemporaryDirectory();
+                  final file = File('${dir.path}/share_reel.jpg');
+                  await file.writeAsBytes(res.bodyBytes);
+                  await Share.shareXFiles([XFile(file.path)], text: shareText);
+                } else {
+                  await Share.share(shareText);
+                }
+              } catch (e) {
+                await Share.share(shareText);
+              }
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
+      ),
+    ),
+  );
+}
+
+void _showReelShareToFriendsSheet(
+    BuildContext context, ReelModel reel, String link) {
+  final FirestoreService fs = FirestoreService();
+  final String uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+  final Set<String> sentTo = {};
+
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: const Color(0xFF121212),
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
+    builder: (ctx) => StatefulBuilder(
+      builder: (context, setModalState) => DraggableScrollableSheet(
+        initialChildSize: 0.7,
+        minChildSize: 0.5,
+        maxChildSize: 0.95,
+        expand: false,
+        builder: (_, scrollController) => Column(
+          children: [
+            const SizedBox(height: 12),
+            Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2))),
+            const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('مشاركة مع الأصدقاء',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold))),
+            Expanded(
+              child: StreamBuilder<List<UserModel>>(
+                stream: fs.streamFriends(uid),
+                builder: (context, snap) {
+                  if (!snap.hasData) {
+                    return const Center(
+                        child: CircularProgressIndicator(
+                            color: AppTheme.royalGold));
+                  }
+                  final friends = snap.data!;
+                  return ListView.builder(
+                    controller: scrollController,
+                    itemCount: friends.length,
+                    itemBuilder: (context, i) {
+                      final f = friends[i];
+                      final bool isSent = sentTo.contains(f.uid);
+                      return ListTile(
+                        leading: CircleAvatar(
+                            backgroundImage:
+                                CachedNetworkImageProvider(f.profilePic)),
+                        title: Text(f.name,
+                            style: const TextStyle(color: Colors.white)),
+                        trailing: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor:
+                                  isSent ? Colors.grey : AppTheme.royalGold),
+                          onPressed: isSent
+                              ? null
+                              : () async {
+                                  setModalState(() {
+                                    sentTo.add(f.uid);
+                                  });
+                                  final roomId =
+                                      await fs.ensureChatRoomExists(uid, f.uid);
+                                  await fs.sendMessage(
+                                      roomId,
+                                      MessageModel(
+                                          id: '',
+                                          senderId: uid,
+                                          text:
+                                              'REEL_CARD|${reel.id}|${reel.authorName}|${reel.caption.take(50)}|${reel.thumbnailUrl ?? ""}',
+                                          timestamp: DateTime.now(),
+                                          type: MessageType.text));
+                                },
+                          child: Text(isSent ? 'تم' : 'إرسال'),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 extension StringExtension on String {

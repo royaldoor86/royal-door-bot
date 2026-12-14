@@ -3,5 +3,12 @@
     "firebase-admin": "^13.8.0",
     "firebase-functions": "^7.2.5",
     "twilio": "^5.13.1"
+  },
+  "scripts": {
+    "verify-royal-id": "ts-node scripts/verify_royal_id_persistence.ts"
+  },
+  "devDependencies": {
+    "ts-node": "^10.9.2",
+    "typescript": "^7.0.2"
   }
 }

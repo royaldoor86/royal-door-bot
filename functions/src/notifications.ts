@@ -48,11 +48,11 @@ export const sendChatNotification = functions.firestore
       }
       const userDoc = await admin.firestore().collection("users").doc(uid).get();
       const userData = userDoc.data();
-      
+
       // التحقق من إعدادات الإشعارات للمستخدم
       const chatNotificationsEnabled = userData?.chatNotificationsEnabled ?? true;
       const pushNotificationsEnabled = userData?.pushNotificationsEnabled ?? true;
-      
+
       if (userData?.fcmToken && chatNotificationsEnabled && pushNotificationsEnabled && (!userData.isActive || userData.currentRoomId !== roomId)) {
         tokens.push(userData.fcmToken);
       }
@@ -155,7 +155,7 @@ export const sendFollowNotification = functions.firestore
   .onUpdate(async (change) => {
     const before = change.before.data();
     const after = change.after.data();
-    
+
     const beforeFollowers = before.followers || [];
     const afterFollowers = after.followers || [];
 
@@ -285,7 +285,7 @@ export const sendMicInviteNotification = functions.firestore
     return admin.messaging().send(message);
   });
 
-// 7. New Post Notification
+// 7. New Post Notification (Individual Feed)
 export const sendNewPostNotification = functions.firestore
   .document("posts/{postId}")
   .onCreate(async (snapshot) => {
@@ -301,19 +301,21 @@ export const sendNewPostNotification = functions.firestore
 
     // اتحاد المتلقين: متابعين + أصدقاء، مع إزالة الكاتب نفسه
     const recipients = Array.from(new Set([...(followers || []), ...(friends || [])])).filter((uid) => uid !== postData.authorId);
-    if (recipients.length === 0) return null;
+    if (recipients.length === 0) {
+      return null;
+    }
 
-    const notifTitle = 'منشور جديد 📝';
+    const notifTitle = "منشور جديد 📝";
     const notifBody = `${authorName} نشر منشوراً جديداً، اطلِع عليه.`;
 
     // احفظ إشعار داخلي لكل متلقي
-    const writePromises: Array<Promise<any>> = [];
-    recipients.forEach((uid: string) => {
-      const ref = admin.firestore().collection('notifications').doc(uid).collection('items').doc();
+    const writePromises: Array<Promise<unknown>> = [];
+    recipients.forEach((uid) => {
+      const ref = admin.firestore().collection("notifications").doc(uid).collection("items").doc();
       writePromises.push(ref.set({
         title: notifTitle,
         body: notifBody,
-        type: 'post',
+        type: "post",
         postId: snapshot.id,
         senderId: postData.authorId,
         isRead: false,
@@ -321,22 +323,26 @@ export const sendNewPostNotification = functions.firestore
       }));
     });
 
-    // اجمع كل رموز الأجهزة (FCM tokens) في دفعات لاستهلاك where-in من Firestore
+    // اجمع كل رموز الأجهزة في دفعات لاستهلاك where-in من Firestore
     const allTokens: string[] = [];
     for (let i = 0; i < recipients.length; i += 10) {
       const batch = recipients.slice(i, i + 10);
-      const usersSnap = await admin.firestore().collection('users').where(admin.firestore.FieldPath.documentId(), 'in', batch).get();
+      const usersSnap = await admin.firestore().collection("users").where(admin.firestore.FieldPath.documentId(), "in", batch).get();
       usersSnap.forEach((u) => {
         const t = u.data()?.fcmToken;
-        if (t) allTokens.push(t);
+        if (t) {
+          allTokens.push(t);
+        }
       });
     }
 
-    // إرسال Push في دفعات (حد FCM = 500 لكل إرسال متعدد)
-    const sendPromises: Array<Promise<any>> = [];
+    // إرسال Push في دفعات (بحد 500 لكل إرسال متعدد)
+    const sendPromises: Array<Promise<unknown>> = [];
     for (let i = 0; i < allTokens.length; i += 500) {
       const tokensBatch = allTokens.slice(i, i + 500);
-      if (tokensBatch.length === 0) continue;
+      if (tokensBatch.length === 0) {
+        continue;
+      }
       const message: admin.messaging.MulticastMessage = {
         tokens: tokensBatch,
         notification: {
@@ -344,13 +350,15 @@ export const sendNewPostNotification = functions.firestore
           body: notifBody,
         },
         android: androidConfig,
-        data: { type: 'post', postId: snapshot.id, actionUrl: `app://post/${snapshot.id}` },
+        data: {type: "post", postId: snapshot.id, actionUrl: `app://post/${snapshot.id}`},
       };
-      sendPromises.push(admin.messaging().sendMulticast(message));
+      sendPromises.push(admin.messaging().sendEachForMulticast(message));
     }
 
     await Promise.all(writePromises);
-    if (sendPromises.length === 0) return null;
+    if (sendPromises.length === 0) {
+      return null;
+    }
     return Promise.all(sendPromises);
   });
 
@@ -367,32 +375,34 @@ export const sendNewStoryNotification = functions.firestore
     const authorDoc = await admin.firestore().collection("users").doc(authorId).get();
     const authorName = authorDoc.data()?.name || "صديقك";
 
-    const followers = Array.isArray(authorDoc.data()?.followers)
-      ? authorDoc.data()?.followers
-      : [];
-    const friends = Array.isArray(authorDoc.data()?.friends)
-      ? authorDoc.data()?.friends
-      : [];
+    const followers = Array.isArray(authorDoc.data()?.followers) ?
+      authorDoc.data()?.followers :
+      [];
+    const friends = Array.isArray(authorDoc.data()?.friends) ?
+      authorDoc.data()?.friends :
+      [];
 
     const recipients = Array.from(
       new Set([...(followers || []), ...(friends || [])])
     ).filter((uid) => uid !== authorId);
-    if (recipients.length === 0) return null;
+    if (recipients.length === 0) {
+      return null;
+    }
 
-    const notifTitle = 'قصة جديدة 🌟';
+    const notifTitle = "قصة جديدة 🌟";
     const notifBody = `${authorName} نشر قصة جديدة، اطلع عليها الآن.`;
 
-    const writePromises: Array<Promise<any>> = [];
-    recipients.forEach((uid: string) => {
+    const writePromises: Array<Promise<unknown>> = [];
+    recipients.forEach((uid) => {
       const ref = admin.firestore()
-        .collection('notifications')
+        .collection("notifications")
         .doc(uid)
-        .collection('items')
+        .collection("items")
         .doc();
       writePromises.push(ref.set({
         title: notifTitle,
         body: notifBody,
-        type: 'story',
+        type: "story",
         storyId: snapshot.id,
         senderId: authorId,
         isRead: false,
@@ -404,19 +414,23 @@ export const sendNewStoryNotification = functions.firestore
     for (let i = 0; i < recipients.length; i += 10) {
       const batch = recipients.slice(i, i + 10);
       const usersSnap = await admin.firestore()
-        .collection('users')
-        .where(admin.firestore.FieldPath.documentId(), 'in', batch)
+        .collection("users")
+        .where(admin.firestore.FieldPath.documentId(), "in", batch)
         .get();
       usersSnap.forEach((u) => {
         const t = u.data()?.fcmToken;
-        if (t) allTokens.push(t);
+        if (t) {
+          allTokens.push(t);
+        }
       });
     }
 
-    const sendPromises: Array<Promise<any>> = [];
+    const sendPromises: Array<Promise<unknown>> = [];
     for (let i = 0; i < allTokens.length; i += 500) {
       const tokensBatch = allTokens.slice(i, i + 500);
-      if (tokensBatch.length === 0) continue;
+      if (tokensBatch.length === 0) {
+        continue;
+      }
       const message: admin.messaging.MulticastMessage = {
         tokens: tokensBatch,
         notification: {
@@ -425,16 +439,18 @@ export const sendNewStoryNotification = functions.firestore
         },
         android: androidConfig,
         data: {
-          type: 'story',
+          type: "story",
           storyId: snapshot.id,
           actionUrl: `app://story/${snapshot.id}`,
         },
       };
-      sendPromises.push(admin.messaging().sendMulticast(message));
+      sendPromises.push(admin.messaging().sendEachForMulticast(message));
     }
 
     await Promise.all(writePromises);
-    if (sendPromises.length === 0) return null;
+    if (sendPromises.length === 0) {
+      return null;
+    }
     return Promise.all(sendPromises);
   });
 
@@ -455,7 +471,7 @@ export const sendBattleNotification = functions.firestore
       const users = await admin.firestore().collection("users")
         .where(admin.firestore.FieldPath.documentId(), "in", uids.slice(0, 10))
         .get();
-      
+
       const tokens: string[] = [];
       users.forEach((u) => {
         if (u.data().fcmToken) {
@@ -482,7 +498,7 @@ export const sendBattleNotification = functions.firestore
     return null;
   });
 
-// 9. Interaction Notification
+// 10. Interaction Notification (Posts Comments)
 export const sendInteractionNotification = functions.firestore
   .document("posts/{postId}/comments/{commentId}")
   .onCreate(async (snapshot, context) => {
@@ -516,7 +532,7 @@ export const sendInteractionNotification = functions.firestore
     return admin.messaging().send(message);
   });
 
-// 10. Story Interaction
+// 11. Story Interaction
 export const sendStoryInteractionNotification = functions.firestore
   .document("stories/{storyId}/replies/{replyId}")
   .onCreate(async (snapshot, context) => {
@@ -550,7 +566,7 @@ export const sendStoryInteractionNotification = functions.firestore
     return admin.messaging().send(message);
   });
 
-// 11. Family Notification
+// 12. Family Notification
 export const sendFamilyNotification = functions.firestore
   .document("families/{familyId}")
   .onUpdate(async (change) => {
@@ -583,63 +599,59 @@ export const sendFamilyNotification = functions.firestore
     return admin.messaging().send(message);
   });
 
-// 12. Transfer Notification
-export const sendTransferNotification = functions.firestore
-  .document("transfers/{transferId}")
-  .onCreate(async (snapshot) => {
-    const data = snapshot.data();
-    if (!data) {
-      return null;
-    }
-
-    const receiverDoc = await admin.firestore().collection("users").doc(data.receiverId).get();
-    const token = receiverDoc.data()?.fcmToken;
-    if (!token) {
-      return null;
-    }
-
-    const senderDoc = await admin.firestore().collection("users").doc(data.senderId).get();
-    const senderName = senderDoc.data()?.name || "مستخدم";
-
-    const message: admin.messaging.Message = {
-      token: token,
-      notification: {
-        title: "استلام رصيد 💸",
-        body: `لقد أرسل لك ${senderName} مبلِغ ${data.amount} ${data.type === "coins" ? "نجمة ⭐" : "جواهر"}`,
-      },
-      android: androidConfig,
-      data: {type: "wallet"},
-    };
-
-    return admin.messaging().send(message);
-  });
-
 // 13. Game Invite Notification
 export const sendGameInviteNotification = functions.firestore
-  .document("game_invites/{inviteId}")
-  .onCreate(async (snapshot) => {
+  .document("gameInvites/{inviteId}")
+  .onCreate(async (snapshot, context) => {
     const data = snapshot.data();
-    if (!data) {
+    if (!data || data.status !== "pending") {
       return null;
     }
 
-    const receiverDoc = await admin.firestore().collection("users").doc(data.receiverId).get();
-    const token = receiverDoc.data()?.fcmToken;
-    if (!token) {
+    const inviteId = context.params.inviteId;
+    const receiverId = data.receiverId;
+    const senderId = data.senderId;
+
+    // جلب بيانات المستقبل
+    const receiverDoc = await admin.firestore().collection("users").doc(receiverId).get();
+    const receiverData = receiverDoc.data();
+    if (!receiverData?.fcmToken) {
       return null;
     }
 
-    const senderDoc = await admin.firestore().collection("users").doc(data.senderId).get();
-    const senderName = senderDoc.data()?.name || "مستخدم";
+    // التحقق من إعدادات الإشعارات
+    const gameNotificationsEnabled = receiverData?.gameNotificationsEnabled ?? true;
+    const pushNotificationsEnabled = receiverData?.pushNotificationsEnabled ?? true;
+
+    if (!gameNotificationsEnabled || !pushNotificationsEnabled) {
+      return null;
+    }
+
+    // جلب بيانات المرسل
+    const senderDoc = await admin.firestore().collection("users").doc(senderId).get();
+    const senderName = senderDoc.data()?.name || senderDoc.data()?.displayName || "مستخدم";
+
+    const playerCount = data.playerCount || 2;
+    const entryPoints = data.entryPoints || 0;
+    const gameType = data.gameType || "لعبة";
 
     const message: admin.messaging.Message = {
-      token: token,
+      token: receiverData.fcmToken,
       notification: {
-        title: "تحدي جديد! 🎮",
-        body: `يدعوك ${senderName} للعب ${data.gameName}`,
+        title: "دعوة للعب! 🎮",
+        body: `يدعوك ${senderName} للعب ${gameType} (${playerCount} لاعبين)`,
       },
       android: androidConfig,
-      data: {type: "game", gameId: data.gameId},
+      data: {
+        type: "game_invite",
+        inviteId: inviteId,
+        senderId: senderId,
+        senderName: senderName,
+        roomName: data.roomName || "",
+        playerCount: playerCount.toString(),
+        entryPoints: entryPoints.toString(),
+        gameType: gameType,
+      },
     };
 
     return admin.messaging().send(message);
@@ -662,14 +674,10 @@ export const sendFamilyWarNotification = functions.firestore
     const targetName = warData.targetName || "عائلة";
     const warType = warData.warType || "normal";
 
-    // Get friends of the creator
     const creatorDoc = await admin.firestore().collection("users").doc(createdBy).get();
-    const creatorData = creatorDoc.data();
-    const friends: string[] = creatorData?.friends || [];
+    const friends: string[] = creatorDoc.data()?.friends || [];
 
-    // Get family organizers (leader and co-leaders) for both families
     const organizerIds: string[] = [];
-    
     for (const familyId of [challengerId, targetId]) {
       const membersSnap = await admin.firestore()
         .collection("families")
@@ -677,7 +685,6 @@ export const sendFamilyWarNotification = functions.firestore
         .collection("members")
         .where("role", "in", ["leader", "co-leader"])
         .get();
-      
       membersSnap.forEach((doc) => {
         if (!organizerIds.includes(doc.id)) {
           organizerIds.push(doc.id);
@@ -685,20 +692,16 @@ export const sendFamilyWarNotification = functions.firestore
       });
     }
 
-    // Combine friends and organizers, remove duplicates
     const recipientIds = [...new Set([...friends, ...organizerIds])];
-
     if (recipientIds.length === 0) {
       return null;
     }
 
-    // Get FCM tokens for all recipients
     const tokens: string[] = [];
     const users = await admin.firestore()
       .collection("users")
       .where(admin.firestore.FieldPath.documentId(), "in", recipientIds.slice(0, 500))
       .get();
-    
     users.forEach((u) => {
       if (u.data().fcmToken) {
         tokens.push(u.data().fcmToken);
@@ -709,9 +712,11 @@ export const sendFamilyWarNotification = functions.firestore
       return null;
     }
 
-    // Determine war type text
-    const warTypeText = warType === "championship" ? "حرب بطولة 🏆" : 
-      warType === "alliance" ? "حرب تحالف 🤝" : "حرب عادية ⚔️";
+    const warTypeText = warType === "championship" ?
+      "حرب بطولة 🏆" :
+      warType === "alliance" ?
+        "حرب تحالف 🤝" :
+        "حرب عادية ⚔️";
 
     const message: admin.messaging.MulticastMessage = {
       tokens: tokens,
@@ -736,59 +741,38 @@ export const sendFamilyVoteNotification = functions.firestore
   .document("family_votes/{voteId}")
   .onCreate(async (snapshot, context) => {
     const voteData = snapshot.data();
-    if (!voteData) return null;
+    if (!voteData) {
+      return null;
+    }
 
-    const voteId = context.params.voteId;
     const familyId = voteData.familyId;
-    const title = voteData.title || "تصويت جديد";
-    const type = voteData.type || "custom";
+    const membersSnap = await admin.firestore().collection("families").doc(familyId).collection("members").get();
+    const memberIds = membersSnap.docs.map((doc) => doc.id);
+    if (memberIds.length === 0) {
+      return null;
+    }
 
-    // Get all family members
-    const membersSnap = await admin.firestore()
-      .collection("families")
-      .doc(familyId)
-      .collection("members")
-      .get();
-
-    const memberIds: string[] = [];
-    membersSnap.forEach((doc) => memberIds.push(doc.id));
-
-    if (memberIds.length === 0) return null;
-
-    // Get FCM tokens for all members
     const tokens: string[] = [];
-    const users = await admin.firestore()
-      .collection("users")
-      .where(admin.firestore.FieldPath.documentId(), "in", memberIds.slice(0, 500))
-      .get();
-
+    const users = await admin.firestore().collection("users").where(admin.firestore.FieldPath.documentId(), "in", memberIds.slice(0, 500)).get();
     users.forEach((u) => {
       if (u.data().fcmToken) {
         tokens.push(u.data().fcmToken);
       }
     });
 
-    if (tokens.length === 0) return null;
-
-    // Get vote type text
-    const typeText = type === "name_change" ? "تغيير اسم" :
-      type === "member_remove" ? "طرد عضو" :
-        type === "leader_election" ? "انتخابات" : "تصويت";
+    if (tokens.length === 0) {
+      return null;
+    }
 
     const message: admin.messaging.MulticastMessage = {
       tokens: tokens,
       notification: {
-        title: `${typeText} جديد 🗳️`,
-        body: `${title}. صوِ الآن!`,
+        title: "تصويت جديد 🗳️",
+        body: `${voteData.title || "هناك تصويت جديد في العائلة"}. صوِ الآن!`,
       },
       android: androidConfig,
-      data: {
-        type: "family_vote",
-        voteId: voteId,
-        familyId: familyId,
-      },
+      data: {type: "family_vote", voteId: context.params.voteId, familyId},
     };
-
     return admin.messaging().sendEachForMulticast(message);
   });
 
@@ -797,60 +781,38 @@ export const sendFamilyMiniGameNotification = functions.firestore
   .document("family_mini_games/{gameId}")
   .onCreate(async (snapshot, context) => {
     const gameData = snapshot.data();
-    if (!gameData) return null;
+    if (!gameData) {
+      return null;
+    }
 
-    const gameId = context.params.gameId;
     const familyId = gameData.familyId;
-    const gameName = gameData.nameAr || "لعبة جديدة";
-    const gameType = gameData.type || "quiz";
+    const membersSnap = await admin.firestore().collection("families").doc(familyId).collection("members").get();
+    const memberIds = membersSnap.docs.map((doc) => doc.id);
+    if (memberIds.length === 0) {
+      return null;
+    }
 
-    // Get all family members
-    const membersSnap = await admin.firestore()
-      .collection("families")
-      .doc(familyId)
-      .collection("members")
-      .get();
-
-    const memberIds: string[] = [];
-    membersSnap.forEach((doc) => memberIds.push(doc.id));
-
-    if (memberIds.length === 0) return null;
-
-    // Get FCM tokens for all members
     const tokens: string[] = [];
-    const users = await admin.firestore()
-      .collection("users")
-      .where(admin.firestore.FieldPath.documentId(), "in", memberIds.slice(0, 500))
-      .get();
-
+    const users = await admin.firestore().collection("users").where(admin.firestore.FieldPath.documentId(), "in", memberIds.slice(0, 500)).get();
     users.forEach((u) => {
       if (u.data().fcmToken) {
         tokens.push(u.data().fcmToken);
       }
     });
 
-    if (tokens.length === 0) return null;
-
-    // Get game type text
-    const typeText = gameType === "quiz" ? "اختبار" :
-      gameType === "trivia" ? "معلومات عامة" :
-        gameType === "reaction" ? "رد فعل" :
-          gameType === "memory" ? "ذاكرة" : "لعبة";
+    if (tokens.length === 0) {
+      return null;
+    }
 
     const message: admin.messaging.MulticastMessage = {
       tokens: tokens,
       notification: {
-        title: `${typeText} جديد 🎮`,
-        body: `${gameName}. انضم للعب الآن!`,
+        title: "لعبة عائلية جديدة 🎮",
+        body: `${gameData.nameAr || "انضم للعب الآن!"}`,
       },
       android: androidConfig,
-      data: {
-        type: "family_game",
-        gameId: gameId,
-        familyId: familyId,
-      },
+      data: {type: "family_game", gameId: context.params.gameId, familyId},
     };
-
     return admin.messaging().sendEachForMulticast(message);
   });
 
@@ -859,118 +821,78 @@ export const sendFamilyChallengeNotification = functions.firestore
   .document("family_challenges/{challengeId}")
   .onCreate(async (snapshot, context) => {
     const challengeData = snapshot.data();
-    if (!challengeData) return null;
+    if (!challengeData) {
+      return null;
+    }
 
-    const challengeId = context.params.challengeId;
     const familyId = challengeData.familyId;
-    const title = challengeData.title || "تحدي جديد";
-    const type = challengeData.type || "contribution";
+    const membersSnap = await admin.firestore().collection("families").doc(familyId).collection("members").get();
+    const memberIds = membersSnap.docs.map((doc) => doc.id);
+    if (memberIds.length === 0) {
+      return null;
+    }
 
-    // Get all family members
-    const membersSnap = await admin.firestore()
-      .collection("families")
-      .doc(familyId)
-      .collection("members")
-      .get();
-
-    const memberIds: string[] = [];
-    membersSnap.forEach((doc) => memberIds.push(doc.id));
-
-    if (memberIds.length === 0) return null;
-
-    // Get FCM tokens for all members
     const tokens: string[] = [];
-    const users = await admin.firestore()
-      .collection("users")
-      .where(admin.firestore.FieldPath.documentId(), "in", memberIds.slice(0, 500))
-      .get();
-
+    const users = await admin.firestore().collection("users").where(admin.firestore.FieldPath.documentId(), "in", memberIds.slice(0, 500)).get();
     users.forEach((u) => {
       if (u.data().fcmToken) {
         tokens.push(u.data().fcmToken);
       }
     });
 
-    if (tokens.length === 0) return null;
-
-    // Get challenge type text
-    const typeText = type === "contribution" ? "مساهمة" :
-      type === "activity" ? "نشاط" : "تحدي";
+    if (tokens.length === 0) {
+      return null;
+    }
 
     const message: admin.messaging.MulticastMessage = {
       tokens: tokens,
       notification: {
-        title: `${typeText} جديد 🏆`,
-        body: `${title}. شارك وتحدى نفسك!`,
+        title: "تحدي عائلي جديد 🏆",
+        body: `${challengeData.title || "شارك وتحدى نفسك!"}`,
       },
       android: androidConfig,
-      data: {
-        type: "family_challenge",
-        challengeId: challengeId,
-        familyId: familyId,
-      },
+      data: {type: "family_challenge", challengeId: context.params.challengeId, familyId},
     };
-
     return admin.messaging().sendEachForMulticast(message);
   });
 
-// 18. Family Alliance Created Notification
+// 18. Family Alliance Request Notification
 export const sendFamilyAllianceNotification = functions.firestore
   .document("family_alliances/{allianceId}")
   .onCreate(async (snapshot, context) => {
     const allianceData = snapshot.data();
-    if (!allianceData) return null;
+    if (!allianceData || allianceData.status !== "pending") {
+      return null;
+    }
 
-    const allianceId = context.params.allianceId;
-    const familyId1 = allianceData.familyId1;
-    const familyId2 = allianceData.familyId2;
-    const allianceName = allianceData.name || "تحالف جديد";
-    const status = allianceData.status || "pending";
+    const targetFamilyId = allianceData.familyId2;
+    const membersSnap = await admin.firestore().collection("families").doc(targetFamilyId).collection("members").get();
+    const memberIds = membersSnap.docs.map((doc) => doc.id);
+    if (memberIds.length === 0) {
+      return null;
+    }
 
-    if (status !== "pending") return null;
-
-    // Notify familyId2 (target family) about the alliance request
-    const membersSnap = await admin.firestore()
-      .collection("families")
-      .doc(familyId2)
-      .collection("members")
-      .get();
-
-    const memberIds: string[] = [];
-    membersSnap.forEach((doc) => memberIds.push(doc.id));
-
-    if (memberIds.length === 0) return null;
-
-    // Get FCM tokens for all members
     const tokens: string[] = [];
-    const users = await admin.firestore()
-      .collection("users")
-      .where(admin.firestore.FieldPath.documentId(), "in", memberIds.slice(0, 500))
-      .get();
-
+    const users = await admin.firestore().collection("users").where(admin.firestore.FieldPath.documentId(), "in", memberIds.slice(0, 500)).get();
     users.forEach((u) => {
       if (u.data().fcmToken) {
         tokens.push(u.data().fcmToken);
       }
     });
 
-    if (tokens.length === 0) return null;
+    if (tokens.length === 0) {
+      return null;
+    }
 
     const message: admin.messaging.MulticastMessage = {
       tokens: tokens,
       notification: {
         title: "طلب تحالف جديد 🤝",
-        body: `${allianceName}. قبل أو ارفض الطلب.`,
+        body: `${allianceData.name || "عائلة ترغب في التحالف معكم"}`,
       },
       android: androidConfig,
-      data: {
-        type: "family_alliance",
-        allianceId: allianceId,
-        familyId1: familyId1,
-        familyId2: familyId2,
-      },
+      data: {type: "family_alliance", allianceId: context.params.allianceId},
     };
-
     return admin.messaging().sendEachForMulticast(message);
   });
 
@@ -979,74 +901,44 @@ export const sendFamilyMemberJoinedNotification = functions.firestore
   .document("families/{familyId}/members/{memberId}")
   .onCreate(async (snapshot, context) => {
     const memberData = snapshot.data();
-    if (!memberData) return null;
+    if (!memberData) {
+      return null;
+    }
 
     const familyId = context.params.familyId;
-    const memberId = context.params.memberId;
-    const role = memberData.role || "member";
-
-    // Get family name
-    const familySnap = await admin.firestore()
-      .collection("families")
-      .doc(familyId)
-      .get();
-
+    const familySnap = await admin.firestore().collection("families").doc(familyId).get();
     const familyName = familySnap.data()?.name || "العائلة";
 
-    // Get all family members except the new member
-    const membersSnap = await admin.firestore()
-      .collection("families")
-      .doc(familyId)
-      .collection("members")
-      .get();
+    const membersSnap = await admin.firestore().collection("families").doc(familyId).collection("members").get();
+    const memberIds = membersSnap.docs.map((doc) => doc.id).filter((id) => id !== context.params.memberId);
+    if (memberIds.length === 0) {
+      return null;
+    }
 
-    const memberIds: string[] = [];
-    membersSnap.forEach((doc) => {
-      if (doc.id !== memberId) memberIds.push(doc.id);
-    });
-
-    if (memberIds.length === 0) return null;
-
-    // Get new member name
-    const userSnap = await admin.firestore()
-      .collection("users")
-      .doc(memberId)
-      .get();
-
+    const userSnap = await admin.firestore().collection("users").doc(context.params.memberId).get();
     const userName = userSnap.data()?.name || "عضو جديد";
 
-    // Get FCM tokens for all members
     const tokens: string[] = [];
-    const users = await admin.firestore()
-      .collection("users")
-      .where(admin.firestore.FieldPath.documentId(), "in", memberIds.slice(0, 500))
-      .get();
-
+    const users = await admin.firestore().collection("users").where(admin.firestore.FieldPath.documentId(), "in", memberIds.slice(0, 500)).get();
     users.forEach((u) => {
       if (u.data().fcmToken) {
         tokens.push(u.data().fcmToken);
       }
     });
 
-    if (tokens.length === 0) return null;
-
-    // Get role text
-    const roleText = role === "leader" ? "قائد" :
-      role === "co-leader" ? "قائد مساعد" : "عضو";
+    if (tokens.length === 0) {
+      return null;
+    }
 
     const message: admin.messaging.MulticastMessage = {
       tokens: tokens,
       notification: {
         title: "عضو جديد انضم! 👋",
-        body: `${userName} انضم ل${familyName} ك${roleText}.`,
+        body: `${userName} انضم ل${familyName}`,
       },
       android: androidConfig,
-      data: {
-        type: "family_member_joined",
-        familyId: familyId,
-        memberId: memberId,
-      },
+      data: {type: "family_member_joined", familyId, memberId: context.params.memberId},
     };
-
     return admin.messaging().sendEachForMulticast(message);
   });
+

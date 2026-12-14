@@ -94,7 +94,7 @@ class _RewardsPageExampleState extends State<RewardsPageExample>
   Widget _buildHeader(BuildContext context) {
     return Column(
       children: [
-        const DisplayText('سوق المكافآت الملكي'),
+        const DisplayText('سوق مكافآت الولاء الملكية'),
         const SizedBox(height: DesignTokens.spacingLg),
         BodyText(
           'احصل على نجوم يومية من خلال الاشتراك في الباقات الملكية',
@@ -295,7 +295,7 @@ class _RewardsPageExampleState extends State<RewardsPageExample>
               Column(
                 children: [
                   BodyText(
-                    'السعر: ${package['price']} جواهر',
+                    'السعر: ${package['price']} نقاط',
                     fontSize: DesignTokens.fontSizeSm,
                     color: DesignTokens.neutralWhite.withValues(
                       alpha: 0.7,

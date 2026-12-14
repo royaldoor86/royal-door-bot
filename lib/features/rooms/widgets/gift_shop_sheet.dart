@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:video_player/video_player.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
 import '../../../app_theme.dart';
 import '../../../services/challenges_service.dart';
 import '../../../models/family_model.dart';
+import '../../../widgets/point_apple_icon.dart';
+import '../../../widgets/purchase_feedback.dart';
 
 class GiftShopSheet extends StatefulWidget {
   final String roomId;
@@ -94,8 +98,8 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
               builder: (context, snapshot) {
                 final data = snapshot.data?.data() as Map<String, dynamic>?;
                 final int stars =
-                    (data?['stars'] ?? data?['coins'] ?? 0).toInt();
-                final int gems = (data?['gems'] ?? 0).toInt();
+                    (data?['stars'] ?? data?['stars'] ?? 0).toInt();
+                final int points = (data?['points'] ?? 0).toInt();
                 return Padding(
                   padding: const EdgeInsets.fromLTRB(20, 15, 20, 0),
                   child: Row(
@@ -108,8 +112,7 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
                               fontSize: 16)),
                       Row(
                         children: [
-                          _buildBalanceItem(
-                              '$gems', Icons.diamond, Colors.cyan),
+                            _buildBalanceItem('$points', null, Colors.cyan),
                           const SizedBox(width: 12),
                           _buildBalanceItem(
                               '$stars', Icons.stars_rounded, Colors.amber),
@@ -216,7 +219,7 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
     );
   }
 
-  Widget _buildBalanceItem(String value, IconData icon, Color color) {
+  Widget _buildBalanceItem(String value, IconData? icon, Color color) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -232,7 +235,9 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
                   fontWeight: FontWeight.bold,
                   fontSize: 12)),
           const SizedBox(width: 5),
-          Icon(icon, color: color, size: 14),
+            icon == null
+              ? const PointAppleIcon(size: 17)
+              : Icon(icon, color: color, size: 14),
         ],
       ),
     );
@@ -242,8 +247,9 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
     final d = doc.data() as Map<String, dynamic>;
     final String name = d['name'] ?? '';
     final String imageUrl = d['imageUrl'] ?? '';
+    final String thumbnailUrl = d['thumbnailUrl'] ?? '';
     final int price = d['price'] ?? 0;
-    final String currencyType = d['currencyType'] ?? 'gems';
+    final String currencyType = d['currencyType'] ?? 'points';
     final int? battlePoints = d['battlePoints'];
     bool isSelected = index == _selectedGiftIndex;
 
@@ -273,16 +279,21 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(8),
-                child: CachedNetworkImage(
+                child: d['giftType'] == 'video' && imageUrl.isNotEmpty
+                  ? _GiftVideoThumbnail(url: imageUrl, fallbackUrl: thumbnailUrl)
+                  : d['giftType'] == 'video'
+                    ? const Icon(Icons.image_outlined, color: Colors.white38, size: 38)
+                  : CachedNetworkImage(
                     imageUrl: imageUrl,
                     fit: BoxFit.contain,
                     placeholder: (c, u) => const Center(
-                        child: SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 1))),
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1))),
                     errorWidget: (c, u, e) => const Icon(Icons.card_giftcard,
-                        color: Colors.amber, size: 30)),
+                      color: Colors.amber, size: 30)),
               ),
             ),
             const SizedBox(height: 4),
@@ -301,7 +312,7 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
                       fontSize: 10,
                       fontWeight: FontWeight.bold)),
               const SizedBox(width: 3),
-              Text(currencyType == 'gems' ? '💎' : '⭐',
+              Text(currencyType == 'points' ? '🍎' : '⭐',
                   style: const TextStyle(fontSize: 9)),
             ]),
             // عرض نقاط المعركة
@@ -545,7 +556,7 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
 
     final selectedGift = _gifts![_selectedGiftIndex];
     final giftData = selectedGift.data() as Map<String, dynamic>;
-    final String currencyType = giftData['currencyType'] ?? 'gems';
+    final String currencyType = giftData['currencyType'] ?? 'points';
     final int price = (giftData['price'] ?? 0).toInt();
     final int totalCost = price * _giftCount;
     final String? soundUrl = giftData['soundUrl'];
@@ -554,251 +565,14 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
     if (currentUser == null) return;
 
     try {
-      await FirebaseFirestore.instance.runTransaction((transaction) async {
-        final userRef =
-            FirebaseFirestore.instance.collection('users').doc(currentUser.uid);
-        final roomRef =
-            FirebaseFirestore.instance.collection('rooms').doc(widget.roomId);
-
-        // 1. All Reads First
-        final userSnap = await transaction.get(userRef);
-        final roomSnap = await transaction.get(roomRef);
-
-        if (!userSnap.exists) throw "User doc not found";
-        if (!roomSnap.exists) throw "Room doc not found";
-
-        final userData = userSnap.data() as Map<String, dynamic>;
-        final String? familyId = userData['familyId'];
-
-        DocumentSnapshot? familySnap;
-        if (familyId != null && familyId.isNotEmpty) {
-          familySnap = await transaction.get(
-              FirebaseFirestore.instance.collection('families').doc(familyId));
-        }
-
-        DocumentSnapshot? warSnap;
-        if (familySnap != null && familySnap.exists) {
-          final familyData = familySnap.data() as Map<String, dynamic>?;
-          final String? currentWarId = familyData?['currentWarId'];
-          if (currentWarId != null && currentWarId.isNotEmpty) {
-            warSnap = await transaction.get(FirebaseFirestore.instance
-                .collection('family_wars')
-                .doc(currentWarId));
-          }
-        }
-
-        // 2. Logic
-        final int userGems = (userData['gems'] ?? 0).toInt();
-        final int userStars =
-            (userData['stars'] ?? userData['coins'] ?? 0).toInt();
-        final String senderName = userData['name'] ?? 'مستخدم ملكي';
-
-        if (currencyType == 'gems') {
-          if (userGems < totalCost) throw "رصيد الجواهر غير كافٍ";
-          transaction.update(userRef, {
-            'gems': FieldValue.increment(-totalCost),
-            'totalGiftsSent': FieldValue.increment(_giftCount), // تحديث عدد الهدايا المرسلة
-          });
-        } else {
-          if (userStars < totalCost) throw "رصيد الكوينز غير كافٍ";
-          transaction.update(userRef, {
-            'stars': FieldValue.increment(-totalCost),
-            'coins': FieldValue.increment(-totalCost), // Keep in sync
-            'totalGiftsSent': FieldValue.increment(_giftCount), // تحديث عدد الهدايا المرسلة
-          });
-        }
-
-        // تحديث عدد الهدايا المستلمة للمستلم
-        if (_selectedReceiverId != 'all' && _selectedReceiverId != null) {
-          final receiverRef = FirebaseFirestore.instance.collection('users').doc(_selectedReceiverId);
-          transaction.update(receiverRef, {
-            'totalGiftsReceived': FieldValue.increment(_giftCount),
-          });
-        }
-
-        // 3. Writes
-        transaction
-            .set(FirebaseFirestore.instance.collection('sent_gifts').doc(), {
-          'giftId': selectedGift.id,
-          'giftName': giftData['name'],
-          'giftImage': giftData['imageUrl'],
-          'receiverId': _selectedReceiverId,
-          'receiverName': _selectedReceiverName,
-          'count': _giftCount,
-          'sentAt': FieldValue.serverTimestamp(),
-          'senderId': currentUser.uid,
-          'senderName': senderName,
-          'currencyType': currencyType,
-          'totalCost': totalCost,
-          'roomId': widget.roomId,
-        });
-
-        final giftImageUrl = (giftData['imageUrl'] as String?) ?? '';
-        final giftVideoUrl = (giftData['videoUrl'] as String?) ??
-            (giftData['giftVideoUrl'] as String?) ??
-            '';
-        final giftType = (giftData['giftType'] as String?) ??
-            (giftVideoUrl.isNotEmpty
-                ? 'video'
-                : (giftImageUrl.toLowerCase().endsWith('.gif')
-                    ? 'gif'
-                    : 'image'));
-
-        transaction.set(roomRef.collection('gift_events').doc(), {
-          'giftName': giftData['name'],
-          'giftImageUrl': giftImageUrl,
-          'giftVideoUrl': giftVideoUrl,
-          'senderName': senderName,
-          'receiverName': _selectedReceiverName,
-          'count': _giftCount,
-          'timestamp': FieldValue.serverTimestamp(),
-          'giftType': giftType,
-          'soundUrl': soundUrl,
-        });
-
-        // --- تحديث خبرة العائلة وحروب العائلات ---
-        if (familySnap != null && familySnap.exists) {
-          final familyData = familySnap.data() as Map<String, dynamic>;
-          int currentTotalExp =
-              (familyData['totalExp'] ?? familyData['totalPoints'] ?? 0);
-          int newTotalExp = currentTotalExp + totalCost;
-          int currentLevel = (familyData['level'] ?? 1);
-          int nextLevelExp = currentLevel * currentLevel * 10000;
-
-          Map<String, dynamic> familyUpdates = {
-            'totalExp': newTotalExp,
-            'totalPoints': newTotalExp
-          };
-          if (newTotalExp >= nextLevelExp) {
-            currentLevel++;
-            familyUpdates['level'] = currentLevel;
-            familyUpdates['maxMembers'] =
-                FamilyModel.calculateMaxMembers(currentLevel);
-          }
-          transaction.update(familySnap.reference, familyUpdates);
-
-          final memberRef =
-              familySnap.reference.collection('members').doc(currentUser.uid);
-          // استخدم set مع merge لتفادي خطأ not-found في حال عدم وجود وثيقة العضو
-          transaction.set(
-              memberRef,
-              {'totalContribution': FieldValue.increment(totalCost)},
-              SetOptions(merge: true));
-
-          if (warSnap != null && warSnap.exists) {
-            final warData = warSnap.data() as Map<String, dynamic>?;
-            if (warData?['status'] == 'active') {
-              String field = (warData?['challengerId'] == familyId)
-                  ? 'challengerExp'
-                  : 'targetExp';
-              transaction.update(warSnap.reference, {
-                field: FieldValue.increment(totalCost),
-                field.replaceAll('Exp', 'Points'):
-                    FieldValue.increment(totalCost)
-              });
-            }
-          }
-        }
-
-        // --- تحديث نقاط المعركة (PK) ---
-        if (roomSnap.exists) {
-          final roomData = roomSnap.data() as Map<String, dynamic>;
-          final battle = roomData['battle'] as Map<String, dynamic>?;
-
-          if (battle != null && battle['active'] == true) {
-            // استخدام نقاط المعركة من الهدية بدلاً من السعر (أو السعر كاحتياطي)
-            final int? battlePoints = giftData['battlePoints'];
-            final int pointsToAdd = (battlePoints ?? price) * _giftCount;
-
-            if (pointsToAdd > 0) {
-              String mode = battle['mode'] ?? 'team';
-              String? team;
-
-              if (mode == 'individual') {
-                if (_selectedReceiverId == battle['redId']) {
-                  team = 'red';
-                } else if (_selectedReceiverId == battle['blueId']) {
-                  team = 'blue';
-                }
-              } else {
-                if (_selectedReceiverId == 'all') {
-                  int redOnMic = 0;
-                  int blueOnMic = 0;
-                  _userSeats.forEach((uid, seat) {
-                    if (seat % 2 != 0) {
-                      redOnMic++;
-                    } else {
-                      blueOnMic++;
-                    }
-                  });
-
-                  if (redOnMic > 0) {
-                    transaction.update(roomRef, {
-                      'battle.redPoints': FieldValue.increment(pointsToAdd),
-                      'battle.redStars':
-                          FieldValue.increment(pointsToAdd), // Modern sync
-                      'battle.redPool': FieldValue.increment(pointsToAdd)
-                    });
-                  }
-                  if (blueOnMic > 0) {
-                    transaction.update(roomRef, {
-                      'battle.bluePoints': FieldValue.increment(pointsToAdd),
-                      'battle.blueStars':
-                          FieldValue.increment(pointsToAdd), // Modern sync
-                      'battle.bluePool': FieldValue.increment(pointsToAdd)
-                    });
-                  }
-                } else {
-                  int? receiverSeat = _userSeats[_selectedReceiverId];
-                  if (receiverSeat != null) {
-                    team = (receiverSeat % 2 != 0) ? 'red' : 'blue';
-                  }
-                }
-              }
-
-              if (team != null) {
-                transaction.update(roomRef, {
-                  'battle.${team}Points': FieldValue.increment(pointsToAdd),
-                  'battle.${team}Stars':
-                      FieldValue.increment(pointsToAdd), // Modern sync
-                  'battle.${team}Pool': FieldValue.increment(pointsToAdd),
-                });
-              }
-            }
-          }
-
-          // --- تحديث خبرة الغرفة ---
-          int currentExp = roomData['exp'] ?? roomData['points'] ?? 0;
-          int currentLevel = roomData['level'] ?? 1;
-          int pointsToAdd = (_giftCount >= 5) ? 30 : (5 * _giftCount);
-          int newExp = currentExp + pointsToAdd;
-          int nextLevelThreshold = currentLevel * 10000;
-
-          if (newExp >= nextLevelThreshold) {
-            transaction.update(roomRef, {
-              'exp': newExp - nextLevelThreshold,
-              'points': newExp - nextLevelThreshold,
-              'level': currentLevel + 1,
-            });
-          } else {
-            transaction.update(roomRef, {
-              'exp': newExp,
-              'points': newExp,
-            });
-          }
-        }
-
-        // تحديث الإعلان العالمي
-        transaction.set(
-            FirebaseFirestore.instance.collection('global_announcements').doc(),
-            {
-              'senderName': senderName,
-              'giftName': giftData['name'],
-              'receiverName': _selectedReceiverName ?? 'الجميع',
-              'roomId': widget.roomId,
-              'roomName': (roomSnap.data())?['name'] ?? 'غرفة ملكية',
-              'timestamp': FieldValue.serverTimestamp(),
-            });
+      // إرسال الهدية عبر Cloud Function — خصم الرصيد وتسجيل الحدث يتمان في السيرفر
+      await FirebaseFunctions.instance.httpsCallable('sendRoomGift').call({
+        'roomId': widget.roomId,
+        'giftId': selectedGift.id,
+        'receiverId': _selectedReceiverId,
+        'receiverName': _selectedReceiverName ?? 'الجميع',
+        'count': _giftCount,
+        'currency': currencyType,
       });
 
       // ربط التحديات اليومية (تحديث تقدم تحدي إرسال الهدايا)
@@ -810,10 +584,60 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('فشل الإرسال: $e'),
-            backgroundColor: Colors.redAccent));
+        showPurchaseError(context, e, fallback: 'فشل إرسال الهدية');
       }
     }
+  }
+}
+
+class _GiftVideoThumbnail extends StatefulWidget {
+  final String url;
+  final String fallbackUrl;
+
+  const _GiftVideoThumbnail({required this.url, required this.fallbackUrl});
+
+  @override
+  State<_GiftVideoThumbnail> createState() => _GiftVideoThumbnailState();
+}
+
+class _GiftVideoThumbnailState extends State<_GiftVideoThumbnail> {
+  VideoPlayerController? _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.url))
+      ..setLooping(true)
+      ..initialize().then((_) {
+        if (mounted) {
+          setState(() {});
+          _controller?.setVolume(0.0);
+          _controller?.play();
+        }
+      }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (controller != null && controller.value.isInitialized) {
+      return FittedBox(
+        fit: BoxFit.contain,
+        child: SizedBox(
+          width: controller.value.size.width,
+          height: controller.value.size.height,
+          child: VideoPlayer(controller),
+        ),
+      );
+    }
+    return widget.fallbackUrl.isNotEmpty
+        ? CachedNetworkImage(imageUrl: widget.fallbackUrl, fit: BoxFit.contain)
+        : const Icon(Icons.image_outlined, color: Colors.white38, size: 38);
   }
 }

@@ -12,6 +12,8 @@ import 'royal_xo/royal_xo_mode_selection.dart';
 import 'unity_game_screen.dart';
 import '../../services/unity_bridge.dart';
 import '../../services/unity_game_service.dart';
+import '../../services/firestore_service.dart';
+import '../../models/user_model.dart';
 import 'dart:ui' as ui;
 
 class RoyaleMatchPage extends StatefulWidget {
@@ -22,12 +24,15 @@ class RoyaleMatchPage extends StatefulWidget {
 }
 
 class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
-  static const MethodChannel _unityChannel = MethodChannel('com.royaldoor.unity');
+  static const MethodChannel _unityChannel =
+      MethodChannel('com.royaldoor.unity');
 
   late final PageController _pageController;
   int _currentPage = 0;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  final FirestoreService _firestoreService = FirestoreService();
+  StreamSubscription<Map<String, dynamic>>? _friendPickerSubscription;
 
   late List<Map<String, dynamic>> _gameList;
 
@@ -35,6 +40,10 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
   void initState() {
     super.initState();
     unawaited(UnityBridge.instance.initialize());
+    _friendPickerSubscription =
+        UnityBridge.instance.onFriendPickerRequested.listen((_) {
+      unawaited(_showUnityFriendsPicker());
+    });
     _pageController = PageController(viewportFraction: 0.82);
 
     // تجهيز قائمة الألعاب الـ 10 المعرفة في UnityGameRegistry
@@ -42,10 +51,11 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
       {
         'id': 'lara_card',
         'name': 'Lara Card',
-        'image': 'assets/images/royalcard1.png',
+        'image': 'assets/images/laracard.png',
         'color': const Color(0xFFD4AF37),
         'icon': Icons.style,
-        'description': 'جرب لعبة البطاقات الفريدة Lara Card 👑 (الدخول: 100 | الفوز: 200)'
+        'description':
+            'جرب لعبة البطاقات الفريدة Lara Card 👑 (الدخول: 100 | الفوز: 200)'
       },
       {
         'id': 'ludo_royal',
@@ -53,7 +63,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
         'image': 'assets/images/Royal_ludo.png',
         'color': const Color(0xFF1B5E20),
         'icon': Icons.grid_view_rounded,
-        'description': 'لعبة اللودو الكلاسيكية بتصميم ملكي 🎲 (الدخول: 100 | الفوز: 200)'
+        'description':
+            'لعبة اللودو الكلاسيكية بتصميم ملكي 🎲 (الدخول: 100 | الفوز: 200)'
       },
       {
         'id': 'royal_snake',
@@ -61,7 +72,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
         'image': 'assets/images/snake.png',
         'color': const Color(0xFF7B3F00),
         'icon': Icons.pets,
-        'description': 'استعد لمغامرة الثعبان الملكية 🐍 (الدخول: 100 | الفوز: 200)'
+        'description':
+            'استعد لمغامرة الثعبان الملكية 🐍 (الدخول: 100 | الفوز: 200)'
       },
       {
         'id': 'xo_royal',
@@ -70,7 +82,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
         'bgImage': 'assets/images/xo1.png',
         'color': const Color(0xFF0D47A1),
         'icon': Icons.grid_3x3,
-        'description': 'اللعبة الكلاسيكية السريعة بلمسة ملكية ⚔️ (الدخول: 50 | الفوز: 100)'
+        'description':
+            'اللعبة الكلاسيكية السريعة بلمسة ملكية ⚔️ (الدخول: 50 | الفوز: 100)'
       },
       {
         'id': 'royal_backgammon',
@@ -79,7 +92,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
         'bgImage': 'assets/images/Backgammon_royal_bg.jpg',
         'color': const Color(0xFF4A148C),
         'icon': Icons.casino,
-        'description': 'لعبة الطاولي الملكية الشهيرة 🎲 (الدخول: 150 | الفوز: 300)'
+        'description':
+            'لعبة الطاولي الملكية الشهيرة 🎲 (الدخول: 150 | الفوز: 300)'
       },
       {
         'id': 'domino_royal',
@@ -87,7 +101,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
         'image': 'assets/images/Dominoroyal.jpeg',
         'color': const Color(0xFF37474F),
         'icon': Icons.view_comfortable_rounded,
-        'description': 'تحدى أصدقائك في لعبة الدومينو الملكية 🀄 (الدخول: 100 | الفوز: 200)'
+        'description':
+            'تحدى أصدقائك في لعبة الدومينو الملكية 🀄 (الدخول: 100 | الفوز: 200)'
       },
       {
         'id': 'royal_war',
@@ -95,7 +110,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
         'image': 'assets/images/War.png',
         'color': const Color(0xFFB71C1C),
         'icon': Icons.shield_rounded,
-        'description': 'استعد للمعركة الكبرى في الحرب الملكية ⚔️ (الدخول: 200 | الفوز: 400)'
+        'description':
+            'استعد للمعركة الكبرى في الحرب الملكية ⚔️ (الدخول: 200 | الفوز: 400)'
       },
       {
         'id': 'royal_mahjong',
@@ -103,7 +119,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
         'image': 'assets/images/MAHJONG.png',
         'color': const Color(0xFFE65100),
         'icon': Icons.auto_awesome,
-        'description': 'اكتشف أسرار رويال موهينجو المذهلة ✨ (الدخول: 150 | الفوز: 300)'
+        'description':
+            'اكتشف أسرار رويال موهينجو المذهلة ✨ (الدخول: 150 | الفوز: 300)'
       },
       {
         'id': 'royal_pool',
@@ -111,7 +128,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
         'image': 'assets/images/bool.png',
         'color': const Color(0xFF004D40),
         'icon': Icons.sports_handball_sharp,
-        'description': 'أظهر مهاراتك في تصويب كرات البلياردو 🎱 (الدخول: 100 | الفوز: 200)'
+        'description':
+            'أظهر مهاراتك في تصويب كرات البلياردو 🎱 (الدخول: 100 | الفوز: 200)'
       },
       {
         'id': 'royal_fruit',
@@ -119,7 +137,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
         'image': 'assets/images/Fruit.png',
         'color': const Color(0xFFC2185B),
         'icon': Icons.apple,
-        'description': 'تحدى أصدقائك في حرب الفواكه الممتعة 🍎 (الدخول: 50 | الفوز: 100)'
+        'description':
+            'تحدى أصدقائك في حرب الفواكه الممتعة 🍎 (الدخول: 50 | الفوز: 100)'
       },
       {
         'id': 'royal_quest',
@@ -136,19 +155,134 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
   @override
   void dispose() {
     _pageController.dispose();
+    _friendPickerSubscription?.cancel();
     super.dispose();
+  }
+
+  Future<void> _showUnityFriendsPicker() async {
+    final userId = _auth.currentUser?.uid;
+    if (userId == null || !mounted) return;
+
+    final friendId = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF101A2D),
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * 0.72,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'العب مع صديق',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'إغلاق',
+                      onPressed: () => Navigator.pop(sheetContext),
+                      icon: const Icon(Icons.close, color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: Colors.white12),
+              Expanded(
+                child: StreamBuilder<List<UserModel>>(
+                  stream: _firestoreService.streamFriends(userId),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return const Center(
+                        child: Text(
+                          'تعذر تحميل الأصدقاء',
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                      );
+                    }
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const Center(
+                        child: CircularProgressIndicator(color: Colors.amber),
+                      );
+                    }
+                    final friends = snapshot.data ?? const <UserModel>[];
+                    if (friends.isEmpty) {
+                      return const Center(
+                        child: Text(
+                          'قائمة الأصدقاء فارغة',
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                      );
+                    }
+                    return ListView.separated(
+                      itemCount: friends.length,
+                      separatorBuilder: (_, __) =>
+                          const Divider(height: 1, color: Colors.white10),
+                      itemBuilder: (context, index) {
+                        final friend = friends[index];
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: Colors.white12,
+                            backgroundImage: friend.profilePic.isNotEmpty
+                                ? NetworkImage(friend.profilePic)
+                                : null,
+                            child: friend.profilePic.isEmpty
+                                ? const Icon(Icons.person,
+                                    color: Colors.white70)
+                                : null,
+                          ),
+                          title: Text(
+                            friend.name,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                          subtitle: Text(
+                            '@${friend.royalId}',
+                            style: const TextStyle(color: Colors.white54),
+                          ),
+                          trailing: const Icon(
+                            Icons.sports_esports,
+                            color: Colors.amber,
+                          ),
+                          onTap: () => Navigator.pop(sheetContext, friend.uid),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (friendId == null || !mounted) return;
+    final opened =
+        await UnityBridge.instance.reopenUnityWithFriendInvite(friendId);
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر العودة إلى Unity لإرسال الدعوة')),
+      );
+    }
   }
 
   Widget _buildGameCard(Map<String, dynamic> game) {
     final bool isChallenge = game['isChallenge'] == true;
-    
+
     return GestureDetector(
       onTap: () async {
         if (isChallenge) {
           _joinChallenge(game['challengeData'], game['id']);
           return;
         }
-        
+
         if (game['id'] == 'royal_quest') {
           Navigator.push(
             context,
@@ -182,7 +316,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
               offset: const Offset(0, 15),
             ),
             BoxShadow(
-              color: (game['color'] as Color? ?? Colors.blue).withValues(alpha: 0.5),
+              color: (game['color'] as Color? ?? Colors.blue)
+                  .withValues(alpha: 0.5),
               blurRadius: 30,
               spreadRadius: -2,
               offset: const Offset(0, 10),
@@ -199,18 +334,25 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
           child: Stack(
             children: [
               Positioned.fill(
-                child: isChallenge && game['image'] != null && game['image'].isNotEmpty
-                  ? Image.network(
-                    game['image'] as String,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) =>
-                      Container(color: game['color'] as Color? ?? Colors.blue),
-                    )
-                    : (game['bgImage'] != null && (game['bgImage'] as String).isNotEmpty)
-                        ? Image.asset(game['bgImage'] as String, fit: BoxFit.cover)
-                        : (game['image'] != null && (game['image'] as String).isNotEmpty)
-                            ? Image.asset(game['image'] as String, fit: BoxFit.cover)
-                            : Container(color: game['color'] as Color? ?? Colors.blue),
+                child: isChallenge &&
+                        game['image'] != null &&
+                        game['image'].isNotEmpty
+                    ? Image.network(
+                        game['image'] as String,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) => Container(
+                            color: game['color'] as Color? ?? Colors.blue),
+                      )
+                    : (game['bgImage'] != null &&
+                            (game['bgImage'] as String).isNotEmpty)
+                        ? Image.asset(game['bgImage'] as String,
+                            fit: BoxFit.cover)
+                        : (game['image'] != null &&
+                                (game['image'] as String).isNotEmpty)
+                            ? Image.asset(game['image'] as String,
+                                fit: BoxFit.cover)
+                            : Container(
+                                color: game['color'] as Color? ?? Colors.blue),
               ),
               Positioned.fill(
                 child: Container(
@@ -254,7 +396,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    game['challengeData']['title'] ?? 'تحدي الألعاب التنافسية',
+                                    game['challengeData']['title'] ??
+                                        'تحدي الألعاب التنافسية',
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
                                       color: Color(0xFFFFD700),
@@ -269,9 +412,12 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 14, vertical: 10),
                                     decoration: BoxDecoration(
-                                      color: Colors.black.withValues(alpha: 0.62),
+                                      color:
+                                          Colors.black.withValues(alpha: 0.62),
                                       borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(color: const Color(0xFFFFD700).withValues(alpha: 0.55)),
+                                      border: Border.all(
+                                          color: const Color(0xFFFFD700)
+                                              .withValues(alpha: 0.55)),
                                     ),
                                     child: Text(
                                       'قيمة الهدية الممنوحة: ${game['challengeData']['prize'] ?? 0} ${game['challengeData']['currency'] == 'points' ? 'نقطة' : 'نجمة'}',
@@ -284,16 +430,23 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                                     ),
                                   ),
                                   const SizedBox(height: 16),
-                                  if (game['challengeData']['details'] != null && game['challengeData']['details'].toString().isNotEmpty)
+                                  if (game['challengeData']['details'] !=
+                                          null &&
+                                      game['challengeData']['details']
+                                          .toString()
+                                          .isNotEmpty)
                                     Container(
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.6),
+                                        color:
+                                            Colors.black.withValues(alpha: 0.6),
                                         borderRadius: BorderRadius.circular(15),
-                                        border: Border.all(color: Colors.white24),
+                                        border:
+                                            Border.all(color: Colors.white24),
                                       ),
                                       child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
                                           const Text(
                                             'التفاصيل:',
@@ -305,7 +458,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                                           ),
                                           const SizedBox(height: 8),
                                           Text(
-                                            game['challengeData']['details'] ?? '',
+                                            game['challengeData']['details'] ??
+                                                '',
                                             style: const TextStyle(
                                               color: Colors.white,
                                               fontSize: 14,
@@ -318,29 +472,42 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                                   StreamBuilder<QuerySnapshot>(
                                     stream: _db
                                         .collection('challenge_participants')
-                                        .where('challengeId', isEqualTo: game['id'])
-                                        .where('userId', isEqualTo: _auth.currentUser?.uid)
+                                        .where('challengeId',
+                                            isEqualTo: game['id'])
+                                        .where('userId',
+                                            isEqualTo: _auth.currentUser?.uid)
                                         .snapshots(),
                                     builder: (context, participantSnapshot) {
-                                      if (!participantSnapshot.hasData || participantSnapshot.data!.docs.isEmpty) {
+                                      if (!participantSnapshot.hasData ||
+                                          participantSnapshot
+                                              .data!.docs.isEmpty) {
                                         return const SizedBox.shrink();
                                       }
-                                      final participant = participantSnapshot.data!.docs.first;
-                                      final progress = participant['progress'] ?? 0;
+                                      final participant =
+                                          participantSnapshot.data!.docs.first;
+                                      final progress =
+                                          participant['progress'] ?? 0;
                                       return Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
                                           const Text(
                                             'تقدمك:',
-                                            style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold),
+                                            style: TextStyle(
+                                                color: Colors.white70,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold),
                                           ),
                                           const SizedBox(height: 4),
                                           ClipRRect(
-                                            borderRadius: BorderRadius.circular(8),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
                                             child: LinearProgressIndicator(
                                               value: progress / 100,
                                               backgroundColor: Colors.white24,
-                                              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFFD700)),
+                                              valueColor:
+                                                  const AlwaysStoppedAnimation<
+                                                      Color>(Color(0xFFFFD700)),
                                               minHeight: 8,
                                             ),
                                           ),
@@ -359,7 +526,11 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                       padding: const EdgeInsets.symmetric(vertical: 18),
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
-                          colors: [Color(0xFFFFD700), Color(0xFFB8860B), Color(0xFF8B4513)],
+                          colors: [
+                            Color(0xFFFFD700),
+                            Color(0xFFB8860B),
+                            Color(0xFF8B4513)
+                          ],
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                         ),
@@ -371,7 +542,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                             offset: const Offset(0, 4),
                           ),
                           BoxShadow(
-                            color: const Color(0xFFFFD700).withValues(alpha: 0.4),
+                            color:
+                                const Color(0xFFFFD700).withValues(alpha: 0.4),
                             blurRadius: 15,
                             spreadRadius: 2,
                           ),
@@ -400,7 +572,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
     );
   }
 
-  Future<void> _joinChallenge(Map<String, dynamic> challengeData, String challengeId) async {
+  Future<void> _joinChallenge(
+      Map<String, dynamic> challengeData, String challengeId) async {
     final userId = _auth.currentUser?.uid;
     if (userId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -408,7 +581,7 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
       );
       return;
     }
-    
+
     try {
       final existingParticipant = await _db
           .collection('challenge_participants')
@@ -501,7 +674,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Icon(Icons.castle, color: Color(0xFFFFD700), size: 28),
+                        const Icon(Icons.castle,
+                            color: Color(0xFFFFD700), size: 28),
                         const Text(
                           'مركز الألعاب الملكي',
                           style: TextStyle(
@@ -517,7 +691,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                             ],
                           ),
                         ),
-                        const Icon(Icons.emoji_events, color: Color(0xFFFFD700), size: 28),
+                        const Icon(Icons.emoji_events,
+                            color: Color(0xFFFFD700), size: 28),
                       ],
                     ),
                   ),
@@ -532,11 +707,14 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                           .limit(5)
                           .snapshots(),
                       builder: (context, challengesSnapshot) {
-                        List<Map<String, dynamic>> combinedList = List.from(_gameList);
-                        
-                        if (challengesSnapshot.hasData && challengesSnapshot.data!.docs.isNotEmpty) {
+                        List<Map<String, dynamic>> combinedList =
+                            List.from(_gameList);
+
+                        if (challengesSnapshot.hasData &&
+                            challengesSnapshot.data!.docs.isNotEmpty) {
                           for (var doc in challengesSnapshot.data!.docs) {
-                            final challenge = doc.data() as Map<String, dynamic>;
+                            final challenge =
+                                doc.data() as Map<String, dynamic>;
                             combinedList.add({
                               'id': doc.id,
                               'name': challenge['title'] ?? 'تحدي',
@@ -544,13 +722,14 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                               'bgImage': challenge['imageUrl'] ?? '',
                               'color': const Color(0xFFFFD700),
                               'icon': Icons.emoji_events,
-                              'description': 'قيمة الهدية: ${challenge['prize']} ${challenge['currency'] == 'points' ? 'نقطة' : 'نجمة'}',
+                              'description':
+                                  'قيمة الهدية: ${challenge['prize']} ${challenge['currency'] == 'points' ? 'نقطة' : 'نجمة'}',
                               'isChallenge': true,
                               'challengeData': challenge,
                             });
                           }
                         }
-                        
+
                         return PageView.builder(
                           controller: _pageController,
                           onPageChanged: (int page) {
@@ -566,7 +745,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                                 double value = 1.0;
                                 if (_pageController.position.haveDimensions) {
                                   value = _pageController.page! - index;
-                                  value = (1 - (value.abs() * 0.25)).clamp(0.0, 1.0);
+                                  value = (1 - (value.abs() * 0.25))
+                                      .clamp(0.0, 1.0);
                                 }
                                 return Center(
                                   child: Transform.scale(
@@ -600,7 +780,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                           .snapshots(),
                       builder: (context, snapshot) {
                         int totalItems = _gameList.length;
-                        if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
+                        if (snapshot.hasData &&
+                            snapshot.data!.docs.isNotEmpty) {
                           totalItems += snapshot.data!.docs.length;
                         }
                         return Row(
@@ -613,16 +794,19 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                               height: 8,
                               width: _currentPage == index ? 24 : 8,
                               decoration: BoxDecoration(
-                                color: _currentPage == index 
-                                    ? const Color(0xFFFFD700) 
+                                color: _currentPage == index
+                                    ? const Color(0xFFFFD700)
                                     : Colors.white24,
                                 borderRadius: BorderRadius.circular(4),
-                                boxShadow: _currentPage == index ? [
-                                  BoxShadow(
-                                    color: const Color(0xFFFFD700).withOpacity(0.5),
-                                    blurRadius: 8,
-                                  )
-                                ] : [],
+                                boxShadow: _currentPage == index
+                                    ? [
+                                        BoxShadow(
+                                          color: const Color(0xFFFFD700)
+                                              .withOpacity(0.5),
+                                          blurRadius: 8,
+                                        )
+                                      ]
+                                    : [],
                               ),
                             ),
                           ),

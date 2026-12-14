@@ -11,7 +11,7 @@ class WarChallengeModel {
   final int targetValue;
   final int currentValue;
   final int rewardPoints;
-  final String rewardType; // 'gems', 'stars', 'badge'
+  final String rewardType; // 'points', 'stars', 'badge'
   final String? rewardBadgeId;
   final String status; // 'active', 'completed', 'failed'
   final Timestamp createdAt;
@@ -131,7 +131,7 @@ class WarChallengeModel {
         targetValue: 10,
         currentValue: 0,
         rewardPoints: 50,
-        rewardType: 'gems',
+        rewardType: 'points',
         status: 'active',
         createdAt: Timestamp.now(),
         participantIds: [],

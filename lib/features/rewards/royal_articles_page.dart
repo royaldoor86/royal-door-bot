@@ -9,7 +9,9 @@ import '../../services/task_tracking_service.dart';
 import '../../services/global_news_service.dart';
 
 class RoyalArticlesPage extends StatefulWidget {
-  const RoyalArticlesPage({super.key});
+  final String taskType;
+
+  const RoyalArticlesPage({super.key, this.taskType = 'article'});
 
   @override
   State<RoyalArticlesPage> createState() => _RoyalArticlesPageState();
@@ -71,32 +73,35 @@ class _RoyalArticlesPageState extends State<RoyalArticlesPage> {
           ),
           title: const HeadingText('المقالات العالمية 🌍', color: Colors.white),
           actions: [
-            IconButton(icon: const Icon(Icons.refresh, color: Colors.amber), onPressed: _loadGlobalNews),
+            IconButton(
+                icon: const Icon(Icons.refresh, color: Colors.amber),
+                onPressed: _loadGlobalNews),
           ],
         ),
-        body: _isLoading 
-          ? const Center(child: CircularProgressIndicator(color: Colors.amber))
-          : ListView.builder(
-              padding: const EdgeInsets.all(15),
-              itemCount: _items.length,
-              itemBuilder: (context, index) {
-                final item = _items[index];
-                if (item is String && item == 'native_ad') {
-                  return _isNativeAdLoaded 
-                    ? Container(
-                        margin: const EdgeInsets.only(bottom: 15),
-                        height: 300,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.05),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: AdWidget(ad: _nativeAd!),
-                      )
-                    : const SizedBox.shrink();
-                }
-                return _buildArticleCard(item as Map<String, dynamic>);
-              },
-            ),
+        body: _isLoading
+            ? const Center(
+                child: CircularProgressIndicator(color: Colors.amber))
+            : ListView.builder(
+                padding: const EdgeInsets.all(15),
+                itemCount: _items.length,
+                itemBuilder: (context, index) {
+                  final item = _items[index];
+                  if (item is String && item == 'native_ad') {
+                    return _isNativeAdLoaded
+                        ? Container(
+                            margin: const EdgeInsets.only(bottom: 15),
+                            height: 300,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.05),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: AdWidget(ad: _nativeAd!),
+                          )
+                        : const SizedBox.shrink();
+                  }
+                  return _buildArticleCard(item as Map<String, dynamic>);
+                },
+              ),
       ),
     );
   }
@@ -110,7 +115,8 @@ class _RoyalArticlesPageState extends State<RoyalArticlesPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ClipRRect(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(20)),
               child: Image.network(
                 article['image']!,
                 height: 150,
@@ -123,14 +129,17 @@ class _RoyalArticlesPageState extends State<RoyalArticlesPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  BodyText(article['title']!, fontWeight: FontWeight.bold, fontSize: 16),
+                  BodyText(article['title']!,
+                      fontWeight: FontWeight.bold, fontSize: 16),
                   const SizedBox(height: 10),
-                  BodyText(article['content']!, maxLines: 2, color: Colors.white60),
+                  BodyText(article['content']!,
+                      maxLines: 2, color: Colors.white60),
                   const SizedBox(height: 15),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const BodyText('مكافأة القراءة: 2 نجمة ⭐', color: DesignTokens.primaryGold, fontSize: 12),
+                      const BodyText('مكافأة القراءة: 2 نجمة ⭐',
+                          color: DesignTokens.primaryGold, fontSize: 12),
                       RoyalButton(
                         label: 'اقرأ الآن',
                         onPressed: () => _openArticleDetail(article),
@@ -153,7 +162,10 @@ class _RoyalArticlesPageState extends State<RoyalArticlesPage> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => ArticleDetailPage(article: article),
+        builder: (context) => ArticleDetailPage(
+          article: article,
+          taskType: widget.taskType,
+        ),
       ),
     );
   }
@@ -161,7 +173,13 @@ class _RoyalArticlesPageState extends State<RoyalArticlesPage> {
 
 class ArticleDetailPage extends StatefulWidget {
   final Map<String, dynamic> article;
-  const ArticleDetailPage({super.key, required this.article});
+  final String taskType;
+
+  const ArticleDetailPage({
+    super.key,
+    required this.article,
+    this.taskType = 'article',
+  });
 
   @override
   State<ArticleDetailPage> createState() => _ArticleDetailPageState();
@@ -189,12 +207,36 @@ class _ArticleDetailPageState extends State<ArticleDetailPage> {
     });
   }
 
-  void _claimReward() {
+  Future<void> _claimReward() async {
     if (!_rewarded) {
-      TaskTrackingService().completeArticleRead();
+      try {
+        final result = await TaskTrackingService().completeArticleRead(
+          taskType: widget.taskType,
+          articleId: widget.article['id']?.toString() ??
+              widget.article['title']?.toString(),
+        );
+        final rewardAmount = (result['amount'] as num?)?.toInt() ?? 0;
+        if (mounted && rewardAmount == 0) {
+          AppTheme.showInfoSnackbar(context,
+              'تم تسجيل المقال الأول، اقرأ مقالاً مختلفاً لإكمال المهمة');
+        }
+      } catch (error) {
+        if (mounted) {
+          String userMsg = 'تعذر تسجيل قراءة المقال، حاول مرة أخرى';
+          if (error.toString().contains('already-exists')) {
+            userMsg = 'لقد قرأت هذا المقال بالفعل أو أكملت المهمة';
+          }
+          AppTheme.showErrorSnackbar(context, userMsg);
+        }
+        return;
+      }
       setState(() => _rewarded = true);
-      AppTheme.showSuccessSnackbar(context, 'تمت القراءة بنجاح! حصلت على 2 نجمة ملكية ⭐');
-      
+      AppTheme.showSuccessSnackbar(
+          context,
+          widget.taskType == 'article_challenge'
+              ? 'تم تسجيل القراءة بنجاح!'
+              : 'تمت القراءة بنجاح! حصلت على 2 نجمة ملكية ⭐');
+
       // إظهار إعلان بيني (Interstitial) بعد إنهاء المقال لزيادة الربح
       AdManager().showInterstitialAd();
     }
@@ -219,7 +261,8 @@ class _ArticleDetailPageState extends State<ArticleDetailPage> {
               pinned: true,
               backgroundColor: const Color(0xFF0D0D14),
               flexibleSpace: FlexibleSpaceBar(
-                background: Image.network(widget.article['image']!, fit: BoxFit.cover),
+                background:
+                    Image.network(widget.article['image']!, fit: BoxFit.cover),
               ),
             ),
             SliverToBoxAdapter(
@@ -231,13 +274,16 @@ class _ArticleDetailPageState extends State<ArticleDetailPage> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Expanded(child: HeadingText(widget.article['title']!, fontSize: 22)),
+                        Expanded(
+                            child: HeadingText(widget.article['title']!,
+                                fontSize: 22)),
                         _buildTimerBadge(),
                       ],
                     ),
                     const SizedBox(height: 20),
                     BodyText(
-                      widget.article['content']! * 20, // تكرار المحتوى لمحاكاة مقال طويل
+                      widget.article['content']! *
+                          20, // تكرار المحتوى لمحاكاة مقال طويل
                       fontSize: 16,
                       lineHeight: 1.8,
                     ),
@@ -255,15 +301,17 @@ class _ArticleDetailPageState extends State<ArticleDetailPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: _rewarded ? Colors.green.withValues(alpha: 0.2) : Colors.amber.withValues(alpha: 0.2),
+        color: _rewarded
+            ? Colors.green.withValues(alpha: 0.2)
+            : Colors.amber.withValues(alpha: 0.2),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: _rewarded ? Colors.green : Colors.amber),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(_rewarded ? Icons.check_circle : Icons.timer, 
-               color: _rewarded ? Colors.green : Colors.amber, size: 16),
+          Icon(_rewarded ? Icons.check_circle : Icons.timer,
+              color: _rewarded ? Colors.green : Colors.amber, size: 16),
           const SizedBox(width: 5),
           BodyText(
             _rewarded ? 'تم الاستلام' : '$_secondsRemaining ثانية',

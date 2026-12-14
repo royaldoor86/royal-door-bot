@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:lottie/lottie.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:math' as math;
@@ -13,8 +14,9 @@ import '../models/user_model.dart';
 import '../models/frame_model.dart';
 import '../widgets/royal_frame_widget.dart';
 import '../widgets/animated_vehicle_preview.dart';
-import 'gems_coins_page.dart';
 import '../widgets/feature_lock_wrapper.dart';
+import '../widgets/purchase_feedback.dart';
+import 'store/royal_voice_store_tab.dart';
 
 class StorePage extends StatefulWidget {
   const StorePage({super.key});
@@ -29,6 +31,7 @@ class _StorePageState extends State<StorePage>
   late TabController _idCategoryTabController;
   final FirestoreService _firestoreService = FirestoreService();
   final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final FirebaseFunctions _functions = FirebaseFunctions.instance;
   final List<String> _idCategories = [
     'مقترح',
     'الأفضل',
@@ -96,15 +99,15 @@ class _StorePageState extends State<StorePage>
                           ),
                           tabs: const [
                             Tab(text: 'الإطارات'),
+                            Tab(text: 'الألقاب'),
                             Tab(text: 'المركبات'),
                             Tab(text: 'المؤثرات'),
                             Tab(text: 'الشارات'),
-                            Tab(text: 'الأغلفة'),
-                            Tab(text: 'الفقاعات'),
                             Tab(text: 'الأرقام المميزة'),
                             Tab(text: 'التوثيق'),
                             Tab(text: 'موضوعات الغرف'),
                             Tab(text: 'تثبيت الغرف'),
+                            Tab(text: 'المايك والفقاعات والمقاعد'),
                           ],
                         ),
                       ),
@@ -119,6 +122,10 @@ class _StorePageState extends State<StorePage>
                           ),
                           Padding(
                             padding: const EdgeInsets.only(bottom: 80),
+                            child: _buildTitlesSection(userData),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 80),
                             child: _buildDynamicVehiclesGrid(userData),
                           ),
                           Padding(
@@ -128,14 +135,6 @@ class _StorePageState extends State<StorePage>
                           Padding(
                             padding: const EdgeInsets.only(bottom: 80),
                             child: _buildBadgesSection(userData),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 80),
-                            child: _buildDynamicCoversGrid(userData),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 80),
-                            child: _buildDynamicBubblesGrid(userData),
                           ),
                           Padding(
                             padding: const EdgeInsets.only(bottom: 80),
@@ -153,6 +152,10 @@ class _StorePageState extends State<StorePage>
                             padding: const EdgeInsets.only(bottom: 80),
                             child: _buildRoomPinningSection(userData),
                           ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 80),
+                            child: RoyalVoiceStoreTab(userData: userData),
+                          ),
                         ],
                       ),
                     ),
@@ -160,445 +163,6 @@ class _StorePageState extends State<StorePage>
                 );
               }),
         ),
-      ),
-    );
-  }
-
-  Widget _buildDynamicCoversGrid(UserModel? userData) {
-    return StreamBuilder<QuerySnapshot>(
-        stream: _db
-            .collection('covers')
-            .where('isActive', isEqualTo: true)
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const RoyalLoadingIndicator();
-          }
-          if (snapshot.hasError) {
-            return _buildErrorState();
-          }
-          final docs = snapshot.data?.docs ?? [];
-          if (docs.isEmpty) {
-            return _buildEmptyState('لا توجد أغلفة بروفايل حالياً');
-          }
-          final screenWidth = MediaQuery.of(context).size.width;
-          final crossAxisCount = screenWidth > 600 ? 4 : 2;
-          return GridView.builder(
-            padding: const EdgeInsets.all(8),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                childAspectRatio: 0.8,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8),
-            itemCount: docs.length,
-            itemBuilder: (context, index) {
-              final data = docs[index].data() as Map<String, dynamic>;
-              return _buildStoreItemCard(
-                  docs[index].id, data, 'cover', userData);
-            },
-          );
-        });
-  }
-
-  Widget _buildDynamicBubblesGrid(UserModel? userData) {
-    return StreamBuilder<QuerySnapshot>(
-        stream: _db
-            .collection('bubbles')
-            .where('isActive', isEqualTo: true)
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const RoyalLoadingIndicator();
-          }
-          if (snapshot.hasError) {
-            return _buildErrorState();
-          }
-          final docs = snapshot.data?.docs ?? [];
-          if (docs.isEmpty) {
-            return _buildEmptyState('لا توجد فقاعات دردشة حالياً');
-          }
-          final screenWidth = MediaQuery.of(context).size.width;
-          final crossAxisCount = screenWidth > 600 ? 4 : 2;
-          return GridView.builder(
-            padding: const EdgeInsets.all(8),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                childAspectRatio: 0.8,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8),
-            itemCount: docs.length,
-            itemBuilder: (context, index) {
-              final data = docs[index].data() as Map<String, dynamic>;
-              return _buildStoreItemCard(
-                  docs[index].id, data, 'bubble', userData);
-            },
-          );
-        });
-  }
-
-  Widget _buildStoreItemCard(
-      String id, Map<String, dynamic> data, String type, UserModel? userData) {
-    int price = (data['price'] ?? 0).toInt();
-    int gemsPrice = (data['gemsPrice'] ?? 0).toInt();
-    int coinsPrice = (data['coinsPrice'] ?? price).toInt();
-    String url = data['url'] ?? data['imageUrl'] ?? '';
-    // جعل جميع العناصر قيد التطوير مؤقتاً
-    const bool inDevelopment = true;
-
-    return StreamBuilder<QuerySnapshot>(
-        stream: userData != null
-            ? _db
-                .collection('users')
-                .doc(userData.uid)
-                .collection('inventory')
-                .where('type', isEqualTo: type)
-                .snapshots()
-            : null,
-        builder: (context, snapshot) {
-          bool isOwned = false;
-          if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
-            for (var doc in snapshot.data!.docs) {
-              final itemData = doc.data() as Map<String, dynamic>;
-              if (itemData['imageUrl'] == url || itemData['url'] == url) {
-                isOwned = true;
-                break;
-              }
-            }
-          }
-
-          return Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.03),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isOwned
-                    ? DesignTokens.primaryGold.withValues(alpha: 0.3)
-                    : DesignTokens.neutralWhite.withValues(alpha: 0.05),
-              ),
-              boxShadow: const [
-                BoxShadow(
-                    color: Colors.black26, blurRadius: 6, offset: Offset(0, 2))
-              ],
-            ),
-            child: Column(
-              children: [
-                Expanded(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    padding: const EdgeInsets.all(4),
-                    child: type == 'frame'
-                        ? RoyalFrameWidget(
-                            frameUrl: url,
-                            size: 50,
-                            child: const CircleAvatar(
-                              radius: 20,
-                              backgroundColor: Colors.white10,
-                              child: Icon(Icons.person,
-                                  color: Colors.white12, size: 20),
-                            ),
-                          )
-                        : url.isNotEmpty &&
-                                Uri.tryParse(url)?.host.isNotEmpty == true
-                            ? CachedNetworkImage(
-                                imageUrl: url,
-                                fit: BoxFit.contain,
-                                placeholder: (c, u) => const Center(
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 1.5,
-                                        color: DesignTokens.primaryGold)),
-                                errorWidget: (context, url, error) =>
-                                    const Icon(Icons.broken_image,
-                                        color: DesignTokens.neutralGray700,
-                                        size: 24),
-                              )
-                            : const Center(
-                                child: Icon(Icons.image_not_supported,
-                                    color: DesignTokens.neutralGray700,
-                                    size: 24)),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                BodyText(data['name'] ?? 'عنصر ملكي',
-                    fontSize: 10,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    fontWeight: DesignTokens.fontWeightBold),
-                const SizedBox(height: 2),
-                if (gemsPrice > 0 && coinsPrice > 0)
-                  Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.diamond_outlined,
-                              color: Colors.cyan, size: 10),
-                          const SizedBox(width: 2),
-                          CaptionText('$gemsPrice جواهر',
-                              fontSize: 8,
-                              color: Colors.cyan,
-                              fontWeight: FontWeight.bold),
-                        ],
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.stars_rounded,
-                              color: DesignTokens.primaryGold, size: 10),
-                          const SizedBox(width: 2),
-                          CaptionText('$coinsPrice كوينز',
-                              fontSize: 8,
-                              color: DesignTokens.primaryGold,
-                              fontWeight: FontWeight.bold),
-                        ],
-                      ),
-                    ],
-                  )
-                else if (gemsPrice > 0)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.diamond_outlined,
-                          color: Colors.cyan, size: 10),
-                      const SizedBox(width: 2),
-                      CaptionText('$gemsPrice جواهر',
-                          fontSize: 8,
-                          color: Colors.cyan,
-                          fontWeight: FontWeight.bold),
-                    ],
-                  )
-                else
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.stars_rounded,
-                          color: DesignTokens.primaryGold, size: 10),
-                      const SizedBox(width: 2),
-                      CaptionText('$coinsPrice كوينز',
-                          fontSize: 8,
-                          color: DesignTokens.primaryGold,
-                          fontWeight: FontWeight.bold),
-                    ],
-                  ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  width: double.infinity,
-                  child: RoyalButton(
-                    height: 24,
-                    onPressed: isOwned
-                        ? null
-                        : (inDevelopment
-                            ? () => _showUnderDevelopmentDialog(type)
-                            : () =>
-                                _purchaseStoreItem(id, data, type, userData)),
-                    label: isOwned
-                        ? 'مملوك'
-                        : (inDevelopment ? 'قيد التطوير' : 'اقتناء'),
-                    fontSize: 9,
-                    gradient: isOwned
-                        ? [
-                            DesignTokens.neutralGray700,
-                            DesignTokens.neutralGray800
-                          ]
-                        : (inDevelopment
-                            ? [
-                                DesignTokens.neutralGray700,
-                                DesignTokens.neutralGray800
-                              ]
-                            : [
-                                DesignTokens.primaryGold,
-                                DesignTokens.primarySapphireLight
-                              ]),
-                  ),
-                ),
-              ],
-            ),
-          );
-        });
-  }
-
-  void _showUnderDevelopmentDialog(String type) {
-    String label;
-    if (type == 'frame') {
-      label = 'الإطارات';
-    } else if (type == 'bubble') {
-      label = 'الفقاعات';
-    } else if (type == 'cover') {
-      label = 'الأغلفة';
-    } else {
-      label = 'العنصر';
-    }
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1A1A2E),
-        title: const Text('قيد التطوير', style: TextStyle(color: Colors.white)),
-        content: const Text(
-            'قريباً سيتم فتحها. نعمل حالياً على تطويرها وتحسينها',
-            style: TextStyle(color: Colors.white70)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('حسناً', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _purchaseStoreItem(String id, Map<String, dynamic> data, String type,
-      UserModel? user) async {
-    final currentUser = FirebaseAuth.instance.currentUser;
-    final scaffold = ScaffoldMessenger.of(context);
-    if (currentUser == null || user == null || user.uid.isEmpty) {
-      if (mounted) {
-        scaffold.showSnackBar(const SnackBar(
-            content: Text('يجب تسجيل الدخول أولاً'),
-            backgroundColor: Colors.red));
-      }
-      return;
-    }
-
-    int gemsPrice = (data['gemsPrice'] ?? 0).toInt();
-    int coinsPrice = (data['coinsPrice'] ?? data['price'] ?? 0).toInt();
-
-    String? selectedCurrency;
-    int finalPrice = 0;
-
-    if (gemsPrice > 0 && coinsPrice > 0) {
-      final currencySelectionFuture = showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFF1A1A2E),
-          title:
-              const Text('اختر العملة', style: TextStyle(color: Colors.white)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                title: Text('$gemsPrice جواهر',
-                    style: const TextStyle(color: Colors.cyan)),
-                trailing:
-                    const Icon(Icons.diamond_outlined, color: Colors.cyan),
-                onTap: () => Navigator.pop(ctx, 'gems'),
-              ),
-              ListTile(
-                title: Text('$coinsPrice كوينز',
-                    style: const TextStyle(color: Colors.amber)),
-                trailing: const Icon(Icons.stars_rounded, color: Colors.amber),
-                onTap: () => Navigator.pop(ctx, 'coins'),
-              ),
-            ],
-          ),
-        ),
-      );
-      selectedCurrency = await currencySelectionFuture;
-
-      if (selectedCurrency == 'gems') {
-        finalPrice = gemsPrice;
-      } else if (selectedCurrency == 'coins') {
-        finalPrice = coinsPrice;
-      } else {
-        return;
-      }
-    } else if (gemsPrice > 0) {
-      selectedCurrency = 'gems';
-      finalPrice = gemsPrice;
-    } else {
-      selectedCurrency = 'coins';
-      finalPrice = coinsPrice;
-    }
-
-    if (selectedCurrency == 'gems' && user.gems < finalPrice) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('رصيد الجواهر غير كافٍ')));
-      }
-      return;
-    } else if (selectedCurrency == 'coins' && user.coins < finalPrice) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('رصيد الكوينز غير كافٍ')));
-      }
-      return;
-    }
-
-    if (!mounted) return;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1A1A2E),
-        title: Text('اقتناء ${type == 'cover' ? 'غلاف' : 'فقاعة'}',
-            style: const TextStyle(color: Colors.white)),
-        content: Text(
-            'هل تريد الشراء مقابل $finalPrice ${selectedCurrency == 'gems' ? 'جواهر' : 'كوينز'}؟',
-            style: const TextStyle(color: Colors.white70)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء', style: TextStyle(color: Colors.white)),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              try {
-                final currentUser = FirebaseAuth.instance.currentUser;
-                if (currentUser == null) {
-                  throw Exception('المستخدم غير مسجل الدخول');
-                }
-
-                final userRef = _db.collection('users').doc(currentUser.uid);
-                final userDoc = await userRef.get();
-                if (!userDoc.exists) {
-                  throw Exception('المستخدم غير موجود');
-                }
-                final userData = userDoc.data() as Map<String, dynamic>;
-                final currentGems = (userData['gems'] ?? 0).toInt();
-                final currentStars = (userData['stars'] ?? 0).toInt();
-
-                if (selectedCurrency == 'gems') {
-                  if (currentGems < finalPrice) {
-                    throw Exception('رصيد الجواهر غير كافٍ');
-                  }
-                  await userRef.update({'gems': currentGems - finalPrice});
-                } else {
-                  if (currentStars < finalPrice) {
-                    throw Exception('رصيد الكوينز غير كافٍ');
-                  }
-                  final newCoins = currentStars - finalPrice;
-                  await userRef.update({'stars': newCoins});
-                  await userRef.update({'coins': newCoins});
-                }
-                await userRef.collection('inventory').add({
-                  'type': type,
-                  'name': data['name'],
-                  'imageUrl': data['url'],
-                  'url': data['url'],
-                  'boughtAt': FieldValue.serverTimestamp(),
-                });
-                if (mounted) {
-                  scaffold.showSnackBar(const SnackBar(
-                      content: Text('تمت الإضافة لمقتنياتك بنجاح ✨'),
-                      backgroundColor: DesignTokens.primaryGold));
-                }
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content: Text('حدث خطأ: $e'),
-                      backgroundColor: Colors.red));
-                }
-              }
-            },
-            style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD4AF37)),
-            child: const Text('شراء', style: TextStyle(color: Colors.black)),
-          ),
-        ],
       ),
     );
   }
@@ -620,13 +184,11 @@ class _StorePageState extends State<StorePage>
           if (docs.isEmpty) {
             return _buildEmptyState('لا توجد مركبات متاحة حالياً');
           }
-          final screenWidth = MediaQuery.of(context).size.width;
-          final crossAxisCount = screenWidth > 600 ? 4 : 2;
           return GridView.builder(
             padding: const EdgeInsets.all(8),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                childAspectRatio: 0.7,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                childAspectRatio: 0.8,
                 crossAxisSpacing: 8,
                 mainAxisSpacing: 8),
             itemCount: docs.length,
@@ -718,8 +280,8 @@ class _StorePageState extends State<StorePage>
                     height: 24,
                     onPressed: isOwned
                         ? null
-                        : () => _purchaseVehicle(id, data, userData),
-                    label: isOwned ? 'مملوكة' : 'اقتناء',
+                        : () => _showVehiclePreviewDialog(id, data, userData),
+                    label: isOwned ? 'مملوكة' : 'عرض',
                     fontSize: 9,
                     gradient: isOwned
                         ? [
@@ -738,13 +300,76 @@ class _StorePageState extends State<StorePage>
         });
   }
 
+  void _showVehiclePreviewDialog(
+      String id, Map<String, dynamic> data, UserModel? userData) {
+    String url = data['url'] ?? '';
+    String type = data['type'] ?? 'gif';
+    int price = (data['price'] ?? 0).toInt();
+    String name = data['name'] ?? 'مركبة ملكية';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(
+                color: DesignTokens.primaryGold.withValues(alpha: 0.3))),
+        title: Center(
+          child: Text(name,
+              style: TextStyle(
+                  color: DesignTokens.primaryGold,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18)),
+        ),
+        content: SizedBox(
+          width: 300,
+          height: 250,
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(colors: [
+                DesignTokens.primarySapphire.withValues(alpha: 0.1),
+                Colors.transparent
+              ]),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: AnimatedVehiclePreview(
+                type: type,
+                url: url,
+                fit: BoxFit.contain,
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء', style: TextStyle(color: Colors.white38)),
+          ),
+          RoyalButton(
+            label: 'شراء - $price كوينز',
+            onPressed: () {
+              Navigator.pop(ctx);
+              _purchaseVehicle(id, data, userData);
+            },
+            gradient: [
+              DesignTokens.primaryGold,
+              DesignTokens.primarySapphireLight
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   void _purchaseVehicle(
       String id, Map<String, dynamic> data, UserModel? user) async {
     if (user == null) return;
     int price = (data['price'] ?? 0).toInt();
-    if (user.coins < price) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('رصيد الكوينز غير كافٍ')));
+    if (user.stars < price) {
+      showInsufficientFundsSheet(context);
       return;
     }
 
@@ -758,17 +383,8 @@ class _StorePageState extends State<StorePage>
         onConfirm: () async {
           Navigator.pop(ctx);
           try {
-            await _db.runTransaction((tx) async {
-              final userRef = _db.collection('users').doc(user.uid);
-              tx.update(userRef, {'coins': user.coins - price});
-              final inventoryRef = userRef.collection('inventory').doc();
-              tx.set(inventoryRef, {
-                'type': 'vehicle',
-                'name': data['name'],
-                'imageUrl': data['url'],
-                'vehicleType': data['type'],
-                'boughtAt': FieldValue.serverTimestamp(),
-              });
+            await _functions.httpsCallable('purchaseVehicle').call({
+              'vehicleId': id,
             });
             if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -777,8 +393,7 @@ class _StorePageState extends State<StorePage>
             }
           } catch (e) {
             if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: Text('حدث خطأ: $e'), backgroundColor: Colors.red));
+              showPurchaseError(context, e, fallback: 'حدث خطأ');
             }
           }
         },
@@ -803,13 +418,11 @@ class _StorePageState extends State<StorePage>
           if (docs.isEmpty) {
             return _buildEmptyState('لا توجد إطارات متاحة حالياً');
           }
-          final screenWidth = MediaQuery.of(context).size.width;
-          final crossAxisCount = screenWidth > 600 ? 4 : 2;
           return GridView.builder(
             padding: const EdgeInsets.all(8),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                childAspectRatio: 0.7,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                childAspectRatio: 0.8,
                 crossAxisSpacing: 8,
                 mainAxisSpacing: 8),
             itemCount: docs.length,
@@ -818,16 +431,13 @@ class _StorePageState extends State<StorePage>
                   docs[index] as DocumentSnapshot<Map<String, dynamic>>;
               final dataMap = docSnap.data() ?? <String, dynamic>{};
               final frame = FrameModel.fromFirestore(docSnap);
-              // جعل جميع الإطارات قيد التطوير مؤقتاً
-              const bool inDevelopment = true;
-              return _buildFrameStoreCard(frame, userData, inDevelopment);
+              return _buildFrameStoreCard(frame, userData);
             },
           );
         });
   }
 
-  Widget _buildFrameStoreCard(
-      FrameModel frame, UserModel? userData, bool inDevelopment) {
+  Widget _buildFrameStoreCard(FrameModel frame, UserModel? userData) {
     return StreamBuilder<QuerySnapshot>(
         stream: userData != null
             ? _db
@@ -850,46 +460,41 @@ class _StorePageState extends State<StorePage>
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Expanded(
-                    child: RoyalFrameWidget(
-                        frameUrl: frame.imageUrl,
-                        size: 60,
-                        child: CircleAvatar(
-                            radius: 20,
-                            backgroundColor: DesignTokens.neutralWhite
-                                .withValues(alpha: 0.05),
-                            child: const Icon(Icons.person,
-                                color: DesignTokens.neutralGray700,
-                                size: 20)))),
+                  child: GestureDetector(
+                      onTap: () =>
+                          _showFramePreviewDialog(frame, userData, isOwned),
+                      child: RoyalFrameWidget(
+                          frameUrl: frame.imageUrl,
+                          size: 60,
+                          child: CircleAvatar(
+                              radius: 20,
+                              backgroundColor: DesignTokens.neutralWhite
+                                  .withValues(alpha: 0.05),
+                              child: const Icon(Icons.person,
+                                  color: DesignTokens.neutralGray700,
+                                  size: 20)))),
+                ),
                 const SizedBox(height: 4),
                 BodyText(frame.name,
                     textAlign: TextAlign.center,
                     fontSize: 10,
                     fontWeight: DesignTokens.fontWeightBold),
-                CaptionText('${frame.price} كوينز',
+                CaptionText('${frame.price} نقطة',
                     fontSize: 8, color: DesignTokens.primaryGold),
                 const SizedBox(height: 6),
                 RoyalButton(
                   height: 24,
                   onPressed: isOwned
                       ? null
-                      : (inDevelopment
-                          ? () => _showUnderDevelopmentDialog('frame')
-                          : () => _purchaseFrameDirect(frame, userData)),
-                  label: isOwned
-                      ? 'تملكه ✅'
-                      : (inDevelopment ? 'قيد التطوير' : 'اقتناء'),
+                      : () => _showFramePreviewDialog(frame, userData, isOwned),
+                  label: isOwned ? 'تملكه ✅' : 'عرض',
                   fontSize: 9,
                   gradient: isOwned
                       ? [
                           DesignTokens.semanticDisabled,
                           DesignTokens.semanticDisabled.withValues(alpha: 0.6)
                         ]
-                      : (inDevelopment
-                          ? [
-                              DesignTokens.neutralGray700,
-                              DesignTokens.neutralGray800
-                            ]
-                          : null),
+                      : null,
                 ),
               ],
             ),
@@ -897,19 +502,150 @@ class _StorePageState extends State<StorePage>
         });
   }
 
+  void _showFramePreviewDialog(
+      FrameModel frame, UserModel? userData, bool isOwned) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'معاينة الإطار',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 20),
+              RoyalFrameWidget(
+                frameUrl: frame.imageUrl,
+                size: 200,
+                child: CircleAvatar(
+                  radius: 75,
+                  backgroundColor:
+                      DesignTokens.neutralWhite.withValues(alpha: 0.05),
+                  child: const Icon(Icons.person,
+                      color: DesignTokens.neutralGray700, size: 60),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                frame.name,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${frame.effectivePrice} نقطة',
+                style: const TextStyle(
+                  color: DesignTokens.primaryGold,
+                  fontSize: 16,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text(
+                      'إغلاق',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                  if (!isOwned)
+                    ElevatedButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _purchaseFrameDirect(frame, userData);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFD4AF37),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 12),
+                      ),
+                      child: const Text(
+                        'شراء',
+                        style: TextStyle(
+                            color: Colors.black, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _purchaseFrameDirect(FrameModel frame, UserModel? user) async {
     if (user == null) return;
-    if (user.coins < frame.price) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('رصيد الكوينز غير كافٍ')));
+    final finalPrice = frame.effectivePrice;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        title: const Text('اقتناء إطار ملكي',
+            style: TextStyle(color: Colors.white)),
+        content: Text(
+            'هل تريد شراء إطار (${frame.name}) مقابل $finalPrice نقطة؟',
+            style: const TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء', style: TextStyle(color: Colors.white)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFD4AF37)),
+            child: const Text('شراء', style: TextStyle(color: Colors.black)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      try {
+        await _functions.httpsCallable('purchaseCatalogItem').call({
+          'collection': 'frames',
+          'itemId': frame.id,
+          'currency': 'points',
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('تم شراء الإطار بنجاح ✨'),
+              backgroundColor: Colors.green));
+        }
+      } catch (e) {
+        if (mounted) {
+          showPurchaseError(context, e, fallback: 'حدث خطأ');
+        }
+      }
+    }
+  }
+
+  void _purchaseFrameDirect_old(FrameModel frame, UserModel? user) async {
+    if (user == null) return;
+    if (user.stars < frame.price) {
+      showInsufficientFundsSheet(context);
       return;
     }
     showDialog(
       context: context,
       builder: (ctx) => RoyalConfirmDialog(
         title: 'اقتناء إطار ملكي',
-        message:
-            'هل تريد شراء إطار (${frame.name}) مقابل ${frame.price} كوينز؟',
+        message: 'هل تريد شراء إطار (${frame.name}) مقابل ${frame.price} نجوم؟',
         confirmLabel: 'شراء',
         icon: Icons.portrait,
         onConfirm: () async {
@@ -917,7 +653,7 @@ class _StorePageState extends State<StorePage>
           try {
             await _db.runTransaction((tx) async {
               final userRef = _db.collection('users').doc(user.uid);
-              tx.update(userRef, {'coins': user.coins - frame.price});
+              tx.update(userRef, {'stars': user.stars - frame.price});
               final inventoryRef = userRef.collection('inventory').doc();
               tx.set(inventoryRef, {
                 'type': 'frame',
@@ -933,8 +669,7 @@ class _StorePageState extends State<StorePage>
             }
           } catch (e) {
             if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: Text('حدث خطأ: $e'), backgroundColor: Colors.red));
+              showPurchaseError(context, e, fallback: 'حدث خطأ');
             }
           }
         },
@@ -960,12 +695,10 @@ class _StorePageState extends State<StorePage>
           if (docs.isEmpty) {
             return _buildEmptyState('لا توجد موضوعات غرف متاحة حالياً');
           }
-          final screenWidth = MediaQuery.of(context).size.width;
-          final crossAxisCount = screenWidth > 600 ? 4 : 2;
           return GridView.builder(
             padding: const EdgeInsets.all(8),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
                 childAspectRatio: 0.8,
                 crossAxisSpacing: 8,
                 mainAxisSpacing: 8),
@@ -1225,16 +958,14 @@ class _StorePageState extends State<StorePage>
     final String currencyType = data['currencyType'] ?? 'coins';
     double price = (data['price'] ?? 0).toDouble();
 
-    if (currencyType == 'gems' && user.gems < price) {
+    if (currencyType == 'gems' && user.points < price) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('رصيد الجواهر غير كافٍ')));
+        showInsufficientFundsSheet(context);
       }
       return;
-    } else if (currencyType == 'coins' && user.coins < price) {
+    } else if (currencyType == 'coins' && user.stars < price) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('رصيد الكوينز غير كافٍ')));
+        showInsufficientFundsSheet(context);
       }
       return;
     }
@@ -1270,38 +1001,9 @@ class _StorePageState extends State<StorePage>
 
     if (confirm == true) {
       try {
-        final currentUser = FirebaseAuth.instance.currentUser;
-        if (currentUser == null) {
-          throw Exception('المستخدم غير مسجل الدخول');
-        }
-
-        final userRef = _db.collection('users').doc(currentUser.uid);
-        final userDoc = await userRef.get();
-        if (!userDoc.exists) {
-          throw Exception('المستخدم غير موجود');
-        }
-        final userData = userDoc.data() as Map<String, dynamic>;
-        final currentGems = (userData['gems'] ?? 0).toDouble();
-        final currentCoins = (userData['coins'] ?? 0).toDouble();
-
-        if (currencyType == 'gems') {
-          if (currentGems < price) {
-            throw Exception('رصيد الجواهر غير كافٍ');
-          }
-          await userRef.update({'gems': currentGems - price});
-        } else {
-          if (currentCoins < price) {
-            throw Exception('رصيد الكوينز غير كافٍ');
-          }
-          await userRef.update({'coins': currentCoins - price});
-        }
-
-        await userRef.collection('owned_themes').doc(id).set({
-          ...data,
-          'imageUrl': data['imageUrl'] ?? data['url'],
-          'boughtAt': FieldValue.serverTimestamp(),
+        await _functions.httpsCallable('purchaseRoomTheme').call({
+          'themeId': id,
         });
-
         if (mounted) {
           scaffold.showSnackBar(const SnackBar(
               content: Text('تمت الإضافة لمقتنياتك بنجاح ✨'),
@@ -1309,9 +1011,199 @@ class _StorePageState extends State<StorePage>
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text('حدث خطأ: $e'), backgroundColor: Colors.red));
+          showPurchaseError(context, e, fallback: 'حدث خطأ');
         }
+      }
+    }
+  }
+
+  Widget _buildTitlesSection(UserModel? userData) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _db
+          .collection('titles')
+          .where('isActive', isEqualTo: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+              child: CircularProgressIndicator(color: Colors.amber));
+        }
+        if (snapshot.hasError) return _buildErrorState();
+        final docs = snapshot.data?.docs ?? [];
+        if (docs.isEmpty) return _buildEmptyState('لا توجد ألقاب متاحة حالياً');
+
+        return GridView.builder(
+          padding: const EdgeInsets.all(8),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 4,
+              childAspectRatio: 0.8,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8),
+          itemCount: docs.length,
+          itemBuilder: (context, index) => _buildTitleStoreCard(
+              docs[index].id, docs[index].data(), userData),
+        );
+      },
+    );
+  }
+
+  Widget _buildTitleStoreCard(
+      String titleId, Map<String, dynamic> data, UserModel? userData) {
+    final title = _StoreTitle.fromMap(titleId, data);
+    final titleName = data['name']?.toString() ?? 'لقب ملكي';
+    final price = title.price;
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: userData == null
+          ? null
+          : _db
+              .collection('users')
+              .doc(userData.uid)
+              .collection('inventory')
+              .doc(titleId)
+              .snapshots(),
+      builder: (context, snapshot) {
+        final isOwned = snapshot.data?.data()?['type'] == 'title';
+        return RoyalCard(
+          padding: const EdgeInsets.all(6),
+          margin: EdgeInsets.zero,
+          backgroundColor:
+              DesignTokens.backgroundDarkMedium.withValues(alpha: 0.5),
+          borderRadius: BorderRadius.circular(12),
+          child: Column(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => _showTitlePreviewDialog(title, isOwned),
+                  child: Center(
+                    child: title.imageUrl.isEmpty
+                        ? const Icon(Icons.military_tech,
+                            color: Colors.amber, size: 42)
+                        : CachedNetworkImage(
+                            imageUrl: title.imageUrl,
+                            fit: BoxFit.contain,
+                            errorWidget: (context, url, error) => const Icon(
+                                Icons.broken_image,
+                                color: Colors.white38),
+                          ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              BodyText(titleName,
+                  textAlign: TextAlign.center,
+                  fontSize: 10,
+                  fontWeight: DesignTokens.fontWeightBold),
+              CaptionText('$price نقطة',
+                  fontSize: 8, color: DesignTokens.primaryGold),
+              const SizedBox(height: 6),
+              RoyalButton(
+                height: 24,
+                onPressed: isOwned || userData == null
+                    ? null
+                    : () => _showTitlePreviewDialog(title, isOwned),
+                label: isOwned ? 'تملكه ✅' : 'عرض',
+                fontSize: 9,
+                gradient: isOwned
+                    ? [
+                        DesignTokens.semanticDisabled,
+                        DesignTokens.semanticDisabled.withValues(alpha: 0.6)
+                      ]
+                    : null,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showTitlePreviewDialog(_StoreTitle title, bool isOwned) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('معاينة اللقب',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: 200,
+                height: 140,
+                child: title.imageUrl.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: title.imageUrl,
+                        fit: BoxFit.contain,
+                        errorWidget: (context, url, error) => const Icon(
+                            Icons.broken_image,
+                            color: Colors.white38,
+                            size: 60),
+                      )
+                    : const Icon(Icons.military_tech,
+                        color: Colors.amber, size: 72),
+              ),
+              const SizedBox(height: 14),
+              Text(title.name,
+                  style: const TextStyle(color: Colors.white, fontSize: 18)),
+              const SizedBox(height: 8),
+              Text('${title.price} نقطة',
+                  style: const TextStyle(
+                      color: DesignTokens.primaryGold, fontSize: 16)),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('إغلاق',
+                        style: TextStyle(color: Colors.white)),
+                  ),
+                  if (!isOwned)
+                    ElevatedButton(
+                      onPressed: () {
+                        Navigator.pop(dialogContext);
+                        final user = FirebaseAuth.instance.currentUser;
+                        if (user != null) _purchaseTitle(title, user.uid);
+                      },
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFD4AF37)),
+                      child: const Text('شراء',
+                          style: TextStyle(color: Colors.black)),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _purchaseTitle(_StoreTitle title, String userId) async {
+    try {
+      await _functions.httpsCallable('purchaseCatalogItem').call({
+        'collection': 'titles',
+        'itemId': title.id,
+        'currency': 'points',
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('تم شراء اللقب وإضافته إلى مظهري'),
+            backgroundColor: Colors.green));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('تعذر شراء اللقب: $error'),
+            backgroundColor: Colors.red));
       }
     }
   }
@@ -1334,25 +1226,25 @@ class _StorePageState extends State<StorePage>
           if (docs.isEmpty) {
             return _buildEmptyState('لا توجد أوسمة متاحة حالياً');
           }
-          final dynamicBadges =
-              docs.map((d) => d.data() as Map<String, dynamic>).toList();
-          final screenWidth = MediaQuery.of(context).size.width;
-          final crossAxisCount = screenWidth > 600 ? 6 : 3;
+          final dynamicBadges = docs
+              .map((d) => MapEntry(d.id, d.data() as Map<String, dynamic>))
+              .toList();
           return GridView.builder(
             padding: const EdgeInsets.all(8),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                childAspectRatio: 0.65,
-                crossAxisSpacing: 6,
-                mainAxisSpacing: 6),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                childAspectRatio: 0.8,
+                crossAxisSpacing: 8,
+                mainAxisSpacing: 8),
             itemCount: dynamicBadges.length,
-            itemBuilder: (context, index) =>
-                _buildBadgeStoreCard(dynamicBadges[index], userData),
+            itemBuilder: (context, index) => _buildBadgeStoreCard(
+                dynamicBadges[index].key, dynamicBadges[index].value, userData),
           );
         });
   }
 
-  Widget _buildBadgeStoreCard(Map<String, dynamic> data, UserModel? userData) {
+  Widget _buildBadgeStoreCard(
+      String docId, Map<String, dynamic> data, UserModel? userData) {
     int price = data['price'] ?? 0;
     final bool isImage = data['isImage'] ?? false;
     final String iconData = data['icon'] ?? '';
@@ -1420,15 +1312,16 @@ class _StorePageState extends State<StorePage>
                       fontWeight: FontWeight.bold)),
               const SizedBox(height: 4),
               ElevatedButton(
-                onPressed:
-                    isOwned ? null : () => _purchaseBadge(data, userData),
+                onPressed: isOwned
+                    ? null
+                    : () => _showBadgePreviewDialog(docId, data, userData),
                 style: ElevatedButton.styleFrom(
                     backgroundColor: isOwned
                         ? Colors.grey.withValues(alpha: 0.1)
                         : Colors.amber.withValues(alpha: 0.1),
                     minimumSize: const Size(double.infinity, 20),
                     padding: EdgeInsets.zero),
-                child: Text(isOwned ? 'تملكه ✅' : 'اقتناء',
+                child: Text(isOwned ? 'تملكه ✅' : 'عرض',
                     style: TextStyle(
                         fontSize: 7,
                         color: isOwned ? Colors.white38 : Colors.amber)),
@@ -1440,12 +1333,84 @@ class _StorePageState extends State<StorePage>
     );
   }
 
-  void _purchaseBadge(Map<String, dynamic> data, UserModel? user) async {
+  void _showBadgePreviewDialog(
+      String docId, Map<String, dynamic> data, UserModel? userData) {
+    int price = data['price'] ?? 0;
+    final bool isImage = data['isImage'] ?? false;
+    final String iconData = data['icon'] ?? '';
+    String name = data['name'] ?? 'وسام';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: Colors.amber.withValues(alpha: 0.3))),
+        title: Center(
+          child: Text(name,
+              style: const TextStyle(
+                  color: Colors.amber,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18)),
+        ),
+        content: SizedBox(
+          width: 300,
+          height: 250,
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Center(
+              child: isImage
+                  ? (iconData.isNotEmpty &&
+                          Uri.tryParse(iconData)?.host.isNotEmpty == true
+                      ? CachedNetworkImage(
+                          imageUrl: iconData,
+                          width: 80,
+                          height: 80,
+                          placeholder: (context, url) =>
+                              const CircularProgressIndicator(strokeWidth: 1.5),
+                          errorWidget: (context, url, error) => const Icon(
+                              Icons.error,
+                              color: Colors.red,
+                              size: 40),
+                        )
+                      : const Icon(Icons.broken_image,
+                          color: Colors.white24, size: 40))
+                  : Text(iconData,
+                      style: const TextStyle(fontSize: 60),
+                      overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء', style: TextStyle(color: Colors.white38)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _purchaseBadge(docId, data, userData);
+            },
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.amber.withValues(alpha: 0.2)),
+            child: Text('شراء - $price كوينز',
+                style: const TextStyle(color: Colors.amber)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _purchaseBadge(
+      String docId, Map<String, dynamic> data, UserModel? user) async {
     if (user == null) return;
     int price = data['price'] ?? 0;
-    if (user.coins < price) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('رصيد الكوينز غير كافٍ')));
+    if (user.stars < price) {
+      showInsufficientFundsSheet(context);
       return;
     }
     showDialog(
@@ -1463,17 +1428,9 @@ class _StorePageState extends State<StorePage>
               onPressed: () async {
                 Navigator.pop(ctx);
                 try {
-                  await _db.runTransaction((tx) async {
-                    final userRef = _db.collection('users').doc(user.uid);
-                    tx.update(userRef, {'coins': user.coins - price});
-                    final inventoryRef = userRef.collection('inventory').doc();
-                    tx.set(inventoryRef, {
-                      'type': 'badge',
-                      'name': data['name'],
-                      'icon': data['icon'],
-                      'isImage': data['isImage'] ?? false,
-                      'boughtAt': FieldValue.serverTimestamp()
-                    });
+                  await _functions.httpsCallable('purchaseStoreItem').call({
+                    'type': 'badge',
+                    'itemId': docId,
                   });
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -1482,9 +1439,7 @@ class _StorePageState extends State<StorePage>
                   }
                 } catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text('حدث خطأ: $e'),
-                        backgroundColor: Colors.red));
+                    showPurchaseError(context, e, fallback: 'حدث خطأ');
                   }
                 }
               },
@@ -1512,13 +1467,11 @@ class _StorePageState extends State<StorePage>
           if (docs.isEmpty) {
             return _buildEmptyState('لا توجد تأثيرات دخول حالياً');
           }
-          final screenWidth = MediaQuery.of(context).size.width;
-          final crossAxisCount = screenWidth > 600 ? 4 : 2;
           return GridView.builder(
             padding: const EdgeInsets.all(8),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                childAspectRatio: 0.75,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                childAspectRatio: 0.8,
                 crossAxisSpacing: 8,
                 mainAxisSpacing: 8),
             itemCount: docs.length,
@@ -1597,11 +1550,82 @@ class _StorePageState extends State<StorePage>
             width: double.infinity,
             child: RoyalButton(
               height: 24,
-              onPressed: () => _purchaseEntryEffect(docId, data, userData),
-              label: 'اقتناء',
+              onPressed: () =>
+                  _showEntryEffectPreviewDialog(docId, data, userData),
+              label: 'عرض',
               fontSize: 9,
               gradient: const [Colors.purple, Colors.deepPurpleAccent],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEntryEffectPreviewDialog(
+      String docId, Map<String, dynamic> data, UserModel? userData) {
+    int price = data['price'] ?? 0;
+    final String url = data['lottieUrl'] ?? '';
+    final bool isLottie = url.contains('.json');
+    String name = data['name'] ?? 'تأثير دخول';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side:
+                BorderSide(color: Colors.purpleAccent.withValues(alpha: 0.3))),
+        title: Center(
+          child: Text(name,
+              style: const TextStyle(
+                  color: Colors.purpleAccent,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18)),
+        ),
+        content: SizedBox(
+          width: 300,
+          height: 250,
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            padding: const EdgeInsets.all(4),
+            child: url.isNotEmpty
+                ? (isLottie
+                    ? Lottie.network(url, fit: BoxFit.contain)
+                    : (Uri.tryParse(url)?.host.isNotEmpty == true
+                        ? CachedNetworkImage(
+                            imageUrl: url,
+                            fit: BoxFit.contain,
+                            placeholder: (c, u) => const Center(
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 1.5, color: Colors.amber)),
+                            errorWidget: (context, url, error) => const Icon(
+                                Icons.broken_image,
+                                color: Colors.white24,
+                                size: 24),
+                          )
+                        : const Icon(Icons.broken_image,
+                            color: Colors.white24, size: 24)))
+                : const Icon(Icons.rocket_launch_rounded,
+                    color: Colors.purpleAccent, size: 30),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء', style: TextStyle(color: Colors.white38)),
+          ),
+          RoyalButton(
+            label: 'شراء - $price كوينز',
+            onPressed: () {
+              Navigator.pop(ctx);
+              _purchaseEntryEffect(docId, data, userData);
+            },
+            gradient: const [Colors.purple, Colors.deepPurpleAccent],
           ),
         ],
       ),
@@ -1612,9 +1636,8 @@ class _StorePageState extends State<StorePage>
       String docId, Map<String, dynamic> data, UserModel? user) async {
     if (user == null) return;
     int price = data['price'] ?? 0;
-    if (user.coins < price) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('الرصيد غير كافٍ')));
+    if (user.stars < price) {
+      showInsufficientFundsSheet(context);
       return;
     }
     showDialog(
@@ -1633,16 +1656,9 @@ class _StorePageState extends State<StorePage>
               onPressed: () async {
                 Navigator.pop(ctx);
                 try {
-                  await _db.runTransaction((tx) async {
-                    final userRef = _db.collection('users').doc(user.uid);
-                    tx.update(userRef, {'coins': user.coins - price});
-                    final inventoryRef = userRef.collection('inventory').doc();
-                    tx.set(inventoryRef, {
-                      'type': 'entry_effect',
-                      'name': data['name'],
-                      'imageUrl': data['lottieUrl'],
-                      'boughtAt': FieldValue.serverTimestamp()
-                    });
+                  await _functions.httpsCallable('purchaseStoreItem').call({
+                    'type': 'entry_effect',
+                    'itemId': docId,
                   });
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -1651,9 +1667,7 @@ class _StorePageState extends State<StorePage>
                   }
                 } catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text('حدث خطأ: $e'),
-                        backgroundColor: Colors.red));
+                    showPurchaseError(context, e, fallback: 'حدث خطأ');
                   }
                 }
               },
@@ -1752,15 +1766,24 @@ class _StorePageState extends State<StorePage>
       String docId, Map<String, dynamic> data, UserModel? user) async {
     if (user == null) return;
     int price = (data['price'] ?? 0).toInt();
-    if (user.coins < price) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('رصيد الكوينز غير كافٍ')));
+    if (user.stars < price) {
+      showInsufficientFundsSheet(context);
       return;
     }
-    await _db.runTransaction((tx) async {
-      tx.update(_db.collection('users').doc(user.uid),
-          {'coins': user.coins - price, 'verificationColor': data['color']});
-    });
+    try {
+      await _functions
+          .httpsCallable('purchaseVerification')
+          .call({'verificationId': docId});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('تم شراء التوثيق بنجاح ✅'),
+            backgroundColor: Colors.green));
+      }
+    } catch (e) {
+      if (mounted) {
+        showPurchaseError(context, e, fallback: 'حدث خطأ');
+      }
+    }
   }
 
   Widget _buildDynamicSpecialIdGrid(UserModel? userData) {
@@ -2150,15 +2173,12 @@ class _StorePageState extends State<StorePage>
           ),
         ],
       ),
-      child: const Center(
-        child: Text(
-          'ID',
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w900,
-            fontSize: 11,
-            shadows: [Shadow(color: Colors.black26, blurRadius: 2)],
-          ),
+      child: Center(
+        child: Image.asset(
+          'assets/id.n/id.gif',
+          width: 24,
+          height: 24,
+          fit: BoxFit.contain,
         ),
       ),
     );
@@ -2236,7 +2256,7 @@ class _StorePageState extends State<StorePage>
         currency == 'gems' ? Icons.diamond : Icons.stars_rounded;
     final currencyName = currency == 'gems' ? 'جوهرة' : 'كوينز';
     final userBalance =
-        currency == 'gems' ? (userData?.gems ?? 0) : (userData?.coins ?? 0);
+        currency == 'gems' ? (userData?.points ?? 0) : (userData?.stars ?? 0);
 
     showDialog(
       context: context,
@@ -2448,7 +2468,11 @@ class _StorePageState extends State<StorePage>
                 itemBuilder: (context, index) {
                   final data = docs[index].data() as Map<String, dynamic>;
                   final royalId = data['royalId'] ?? data['value'] ?? '---';
-                  final soldTo = data['soldTo'] ?? data['userId'] ?? '';
+                  final soldTo =
+                      (data['soldTo'] ?? data['userId'] ?? '').toString();
+                  if (soldTo.trim().isEmpty) {
+                    return const SizedBox.shrink();
+                  }
                   final soldAt = data['soldAt'];
                   final category = data['category'] ?? 'عام';
 
@@ -2540,7 +2564,6 @@ class _StorePageState extends State<StorePage>
       String docId, int price, String currency, UserModel? user) async {
     final currentUser = FirebaseAuth.instance.currentUser;
     final scaffold = ScaffoldMessenger.of(context);
-    final db = FirebaseFirestore.instance;
 
     if (user == null || currentUser == null) {
       if (mounted) {
@@ -2561,95 +2584,9 @@ class _StorePageState extends State<StorePage>
     }
 
     try {
-      final specialDocRef = db.collection('special_ids').doc(docId);
-      final userRef = db.collection('users').doc(currentUser.uid);
-
-      await db.runTransaction((transaction) async {
-        final specialDoc = await transaction.get(specialDocRef);
-        if (!specialDoc.exists) {
-          throw Exception('المعرف المميز غير موجود');
-        }
-
-        final specialData = specialDoc.data() as Map<String, dynamic>;
-        final isSold = specialData['isSold'] == true;
-        final royalIdValue =
-            (specialData['royalId'] ?? specialData['value'] ?? '').toString();
-
-        if (isSold) {
-          throw Exception('هذا المعرف المميز تم بيعه سابقاً');
-        }
-
-        if (royalIdValue.trim().isEmpty) {
-          throw Exception('قيمة المعرف المميز غير صالحة');
-        }
-
-        final idQuery = await db
-            .collection('users')
-            .where('royalId', isEqualTo: royalIdValue)
-            .limit(1)
-            .get();
-
-        if (idQuery.docs.isNotEmpty) {
-          throw Exception('هذا المعرف مستخدم بالفعل');
-        }
-
-        final userDoc = await transaction.get(userRef);
-        if (!userDoc.exists) {
-          throw Exception('المستخدم غير موجود');
-        }
-
-        final userData = userDoc.data() as Map<String, dynamic>;
-        final currentBalance = (userData[currency] ?? 0) as int;
-
-        if (currentBalance < price) {
-          throw Exception('الرصيد غير كافٍ');
-        }
-
-        // إعادة الرقم القديم إلى المتجر إذا كان موجوداً
-        final oldRoyalId = userData['royalId'] as String?;
-        final oldRoyalIdSource = userData['royalIdAssignmentSource'] as String?;
-        
-        if (oldRoyalId != null && oldRoyalIdSource != null && oldRoyalIdSource.startsWith('special_ids/')) {
-          final oldDocId = oldRoyalIdSource.split('/')[1];
-          final oldSpecialDocRef = db.collection('special_ids').doc(oldDocId);
-          final oldSpecialDoc = await transaction.get(oldSpecialDocRef);
-          
-          if (oldSpecialDoc.exists) {
-            transaction.update(oldSpecialDocRef, {
-              'isSold': false,
-              'ownerUid': null,
-              'soldTo': null,
-              'returnedAt': FieldValue.serverTimestamp(),
-            });
-          }
-        }
-
-        transaction.update(userRef, {
-          'royalId': royalIdValue,
-          'shortId': royalIdValue,
-          'hasCustomId': true,
-          'royalIdAssignedAt': FieldValue.serverTimestamp(),
-          'royalIdAssignmentType': 'purchase',
-          'royalIdAssignmentSource': 'special_ids/$docId',
-          currency: currentBalance - price,
-        });
-
-        transaction.update(specialDocRef, {
-          'isSold': true,
-          'ownerUid': currentUser.uid,
-          'soldTo': currentUser.uid,
-          'soldAt': FieldValue.serverTimestamp(),
-        });
-
-        final historyRef = userRef.collection('royalIdHistory').doc();
-        transaction.set(historyRef, {
-          'oldRoyalId': oldRoyalId,
-          'newRoyalId': royalIdValue,
-          'changedBy': currentUser.uid,
-          'changeType': 'purchase',
-          'reason': 'شراء معرف من المتجر',
-          'timestamp': FieldValue.serverTimestamp(),
-        });
+      // الشراء يتم عبر Cloud Function — تحقق ذري من الرصيد وحالة المعرف
+      await _functions.httpsCallable('purchaseRoyalId').call({
+        'specialIdDocId': docId,
       });
 
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
@@ -2738,17 +2675,11 @@ class _StorePageState extends State<StorePage>
                 fontSize: DesignTokens.fontSizeXl2),
             const SizedBox(height: DesignTokens.spacingMd),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              GestureDetector(
-                  onTap: () => Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => const GemsCoinsPage())),
-                  child: _buildGlassBalance(user?.gems.toString() ?? '0',
-                      Icons.diamond, DesignTokens.primarySapphireLight)),
+              _buildGlassBalance(user?.points.toString() ?? '0', Icons.diamond,
+                  DesignTokens.primarySapphireLight),
               const SizedBox(width: DesignTokens.spacingSm),
-              GestureDetector(
-                  onTap: () => Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => const GemsCoinsPage())),
-                  child: _buildGlassBalance(user?.coins.toString() ?? '0',
-                      Icons.stars, DesignTokens.primaryGold)),
+              _buildGlassBalance(user?.stars.toString() ?? '0', Icons.stars,
+                  DesignTokens.primaryGold),
             ]),
           ]),
         ),
@@ -3189,20 +3120,16 @@ class _StorePageState extends State<StorePage>
     final int coinsPrice = (pkg['priceCoins'] ?? 0).toInt();
 
     // prefer coins if available and user has enough coins, otherwise gems
-    final bool useCoins = userData.coins >= coinsPrice && coinsPrice > 0;
+    final bool useCoins = userData.stars >= coinsPrice && coinsPrice > 0;
     final int cost = useCoins ? coinsPrice : gemsPrice;
     final String currency = useCoins ? 'coins' : 'gems';
 
-    if (currency == 'gems' && userData.gems < cost) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('رصيد الجواهر غير كافٍ 💎'),
-          backgroundColor: Colors.red));
+    if (currency == 'gems' && userData.points < cost) {
+      showInsufficientFundsSheet(context);
       return;
     }
-    if (currency == 'coins' && userData.coins < cost) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('رصيد الكوينز غير كافٍ 🪙'),
-          backgroundColor: Colors.red));
+    if (currency == 'coins' && userData.stars < cost) {
+      showInsufficientFundsSheet(context);
       return;
     }
 
@@ -3231,62 +3158,11 @@ class _StorePageState extends State<StorePage>
 
     if (confirm == true) {
       try {
-        await _db.runTransaction((transaction) async {
-          final userRef = _db.collection('users').doc(userData.uid);
-          final roomRef = _db.collection('rooms').doc(roomId);
-
-          final userSnap = await transaction.get(userRef);
-          final currentGems = (userSnap.data()?['gems'] ?? 0).toInt();
-          final currentCoins = (userSnap.data()?['coins'] ?? 0).toInt();
-
-          if (currency == 'gems') {
-            if (currentGems < cost) throw Exception('Insufficient gems');
-            transaction.update(userRef, {'gems': currentGems - cost});
-          } else {
-            if (currentCoins < cost) throw Exception('Insufficient coins');
-            transaction.update(userRef, {'coins': currentCoins - cost});
-          }
-
-          // قراءة حالة التثبيت الحالية للغرفة وفحص التكرار
-          final roomSnap = await transaction.get(roomRef);
-          final roomData = roomSnap.data() ?? {};
-          final bool alreadyPinned = (roomData['isPinned'] ?? false) == true;
-          final String? existingOfferId = roomData['pinOfferId']?.toString();
-          final expiryTs = roomData['pinExpiry'] as Timestamp?;
-          final expiryDateExisting = expiryTs?.toDate();
-          final now = DateTime.now();
-
-          // منع شراء نفس العرض لغرفة مثبتة حالياً بنفس العرض (طالما الصلاحية لم تنتهي)
-          if (alreadyPinned &&
-              existingOfferId == pkg['id'] &&
-              expiryDateExisting != null &&
-              expiryDateExisting.isAfter(now)) {
-            throw Exception('هذه الغرفة مثبتة بنفس العرض حالياً');
-          }
-
-          final expiryDate = now.add(Duration(
-              days: (pkg['duration'] ?? pkg['durationDays'] ?? 1).toInt()));
-
-          transaction.update(roomRef, {
-            'isPinned': true,
-            'pinExpiry': Timestamp.fromDate(expiryDate),
-            'pinLevel': pkg['duration'],
-            'lastPinnedAt': FieldValue.serverTimestamp(),
-            'pinOfferId': pkg['id'],
-          });
-
-          final logRef = _db.collection('purchase_logs').doc();
-          transaction.set(logRef, {
-            'userId': userData.uid,
-            'type': 'room_pin',
-            'roomId': roomId,
-            'packageName': pkg['title'],
-            'cost': cost,
-            'currency': currency,
-            'offerId': pkg['id'],
-            'timestamp': FieldValue.serverTimestamp(),
-          });
+        await _functions.httpsCallable('purchaseRoomPin').call({
+          'roomId': roomId,
+          'packageId': pkg['id'],
         });
+
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -3359,10 +3235,8 @@ class _StorePageState extends State<StorePage>
   Future<void> _confirmPinPurchase(Map<String, dynamic> pkg, String roomId,
       String roomName, UserModel userData) async {
     final int cost = pkg['price'];
-    if (userData.gems < cost) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('رصيد الجواهر غير كافٍ 💎'),
-          backgroundColor: Colors.red));
+    if (userData.points < cost) {
+      showInsufficientFundsSheet(context);
       return;
     }
 
@@ -3392,38 +3266,11 @@ class _StorePageState extends State<StorePage>
 
     if (confirm == true) {
       try {
-        await _db.runTransaction((transaction) async {
-          final userRef = _db.collection('users').doc(userData.uid);
-          final roomRef = _db.collection('rooms').doc(roomId);
-
-          final userSnap = await transaction.get(userRef);
-          final currentGems = (userSnap.data()?['gems'] ?? 0).toInt();
-
-          if (currentGems < cost) throw Exception('Insufficient gems');
-
-          final now = DateTime.now();
-          final expiryDate = now.add(Duration(days: pkg['duration']));
-
-          transaction.update(userRef, {'gems': currentGems - cost});
-
-          transaction.update(roomRef, {
-            'isPinned': true,
-            'pinExpiry': Timestamp.fromDate(expiryDate),
-            'pinLevel': pkg['duration'],
-            'lastPinnedAt': FieldValue.serverTimestamp(),
-          });
-
-          final logRef = _db.collection('purchase_logs').doc();
-          transaction.set(logRef, {
-            'userId': userData.uid,
-            'type': 'room_pin',
-            'roomId': roomId,
-            'packageName': pkg['title'],
-            'cost': cost,
-            'currency': 'gems',
-            'timestamp': FieldValue.serverTimestamp(),
-          });
+        await _functions.httpsCallable('purchaseRoomPin').call({
+          'roomId': roomId,
+          'packageId': pkg['id'],
         });
+
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -3437,6 +3284,29 @@ class _StorePageState extends State<StorePage>
         }
       }
     }
+  }
+}
+
+class _StoreTitle {
+  const _StoreTitle({
+    required this.id,
+    required this.name,
+    required this.imageUrl,
+    required this.price,
+  });
+
+  final String id;
+  final String name;
+  final String imageUrl;
+  final int price;
+
+  factory _StoreTitle.fromMap(String id, Map<String, dynamic> data) {
+    return _StoreTitle(
+      id: id,
+      name: data['name']?.toString() ?? 'لقب ملكي',
+      imageUrl: data['imageUrl']?.toString() ?? '',
+      price: (data['price'] as num?)?.toInt() ?? 0,
+    );
   }
 }
 

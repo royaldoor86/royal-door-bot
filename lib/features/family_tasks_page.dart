@@ -149,7 +149,7 @@ class _FamilyTasksPageState extends State<FamilyTasksPage>
                           SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                                '🎉 العائلة حققت الهدف الجماعي! مكافأة: 50 جوهرة للخزينة',
+                                '🎉 العائلة حققت الهدف الجماعي! مكافأة: 50 نقطة للخزينة',
                                 style: TextStyle(color: Colors.green)),
                           ),
                         ],
@@ -438,10 +438,10 @@ class _FamilyTasksPageState extends State<FamilyTasksPage>
                     children: [
                       _rewardBadge('${task['xp']} XP', Colors.purpleAccent),
                       const SizedBox(width: 8),
-                      _rewardBadge('${task['coins']} 🪙', Colors.amber),
-                      if ((task['gems'] ?? 0) > 0) ...[
+                      _rewardBadge('${task['stars']} 🪙', Colors.amber),
+                      if ((task['points'] ?? 0) > 0) ...[
                         const SizedBox(width: 8),
-                        _rewardBadge('${task['gems']} 💎', Colors.cyanAccent),
+                        _rewardBadge('${task['points']} 🍎', Colors.cyanAccent),
                       ],
                     ],
                   ),

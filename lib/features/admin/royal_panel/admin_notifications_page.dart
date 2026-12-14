@@ -18,26 +18,55 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
   String? _type;
   bool _loading = false;
   String? _resultMsg;
+  bool _broadcastToAll = false;
 
   void _sendNotification() async {
-    if (!_formKey.currentState!.validate()) return;
+    // Validate form
+    if (_titleController.text.trim().isEmpty || _bodyController.text.trim().isEmpty) {
+      setState(() {
+        _resultMsg = 'الرجاء إدخال العنوان والمحتوى';
+      });
+      return;
+    }
+    
+    if (!_broadcastToAll && _uidController.text.trim().isEmpty) {
+      setState(() {
+        _resultMsg = 'الرجاء إدخال معرف المستخدم';
+      });
+      return;
+    }
+    
     setState(() {
       _loading = true;
       _resultMsg = null;
     });
     try {
-      // استخدام الميزة الموسعة الجديدة
-      await NotificationsService.sendExtendedNotification(
-        userId: _uidController.text.trim(),
-        type: _getNotificationType(_type),
-        title: _titleController.text.trim(),
-        body: _bodyController.text.trim(),
-        enablePush: true,
-        enableEmail: _type == 'system' || _type == 'security',
-      );
-      setState(() {
-        _resultMsg = 'تم الإرسال بنجاح';
-      });
+      if (_broadcastToAll) {
+        // إرسال إشعار لجميع المستخدمين
+        final result = await NotificationsService.sendBroadcastNotification(
+          title: _titleController.text.trim(),
+          body: _bodyController.text.trim(),
+          type: _getNotificationType(_type),
+          enablePush: true, // تفعيل Push notifications
+          enableInApp: true,
+        );
+        setState(() {
+          _resultMsg = 'تم إرسال الإشعار للجميع: ${result['successCount'] ?? 0} مستخدم';
+        });
+      } else {
+        // استخدام الميزة الموسعة الجديدة لمستخدم واحد
+        await NotificationsService.sendExtendedNotification(
+          userId: _uidController.text.trim(),
+          type: _getNotificationType(_type),
+          title: _titleController.text.trim(),
+          body: _bodyController.text.trim(),
+          enablePush: true,
+          enableEmail: _type == 'system' || _type == 'security',
+        );
+        setState(() {
+          _resultMsg = 'تم الإرسال بنجاح';
+        });
+      }
     } catch (e) {
       setState(() {
         _resultMsg = 'خطأ: $e';
@@ -65,89 +94,150 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('إدارة الإشعارات الملكية')),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Form(
-              key: _formKey,
-              child: Column(
-                children: [
-                  TextFormField(
-                    controller: _uidController,
-                    decoration: const InputDecoration(
-                        labelText: 'معرّف المستخدم (uid)'),
-                    validator: (v) => v == null || v.isEmpty ? 'مطلوب' : null,
-                  ),
+      appBar: AppBar(
+        title: const Text('إدارة الإشعارات الملكية'),
+        backgroundColor: Colors.purple,
+        actions: [
+          Icon(Icons.broadcast_on_personal, color: Colors.white),
+          SizedBox(width: 16),
+        ],
+      ),
+      body: Container(
+        color: const Color(0xFF021412), // Dark background matching the royal theme
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Form(
+                  key: _formKey,
+                  child: Column(
+                    children: [
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white10,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: CheckboxListTile(
+                          title: const Text('إرسال لجميع المستخدمين'),
+                          subtitle: const Text('سيتم إرسال الإشعار لكل المشتركين في التطبيق'),
+                          value: _broadcastToAll,
+                          onChanged: (value) => setState(() => _broadcastToAll = value ?? false),
+                          controlAffinity: ListTileControlAffinity.leading,
+                          tileColor: Colors.transparent,
+                        ),
+                      ),
+                  if (!_broadcastToAll)
+                    TextFormField(
+                      controller: _uidController,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(
+                          labelText: 'معرّف المستخدم (uid)',
+                          labelStyle: TextStyle(color: Colors.white70)),
+                      validator: (v) => v == null || v.isEmpty ? 'مطلوب' : null,
+                    ),
                   TextFormField(
                     controller: _titleController,
+                    style: const TextStyle(color: Colors.white),
                     decoration:
-                        const InputDecoration(labelText: 'عنوان الإشعار'),
+                        const InputDecoration(
+                          labelText: 'عنوان الإشعار',
+                          labelStyle: TextStyle(color: Colors.white70)
+                        ),
                     validator: (v) => v == null || v.isEmpty ? 'مطلوب' : null,
                   ),
                   TextFormField(
                     controller: _bodyController,
+                    style: const TextStyle(color: Colors.white),
                     decoration:
-                        const InputDecoration(labelText: 'محتوى الإشعار'),
+                        const InputDecoration(
+                          labelText: 'محتوى الإشعار',
+                          labelStyle: TextStyle(color: Colors.white70)
+                        ),
                     validator: (v) => v == null || v.isEmpty ? 'مطلوب' : null,
+                    maxLines: 3,
                   ),
                   DropdownButtonFormField<String>(
                     initialValue: _type,
+                    style: const TextStyle(color: Colors.white),
+                    dropdownColor: const Color(0xFF021412),
                     items: const [
-                      DropdownMenuItem(value: 'general', child: Text('عام')),
-                      DropdownMenuItem(value: 'system', child: Text('نظام')),
-                      DropdownMenuItem(value: 'security', child: Text('أمني')),
-                      DropdownMenuItem(value: 'promo', child: Text('تسويقي')),
+                      DropdownMenuItem(value: 'general', child: Text('عام', style: TextStyle(color: Colors.white))),
+                      DropdownMenuItem(value: 'system', child: Text('نظام', style: TextStyle(color: Colors.white))),
+                      DropdownMenuItem(value: 'security', child: Text('أمني', style: TextStyle(color: Colors.white))),
+                      DropdownMenuItem(value: 'promo', child: Text('تسويقي', style: TextStyle(color: Colors.white))),
                     ],
                     onChanged: (v) => setState(() => _type = v),
-                    decoration: const InputDecoration(labelText: 'نوع الإشعار'),
+                    decoration: const InputDecoration(
+                      labelText: 'نوع الإشعار',
+                      labelStyle: TextStyle(color: Colors.white70)
+                    ),
                   ),
                   const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed: _loading ? null : _sendNotification,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _broadcastToAll ? Colors.purple : null,
+                      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+                    ),
                     child: _loading
                         ? const CircularProgressIndicator()
-                        : const Text('إرسال إشعار'),
+                        : Text(_broadcastToAll ? 'إرسال للجميع 📢' : 'إرسال إشعار'),
                   ),
                   if (_resultMsg != null) ...[
                     const SizedBox(height: 8),
                     Text(_resultMsg!,
-                        style: const TextStyle(color: Colors.green)),
+                        style: TextStyle(
+                          color: _resultMsg!.contains('خطأ') ? Colors.red : Colors.green,
+                          fontWeight: FontWeight.bold,
+                        )),
                   ]
                 ],
               ),
-            ),
-            const Divider(height: 32),
-            const Text('سجل آخر الإشعارات:'),
-            Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: NotificationsService.notificationsStream(
-                    _uidController.text.trim()),
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  final docs = snapshot.data?.docs ?? [];
-                  if (docs.isEmpty) {
-                    return const Text('لا يوجد إشعارات بعد');
-                  }
-                  return ListView.builder(
-                    itemCount: docs.length,
-                    itemBuilder: (context, i) {
-                      final n = docs[i].data();
-                      return ListTile(
-                        title: Text(n['title'] ?? ''),
-                        subtitle: Text(n['body'] ?? ''),
-                        trailing: Text(n['type'] ?? ''),
+                ),
+                const SizedBox(height: 16),
+                const Divider(height: 32, color: Colors.white24),
+                const Text('سجل آخر الإشعارات:', style: TextStyle(color: Colors.white70)),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 300, // Fixed height for the list to prevent overflow
+                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: NotificationsService.notificationsStream(
+                        _uidController.text.trim()),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      final docs = snapshot.data?.docs ?? [];
+                      if (docs.isEmpty) {
+                        return const Center(child: Text('لا يوجد إشعارات بعد', style: TextStyle(color: Colors.white70)));
+                      }
+                      return ListView.builder(
+                        itemCount: docs.length,
+                        itemBuilder: (context, i) {
+                          final n = docs[i].data();
+                          return Container(
+                            margin: const EdgeInsets.symmetric(vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.white10,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: ListTile(
+                              title: Text(n['title'] ?? '', style: const TextStyle(color: Colors.white)),
+                              subtitle: Text(n['body'] ?? '', style: const TextStyle(color: Colors.white70)),
+                              trailing: Text(n['type'] ?? '', style: const TextStyle(color: Colors.purpleAccent)),
+                              tileColor: Colors.transparent,
+                            ),
+                          );
+                        },
                       );
                     },
-                  );
-                },
-              ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

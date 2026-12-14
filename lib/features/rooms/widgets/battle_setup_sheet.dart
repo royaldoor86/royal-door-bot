@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 class BattleSetupSheet extends StatefulWidget {
   final String roomId;
@@ -11,6 +12,7 @@ class BattleSetupSheet extends StatefulWidget {
 }
 
 class _BattleSetupSheetState extends State<BattleSetupSheet> {
+  static const int _teamBattleCost = 100;
   int _selectedDuration = 5;
   String _battleMode = 'team'; // 'team' or 'individual'
   int _selectedRounds = 1; // عدد الجولات
@@ -423,20 +425,26 @@ class _BattleSetupSheetState extends State<BattleSetupSheet> {
       children: [
         Row(
           children: [
-            Expanded(child: _colorPickerTile('الفريق الأول', _redColor, (c) => setState(() => _redColor = c))),
+            Expanded(
+                child: _colorPickerTile('الفريق الأول', _redColor,
+                    (c) => setState(() => _redColor = c))),
             const SizedBox(width: 10),
-            Expanded(child: _colorPickerTile('الفريق الثاني', _blueColor, (c) => setState(() => _blueColor = c))),
+            Expanded(
+                child: _colorPickerTile('الفريق الثاني', _blueColor,
+                    (c) => setState(() => _blueColor = c))),
           ],
         ),
       ],
     );
   }
 
-  Widget _colorPickerTile(String title, Color selectedColor, Function(Color) onSelected) {
+  Widget _colorPickerTile(
+      String title, Color selectedColor, Function(Color) onSelected) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        Text(title,
+            style: const TextStyle(color: Colors.white70, fontSize: 12)),
         const SizedBox(height: 8),
         SizedBox(
           height: 40,
@@ -454,10 +462,20 @@ class _BattleSetupSheetState extends State<BattleSetupSheet> {
                   decoration: BoxDecoration(
                     color: color,
                     shape: BoxShape.circle,
-                    border: Border.all(color: isSelected ? Colors.white : Colors.transparent, width: 2),
-                    boxShadow: isSelected ? [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 5)] : [],
+                    border: Border.all(
+                        color: isSelected ? Colors.white : Colors.transparent,
+                        width: 2),
+                    boxShadow: isSelected
+                        ? [
+                            BoxShadow(
+                                color: color.withValues(alpha: 0.5),
+                                blurRadius: 5)
+                          ]
+                        : [],
                   ),
-                  child: isSelected ? const Icon(Icons.check, size: 16, color: Colors.white) : null,
+                  child: isSelected
+                      ? const Icon(Icons.check, size: 16, color: Colors.white)
+                      : null,
                 ),
               );
             },
@@ -477,12 +495,39 @@ class _BattleSetupSheetState extends State<BattleSetupSheet> {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) return;
 
-    final startTime = DateTime.now();
-    final endTime = startTime.add(Duration(minutes: _selectedDuration));
+    final firestore = FirebaseFirestore.instance;
+
+    try {
+      // بدء المعركة وخصم التكلفة يتمان في السيرفر
+      await FirebaseFunctions.instance.httpsCallable('startTeamBattle').call({
+        'roomId': widget.roomId,
+        'mode': _battleMode,
+        'duration': _selectedDuration,
+        'rounds': _selectedRounds,
+        'redColor': _redColor.toARGB32(),
+        'blueColor': _blueColor.toARGB32(),
+        'rivalId': _selectedRivalId,
+        'rivalName': _selectedRivalName,
+        'rivalImage': _selectedRivalImage,
+        'userName': currentUser.displayName ?? 'مستخدم',
+        'userImage': currentUser.photoURL ?? '',
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text(e.toString()), backgroundColor: Colors.redAccent),
+        );
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    Navigator.of(context).pop();
 
     // حذف كافة الرسائل السابقة قبل بدء المعركة بناءً على الطلب رقم 2
     try {
-      final chatSnap = await FirebaseFirestore.instance
+      final chatSnap = await firestore
           .collection('rooms')
           .doc(widget.roomId)
           .collection('chat')
@@ -496,42 +541,13 @@ class _BattleSetupSheetState extends State<BattleSetupSheet> {
       debugPrint("Error clearing chat before battle: $e");
     }
 
-    await FirebaseFirestore.instance
-        .collection('rooms')
-        .doc(widget.roomId)
-        .update({
-      'battle': {
-        'active': true,
-        'mode': _battleMode,
-        'startTime': startTime,
-        'endTime': endTime,
-        'redPoints': 0,
-        'bluePoints': 0,
-        'redPool': 0,
-        'bluePool': 0,
-        'redColor': _redColor.toARGB32(),
-        'blueColor': _blueColor.toARGB32(),
-        'duration': _selectedDuration,
-        'rounds': _selectedRounds,
-        'currentRound': 1,
-        'starterId': currentUser.uid,
-        'redId': currentUser.uid, // في الفردي، البادئ هو الأحمر
-        'blueId': _battleMode == 'individual' ? _selectedRivalId : null,
-        'redName': currentUser.displayName ?? 'مستخدم',
-        'blueName':
-            _battleMode == 'individual' ? _selectedRivalName : 'الفريق الأزرق',
-        'redImage': currentUser.photoURL ?? '',
-        'blueImage': _battleMode == 'individual' ? _selectedRivalImage : '',
-      }
-    });
-
     // إرسال إشعار في الدردشة
-    await FirebaseFirestore.instance
+    await firestore
         .collection('rooms')
         .doc(widget.roomId)
         .collection('chat')
         .add({
-      'senderId': 'system',
+      'senderId': currentUser.uid,
       'senderName': 'نظام',
       'text':
           '⚔️ بدأت الآن معركة ${_battleMode == 'team' ? 'الفريق' : 'التحدي الفردي'}! ${_battleMode == 'individual' ? 'بين ${currentUser.displayName} و $_selectedRivalName' : ''}',
@@ -540,17 +556,21 @@ class _BattleSetupSheetState extends State<BattleSetupSheet> {
     });
 
     // إرسال إعلان عالمي ليظهر في الغرف الأخرى (الكبسولة)
-    await FirebaseFirestore.instance.collection('global_announcements').add({
-      'senderName': currentUser.displayName ?? 'مستخدم ملكي',
-      'giftName': 'تحدي PK ⚔️', // نستخدم هذا الحقل لتتوافق مع منطق الكبسولة الحالي
-      'roomName': 'غرفة ملكية', // سيتم جلب الاسم الفعلي في الواجهة
-      'roomId': widget.roomId,
-      'receiverName': _battleMode == 'individual' ? _selectedRivalName : 'الجميع',
-      'timestamp': FieldValue.serverTimestamp(),
-      'type': 'battle_start'
-    });
-
-    if (mounted) Navigator.pop(context);
+    try {
+      await firestore.collection('global_announcements').add({
+        'senderId': currentUser.uid,
+        'senderName': currentUser.displayName ?? 'مستخدم ملكي',
+        'giftName': 'تحدي PK ⚔️',
+        'roomName': 'غرفة ملكية',
+        'roomId': widget.roomId,
+        'receiverName':
+            _battleMode == 'individual' ? _selectedRivalName : 'الجميع',
+        'timestamp': FieldValue.serverTimestamp(),
+        'type': 'battle_start'
+      });
+    } catch (e) {
+      debugPrint('Error creating battle announcement: $e');
+    }
   }
 
   Widget _buildStartButton() {
@@ -575,8 +595,11 @@ class _BattleSetupSheetState extends State<BattleSetupSheet> {
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         ),
         onPressed: _startBattle,
-        child: const Text('بدء التحدي الملكي ⚔️',
-            style: TextStyle(
+        child: Text(
+            _battleMode == 'team'
+                ? 'بدء معركة الفريق مقابل $_teamBattleCost نقطة ⚔️'
+                : 'بدء التحدي الملكي ⚔️',
+            style: const TextStyle(
                 color: Colors.white,
                 fontSize: 18,
                 fontWeight: FontWeight.bold)),

@@ -47,7 +47,6 @@ class GameSelectorSheet extends StatelessWidget {
                 _buildGameItem(context, 'تيك تاك تو', Icons.grid_3x3, Colors.blue, 'tic_tac_toe'),
                 _buildGameItem(context, 'صندوق الحظ', Icons.card_giftcard, Colors.orange, 'lucky_draw'),
                 _buildGameItem(context, 'التصويت', Icons.how_to_vote, Colors.purple, 'voting'),
-                _buildGameItem(context, 'القنبلة', Icons.error_outline, Colors.yellow, 'bomb'),
                 _buildGameItem(context, 'التمساح', Icons.pets, Colors.green, 'crocodile'),
               ],
             ),
@@ -124,7 +123,7 @@ class GameSelectorSheet extends StatelessWidget {
         gameData['status'] = 'waiting';
         gameData['board'] = List.filled(9, null);
       } else if (gameId == 'fruit_war') {
-        gameData['status'] = 'betting';
+        gameData['status'] = 'selection';
         gameData['selections'] = {};
         gameData['winnerId'] = null;
       } else if (gameId == 'voting') {
@@ -136,12 +135,6 @@ class GameSelectorSheet extends StatelessWidget {
         gameData['status'] = 'ongoing';
         gameData['participants'] = [];
         gameData['duration'] = 60; // 60 seconds
-      } else if (gameId == 'bomb') {
-        gameData['status'] = 'playing';
-        gameData['startTime'] = FieldValue.serverTimestamp();
-        gameData['duration'] = 15 + Random().nextInt(15); // Random explosion time
-        gameData['currentHolderId'] = user?.uid;
-        gameData['currentHolderName'] = 'المالك';
       } else if (gameId == 'crocodile') {
         gameData['status'] = 'playing';
         gameData['pickedTeeth'] = [];

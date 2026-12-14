@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:video_player/video_player.dart';
 import 'dart:io';
 
 import '../../services/firestore_service.dart';
@@ -8,14 +12,20 @@ import '../../services/storage_service.dart';
 import '../../services/localization_service.dart';
 import '../../models/post_model.dart';
 import '../../models/story_model.dart';
+import '../../models/reel_model.dart';
+import '../../models/user_model.dart';
 import '../../app_theme.dart';
 import 'create_post_page.dart';
+import 'create_reel_page.dart';
+import 'reels_feed_page.dart';
 import 'story_viewer.dart';
 import 'widgets/post_card.dart';
 import 'widgets/story_card.dart';
 
 import '../../theme/design_tokens.dart';
 import '../../theme/reusable_widgets.dart';
+import '../../widgets/feature_lock_wrapper.dart';
+import '../../widgets/royal_native_ad_card.dart';
 
 class DiariesPage extends StatefulWidget {
   const DiariesPage({super.key});
@@ -24,8 +34,7 @@ class DiariesPage extends StatefulWidget {
   State<DiariesPage> createState() => _DiariesPageState();
 }
 
-class _DiariesPageState extends State<DiariesPage>
-    with TickerProviderStateMixin {
+class _DiariesPageState extends State<DiariesPage> with TickerProviderStateMixin {
   final FirestoreService _firestoreService = FirestoreService();
   late TabController _tabController;
 
@@ -52,87 +61,92 @@ class _DiariesPageState extends State<DiariesPage>
     final trans = Translations.of(context);
     final isEn = trans.locale.languageCode == 'en';
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: AppTheme.background(
-        child: StreamBuilder<dynamic>(
-          stream: _firestoreService.streamUserData(currentUid),
-          builder: (ctx, userSnap) {
-            if (!userSnap.hasData) {
-              return const RoyalLoadingIndicator();
-            }
-            final me = userSnap.data as dynamic;
-            final following =
-                (me?.following as List<dynamic>?)?.cast<String>() ?? <String>[];
-            final friends =
-                (me?.friends as List<dynamic>?)?.cast<String>() ?? <String>[];
+    return FeatureLockWrapper(
+      lockField: 'isMomentsLocked',
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: AppTheme.background(
+          child: StreamBuilder<dynamic>(
+            stream: _firestoreService.streamUserData(currentUid),
+            builder: (ctx, userSnap) {
+              if (!userSnap.hasData) {
+                return const RoyalLoadingIndicator();
+              }
+              final me = userSnap.data as dynamic;
+              final following = (me?.following as List<dynamic>?)?.cast<String>() ?? <String>[];
+              final friends = (me?.friends as List<dynamic>?)?.cast<String>() ?? <String>[];
 
-            final feedAuthors = {currentUid, ...following, ...friends}.toList();
+              final feedAuthors = {currentUid, ...following, ...friends}.toList();
 
-            return NestedScrollView(
-              headerSliverBuilder: (context, innerBoxIsScrolled) {
-                return [
-                  SliverAppBar(
-                    pinned: true,
-                    floating: true,
-                    snap: true,
-                    backgroundColor:
-                        const Color(0xFF121212).withValues(alpha: 0.9),
-                    elevation: 0,
-                    title: Text(trans.get('diaries'),
+              return NestedScrollView(
+                headerSliverBuilder: (context, innerBoxIsScrolled) {
+                  return [
+                    SliverAppBar(
+                      pinned: true,
+                      floating: true,
+                      snap: true,
+                      backgroundColor: const Color(0xFF121212).withValues(alpha: 0.9),
+                      elevation: 0,
+                      title: Text(
+                        trans.get('diaries'),
                         style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 20,
+                        ),
+                      ),
+                      centerTitle: true,
+                      actions: [
+                        IconButton(
+                          icon: const Icon(
+                            Icons.add_box_outlined,
                             color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 20)),
-                    centerTitle: true,
-                    actions: [
-                      IconButton(
-                        icon: const Icon(Icons.add_box_outlined,
-                            color: Colors.white, size: 26),
-                        onPressed: () => Navigator.push(
+                            size: 26,
+                          ),
+                          onPressed: () => Navigator.push(
                             context,
-                            MaterialPageRoute(
-                                builder: (_) => const CreatePostPage())),
-                      )
-                    ],
-                    bottom: TabBar(
-                      controller: _tabController,
-                      tabs: [
-                        Tab(text: isEn ? 'Feed' : 'آخر الأخبار'),
-                        Tab(text: isEn ? 'My Posts' : 'يومياتي'),
+                            MaterialPageRoute(builder: (_) => const CreatePostPage()),
+                          ),
+                        ),
                       ],
-                      indicatorColor: DesignTokens.primaryGold,
-                      indicatorWeight: 3,
-                      labelStyle: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.bold),
-                      unselectedLabelColor: Colors.white38,
+                      bottom: TabBar(
+                        controller: _tabController,
+                        tabs: [
+                          Tab(text: isEn ? 'Feed' : 'آخر الأخبار'),
+                          Tab(text: isEn ? 'My Posts' : 'يومياتي'),
+                        ],
+                        indicatorColor: DesignTokens.primaryGold,
+                        indicatorWeight: 3,
+                        labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                        unselectedLabelColor: Colors.white38,
+                      ),
                     ),
-                  ),
-                ];
-              },
-              body: TabBarView(
-                controller: _tabController,
-                children: [
-                  _PostsListTabView(
-                    key: const PageStorageKey('feed_posts'),
-                    currentUid: currentUid,
-                    authorIds: feedAuthors,
-                    onRefresh: _onRefresh,
-                    firestoreService: _firestoreService,
-                    isFeed: true,
-                  ),
-                  _PostsListTabView(
-                    key: const PageStorageKey('my_posts'),
-                    currentUid: currentUid,
-                    authorIds: [currentUid],
-                    onRefresh: _onRefresh,
-                    firestoreService: _firestoreService,
-                    isFeed: false,
-                  ),
-                ],
-              ),
-            );
-          },
+                  ];
+                },
+                body: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _PostsListTabView(
+                      key: const PageStorageKey('feed_posts'),
+                      currentUid: currentUid,
+                      authorIds: feedAuthors,
+                      onRefresh: _onRefresh,
+                      firestoreService: _firestoreService,
+                      isFeed: true,
+                    ),
+                    _PostsListTabView(
+                      key: const PageStorageKey('my_posts'),
+                      currentUid: currentUid,
+                      authorIds: [currentUid],
+                      onRefresh: _onRefresh,
+                      firestoreService: _firestoreService,
+                      isFeed: false,
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -159,8 +173,7 @@ class _PostsListTabView extends StatefulWidget {
   State<_PostsListTabView> createState() => _PostsListTabViewState();
 }
 
-class _PostsListTabViewState extends State<_PostsListTabView>
-    with AutomaticKeepAliveClientMixin {
+class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeepAliveClientMixin {
   final ImagePicker _picker = ImagePicker();
 
   @override
@@ -173,8 +186,7 @@ class _PostsListTabViewState extends State<_PostsListTabView>
     return StreamBuilder<List<PostModel>>(
       stream: widget.firestoreService.streamPostsFromAuthors(widget.authorIds),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData) {
+        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
           return const RoyalShimmerList(itemCount: 3, itemHeight: 350);
         }
         final posts = snapshot.data ?? [];
@@ -184,17 +196,33 @@ class _PostsListTabViewState extends State<_PostsListTabView>
           color: DesignTokens.primaryGold,
           backgroundColor: const Color(0xFF121212),
           child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(
-                parent: BouncingScrollPhysics()),
+            physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
             slivers: [
               if (widget.isFeed)
                 SliverToBoxAdapter(
                   child: _StoriesSection(
                     firestoreService: widget.firestoreService,
-                    onAddStory: () =>
-                        _showAddStoryOptions(context, Translations.of(context)),
+                    onAddStory: () => _showAddStoryOptions(context, Translations.of(context)),
                   ),
                 ),
+                if (widget.isFeed) ...[
+                  SliverToBoxAdapter(
+                    child: _DiaryComposer(onTap: () => _openCreatePost(context)),
+                  ),
+                  SliverToBoxAdapter(
+                    child: _ReelsSection(
+                      firestoreService: widget.firestoreService,
+                      onCreateReel: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const CreateReelPage()),
+                      ),
+                      onOpenReelsAt: (initialIndex) => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => ReelsFeedPage(initialIndex: initialIndex)),
+                      ),
+                    ),
+                  ),
+                ],
               if (posts.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
@@ -202,15 +230,15 @@ class _PostsListTabViewState extends State<_PostsListTabView>
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.auto_awesome_motion_outlined,
-                            size: 60, color: Colors.white10),
+                        const Icon(
+                          Icons.auto_awesome_motion_outlined,
+                          size: 60,
+                          color: Colors.white10,
+                        ),
                         const SizedBox(height: 16),
                         Text(
-                          widget.isFeed
-                              ? 'لا توجد منشورات في آخر الأخبار'
-                              : 'لم تنشر أي يوميات بعد',
-                          style: const TextStyle(
-                              color: Colors.white24, fontSize: 14),
+                          widget.isFeed ? 'لا توجد منشورات في آخر الأخبار' : 'لم تنشر أي يوميات بعد',
+                          style: const TextStyle(color: Colors.white24, fontSize: 14),
                         ),
                       ],
                     ),
@@ -222,7 +250,21 @@ class _PostsListTabViewState extends State<_PostsListTabView>
                   sliver: SliverList(
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
-                        final post = posts[index];
+                        const int adInterval = 3;
+                        // إدراج إعلان بعد كل 3 منشورات بشكل ديناميكي
+                        final isAd = index > 0 && (index + 1) % (adInterval + 1) == 0;
+
+                        if (isAd) {
+                          return RoyalNativeAdCard(
+                            key: ValueKey('ad_diaries_$index'),
+                          );
+                        }
+
+                        // حساب الفهرس الحقيقي للمنشور بعد خصم الإعلانات
+                        final postIndex = index - (index + 1) ~/ (adInterval + 1);
+                        if (postIndex >= posts.length) return const SizedBox.shrink();
+
+                        final post = posts[postIndex];
                         return PostCard(
                           post: post,
                           currentUid: widget.currentUid,
@@ -231,7 +273,7 @@ class _PostsListTabViewState extends State<_PostsListTabView>
                           onUpdate: (_) => setState(() {}),
                         );
                       },
-                      childCount: posts.length,
+                      childCount: posts.isEmpty ? 0 : posts.length + (posts.length) ~/ 3,
                     ),
                   ),
                 ),
@@ -242,34 +284,47 @@ class _PostsListTabViewState extends State<_PostsListTabView>
     );
   }
 
+  void _openCreatePost(BuildContext context, {bool startWithVideoPicker = false}) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CreatePostPage(startWithVideoPicker: startWithVideoPicker),
+      ),
+    );
+  }
+
   void _showAddStoryOptions(BuildContext context, Translations trans) async {
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF1A050E), // Match app theme
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: 12),
             Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2))),
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
             const Padding(
-                padding: EdgeInsets.all(20),
-                child: Text('إضافة قصة جديدة',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold))),
+              padding: EdgeInsets.all(20),
+              child: Text(
+                'إضافة قصة جديدة',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.image_outlined, color: Colors.green),
-              title: const Text('صورة من المعرض',
-                  style: TextStyle(color: Colors.white)),
+              title: const Text('صورة من المعرض', style: TextStyle(color: Colors.white)),
               onTap: () {
                 Navigator.pop(ctx);
                 _handleStoryAction(ImageSource.gallery, false);
@@ -277,18 +332,15 @@ class _PostsListTabViewState extends State<_PostsListTabView>
             ),
             ListTile(
               leading: const Icon(Icons.videocam_outlined, color: Colors.blue),
-              title: const Text('فيديو من المعرض',
-                  style: TextStyle(color: Colors.white)),
+              title: const Text('فيديو من المعرض', style: TextStyle(color: Colors.white)),
               onTap: () {
                 Navigator.pop(ctx);
                 _handleStoryAction(ImageSource.gallery, true);
               },
             ),
             ListTile(
-              leading:
-                  const Icon(Icons.camera_alt_outlined, color: Colors.orange),
-              title: const Text('التقاط بالكاميرا',
-                  style: TextStyle(color: Colors.white)),
+              leading: const Icon(Icons.camera_alt_outlined, color: Colors.orange),
+              title: const Text('التقاط بالكاميرا', style: TextStyle(color: Colors.white)),
               onTap: () {
                 Navigator.pop(ctx);
                 _handleStoryAction(ImageSource.camera, false);
@@ -296,8 +348,7 @@ class _PostsListTabViewState extends State<_PostsListTabView>
             ),
             ListTile(
               leading: const Icon(Icons.text_fields, color: Colors.purple),
-              title: const Text('قصة نصية فقط',
-                  style: TextStyle(color: Colors.white)),
+              title: const Text('قصة نصية فقط', style: TextStyle(color: Colors.white)),
               onTap: () {
                 Navigator.pop(ctx);
                 _showTextStoryDialog(context);
@@ -312,279 +363,111 @@ class _PostsListTabViewState extends State<_PostsListTabView>
 
   Future<void> _handleStoryAction(ImageSource source, bool isVideo) async {
     try {
-      final XFile? file = isVideo
-          ? await _picker.pickVideo(source: source)
-          : await _picker.pickImage(source: source);
+      final XFile? file = isVideo ? await _picker.pickVideo(source: source) : await _picker.pickImage(source: source);
       if (file == null) return;
 
       if (!mounted) return;
 
       // إذا كانت صورة، نعرض خيارات الفلتر
       if (!isVideo) {
-        await _showFilterOptions(context, File(file.path));
+        await _showFilterOptions(context, file);
       } else {
         // الفيديو يرفع مباشرة بدون فلتر
-        await _uploadStory(file.path, true, null);
+        await _uploadStory(file, true, null);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('حدث خطأ: $e'), backgroundColor: Colors.redAccent));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('حدث خطأ: $e'), backgroundColor: Colors.redAccent),
+        );
       }
     }
   }
 
-  Future<void> _showFilterOptions(BuildContext context, File imageFile) async {
-    final List<Map<String, dynamic>> filters = [
-      {'name': 'بدون فلتر', 'filter': null, 'color': Colors.transparent},
-      {
-        'name': 'رمادي',
-        'filter': const ColorFilter.matrix(<double>[
-          0.2126,
-          0.7152,
-          0.0722,
-          0,
-          0,
-          0.2126,
-          0.7152,
-          0.0722,
-          0,
-          0,
-          0.2126,
-          0.7152,
-          0.0722,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1,
-          0,
-        ]),
-        'color': Colors.grey
-      },
-      {
-        'name': 'سبيا',
-        'filter': const ColorFilter.matrix(<double>[
-          0.393,
-          0.769,
-          0.189,
-          0,
-          0,
-          0.349,
-          0.686,
-          0.168,
-          0,
-          0,
-          0.272,
-          0.534,
-          0.131,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1,
-          0,
-        ]),
-        'color': Colors.brown
-      },
-      {
-        'name': 'أزرق بارد',
-        'filter': const ColorFilter.matrix(<double>[
-          0.2,
-          0.5,
-          0.3,
-          0,
-          0,
-          0.2,
-          0.5,
-          0.3,
-          0,
-          0,
-          0.2,
-          0.5,
-          0.3,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1,
-          0,
-        ]),
-        'color': Colors.blue
-      },
-      {
-        'name': 'دافئ',
-        'filter': const ColorFilter.matrix(<double>[
-          1.2,
-          0.1,
-          0.1,
-          0,
-          0,
-          0.1,
-          1.1,
-          0.1,
-          0,
-          0,
-          0.1,
-          0.1,
-          1.0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1,
-          0,
-        ]),
-        'color': Colors.orange
-      },
+  Future<void> _showFilterOptions(BuildContext context, dynamic imageFile) async {
+    final filters = <Map<String,dynamic>>[
+      {'name':'بدون فلتر','filter':null,'color':Colors.transparent},
+      {'name':'رمادي','filter':const ColorFilter.matrix(<double>[0.2126,0.7152,0.0722,0,0,0.2126,0.7152,0.0722,0,0,0.2126,0.7152,0.0722,0,0,0,0,0,1,0]),'color':Colors.grey},
+      {'name':'سبيا','filter':const ColorFilter.matrix(<double>[0.393,0.769,0.189,0,0,0.349,0.686,0.168,0,0,0.272,0.534,0.131,0,0,0,0,0,1,0]),'color':Colors.brown},
     ];
-
-    int selectedFilterIndex = 0;
-
-    await showModalBottomSheet(
+    int selected = 0;
+    await showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF1A1A1A),
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) {
-          final bottomPadding = MediaQuery.of(ctx).viewPadding.bottom;
+      shape: const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(25))),
+      builder:(sheetContext)=>StatefulBuilder(
+        builder:(modalContext,setModalState){
+          final filter=filters[selected]['filter'] as ColorFilter?;
           return Container(
-            height: MediaQuery.of(context).size.height * 0.7,
-            padding: EdgeInsets.fromLTRB(20, 20, 20, bottomPadding + 20),
-            child: Column(
-          children: [
-            const Text('اختر فلتر للصورة',
-                style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold)),
-            const SizedBox(height: 20),
-            Expanded(
-              child: Builder(
-                builder: (context) {
-                  final filter = filters[selectedFilterIndex]['filter'] as ColorFilter?;
-                  return ClipRRect(
-                    borderRadius: BorderRadius.circular(15),
-                    child: filter != null
-                        ? ColorFiltered(
-                            colorFilter: filter,
-                            child: Image.file(imageFile, fit: BoxFit.cover),
-                          )
-                        : Image.file(imageFile, fit: BoxFit.cover),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              height: 80,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: filters.length,
-                itemBuilder: (context, index) {
-                  return GestureDetector(
-                    onTap: () =>
-                        setModalState(() => selectedFilterIndex = index),
-                    child: Container(
-                      width: 70,
-                      margin: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: selectedFilterIndex == index
-                              ? AppTheme.royalGold
-                              : Colors.white24,
-                          width: selectedFilterIndex == index ? 3 : 1,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: filters[index]['color'],
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            filters[index]['name'],
-                            style: TextStyle(
-                              color: selectedFilterIndex == index
-                                  ? AppTheme.royalGold
-                                  : Colors.white70,
-                              fontSize: 10,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white24,
-                      foregroundColor: Colors.white,
-                    ),
-                    child: const Text('إلغاء'),
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _uploadStory(imageFile.path, false,
-                          filters[selectedFilterIndex]['filter']);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.royalGold,
-                      foregroundColor: Colors.black,
-                    ),
-                    child: const Text('نشر'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        );
+            height:MediaQuery.sizeOf(modalContext).height*.72,
+            padding:EdgeInsets.fromLTRB(20,20,20,MediaQuery.paddingOf(modalContext).bottom+20),
+            child:Column(children:[
+              const Text('اختر فلتر للصورة',style:TextStyle(color:Colors.white,fontSize:18,fontWeight:FontWeight.bold)),
+              const SizedBox(height:16),
+              Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(16),child:filter==null?_buildImageWidget(imageFile):ColorFiltered(colorFilter:filter,child:_buildImageWidget(imageFile)))),
+              const SizedBox(height:14),
+              SizedBox(height:78,child:ListView.builder(scrollDirection:Axis.horizontal,itemCount:filters.length,itemBuilder:(context,index)=>GestureDetector(onTap:()=>setModalState(()=>selected=index),child:Container(width:74,margin:const EdgeInsets.symmetric(horizontal:6),decoration:BoxDecoration(borderRadius:BorderRadius.circular(12),border:Border.all(color:selected==index?AppTheme.royalGold:Colors.white24,width:selected==index?3:1)),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Container(width:38,height:38,decoration:BoxDecoration(color:filters[index]['color'],shape:BoxShape.circle)),const SizedBox(height:5),Text(filters[index]['name'],style:TextStyle(color:selected==index?AppTheme.royalGold:Colors.white70,fontSize:10))])))),),
+              const SizedBox(height:14),
+              Row(children:[Expanded(child:OutlinedButton(onPressed:()=>Navigator.pop(sheetContext),child:const Text('إلغاء'))),const SizedBox(width:12),Expanded(child:ElevatedButton(onPressed:(){Navigator.pop(sheetContext);_uploadStory(imageFile,false,filters[selected]['filter']);},style:ElevatedButton.styleFrom(backgroundColor:AppTheme.royalGold,foregroundColor:Colors.black),child:const Text('نشر')))]),
+            ]),
+          );
         },
       ),
     );
   }
 
-  Future<void> _uploadStory(
-      String filePath, bool isVideo, ColorFilter? filter) async {
+  Future<void> _uploadStory(XFile file, bool isVideo, ColorFilter? filter) async {
     try {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('جاري رفع القصة... ⏳'),
-          backgroundColor: DesignTokens.primaryGold));
 
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
-      final userData = await widget.firestoreService.streamUserData(uid).first;
+      // التحقق من تسجيل الدخول
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('يجب تسجيل الدخول لنشر قصة'), backgroundColor: Colors.redAccent),
+          );
+        }
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('جاري رفع القصة... ⏳'), backgroundColor: DesignTokens.primaryGold),
+      );
+
+      final uid = currentUser.uid;
+
+      // الحصول على بيانات المستخدم مع معالجة الأخطاء
+      UserModel? userData;
+      try {
+        userData = await widget.firestoreService.streamUserData(uid).first;
+      } catch (e) {
+        debugPrint('خطأ في الحصول على بيانات المستخدم: $e');
+        // استخدام بيانات افتراضية في حالة الخطأ
+        userData = UserModel(
+          uid: uid,
+          royalId: uid.substring(0, 8),
+          name: 'مستخدم',
+          email: '',
+        );
+      }
 
       String? url;
-      if (isVideo) {
-        url = await StorageService.uploadStoryVideo(File(filePath));
-      } else {
-        url = await StorageService.uploadStoryImage(File(filePath));
+      try {
+        if (isVideo) {
+          url = await StorageService.uploadStoryVideo(file);
+        } else {
+          url = await StorageService.uploadStoryImage(file);
+        }
+      } catch (e) {
+        debugPrint('خطأ في رفع الملف: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('فشل رفع الملف: $e'), backgroundColor: Colors.redAccent),
+          );
+        }
+        return;
       }
 
       // تحويل الفلتر إلى سلسلة JSON للحفظ
@@ -594,24 +477,75 @@ class _PostsListTabViewState extends State<_PostsListTabView>
         filterData = 'applied';
       }
 
-      await widget.firestoreService.addStory(
-        userId: uid,
-        userName: userData.name,
-        userPic: userData.profilePic,
-        imageUrl: isVideo ? null : url,
-        videoUrl: isVideo ? url : null,
-        storyFilter: filterData,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('تم نشر القصة بنجاح! 🎉'),
-            backgroundColor: Colors.green));
+      try {
+        await widget.firestoreService.addStory(
+          userId: uid,
+          userName: userData.name,
+          userPic: userData.profilePic,
+          imageUrl: isVideo ? null : url,
+          videoUrl: isVideo ? url : null,
+          storyFilter: filterData,
+        );
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تم نشر القصة بنجاح! 🎉'), backgroundColor: Colors.green),
+          );
+        }
+      } catch (e) {
+        debugPrint('خطأ في حفظ القصة في Firestore: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('فشل حفظ القصة: $e'), backgroundColor: Colors.redAccent),
+          );
+        }
       }
     } catch (e) {
+      debugPrint('خطأ عام في رفع القصة: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('حدث خطأ: $e'), backgroundColor: Colors.redAccent));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('حدث خطأ: $e'), backgroundColor: Colors.redAccent),
+        );
       }
+    }
+  }
+
+  /// بناء ويدجت الصورة المناسبة للمنصة (ويب/موبايل)
+  Widget _buildImageWidget(dynamic imageFile) {
+    if (kIsWeb && imageFile is XFile) {
+      return Image.network(
+        imageFile.path,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) {
+          return const Center(
+            child: Icon(Icons.error, color: Colors.red),
+          );
+        },
+      );
+    } else if (imageFile is XFile) {
+      return Image.file(
+        File(imageFile.path),
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) {
+          return const Center(
+            child: Icon(Icons.error, color: Colors.red),
+          );
+        },
+      );
+    } else if (imageFile is File) {
+      return Image.file(
+        imageFile,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) {
+          return const Center(
+            child: Icon(Icons.error, color: Colors.red),
+          );
+        },
+      );
+    } else {
+      return const Center(
+        child: Icon(Icons.image_not_supported, color: Colors.grey),
+      );
     }
   }
 
@@ -633,10 +567,8 @@ class _PostsListTabViewState extends State<_PostsListTabView>
         builder: (context, setDialogState) => AlertDialog(
           scrollable: true,
           backgroundColor: const Color(0xFF1A1A1A),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text('قصة نصية',
-              style: TextStyle(color: Colors.white, fontSize: 18)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('قصة نصية', style: TextStyle(color: Colors.white, fontSize: 18)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -652,15 +584,13 @@ class _PostsListTabViewState extends State<_PostsListTabView>
                 ),
               ),
               const SizedBox(height: 20),
-              const Text('اختر لون الخلفية',
-                  style: TextStyle(color: Colors.white70, fontSize: 12)),
+              const Text('اختر لون الخلفية', style: TextStyle(color: Colors.white70, fontSize: 12)),
               const SizedBox(height: 10),
               Wrap(
                 spacing: 10,
                 children: List.generate(backgroundColors.length, (index) {
                   return GestureDetector(
-                    onTap: () =>
-                        setDialogState(() => selectedColorIndex = index),
+                    onTap: () => setDialogState(() => selectedColorIndex = index),
                     child: Container(
                       width: 40,
                       height: 40,
@@ -668,9 +598,7 @@ class _PostsListTabViewState extends State<_PostsListTabView>
                         color: backgroundColors[index],
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: selectedColorIndex == index
-                              ? Colors.white
-                              : Colors.transparent,
+                          color: selectedColorIndex == index ? Colors.white : Colors.transparent,
                           width: 3,
                         ),
                       ),
@@ -683,8 +611,7 @@ class _PostsListTabViewState extends State<_PostsListTabView>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child:
-                  const Text('إلغاء', style: TextStyle(color: Colors.white38)),
+              child: const Text('إلغاء', style: TextStyle(color: Colors.white38)),
             ),
             TextButton(
               onPressed: () async {
@@ -695,8 +622,7 @@ class _PostsListTabViewState extends State<_PostsListTabView>
                   backgroundColors[selectedColorIndex],
                 );
               },
-              child: const Text('نشر',
-                  style: TextStyle(color: AppTheme.royalGold)),
+              child: const Text('نشر', style: TextStyle(color: AppTheme.royalGold)),
             ),
           ],
         ),
@@ -707,9 +633,9 @@ class _PostsListTabViewState extends State<_PostsListTabView>
   Future<void> _uploadTextStory(String text, Color backgroundColor) async {
     try {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('جاري نشر القصة... ⏳'),
-          backgroundColor: DesignTokens.primaryGold));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('جاري نشر القصة... ⏳'), backgroundColor: DesignTokens.primaryGold),
+      );
 
       final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
       final userData = await widget.firestoreService.streamUserData(uid).first;
@@ -727,16 +653,453 @@ class _PostsListTabViewState extends State<_PostsListTabView>
       );
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('تم نشر القصة النصية بنجاح! 🎉'),
-            backgroundColor: Colors.green));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم نشر القصة النصية بنجاح! 🎉'), backgroundColor: Colors.green),
+        );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('حدث خطأ: $e'), backgroundColor: Colors.redAccent));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('حدث خطأ: $e'), backgroundColor: Colors.redAccent),
+        );
       }
     }
+  }
+}
+
+class _DiaryComposer extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _DiaryComposer({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
+      child: Row(
+        children: [
+          IconButton.filledTonal(
+            onPressed: onTap,
+            tooltip: 'إضافة صورة أو فيديو',
+            icon: const Icon(Icons.add_photo_alternate_outlined, size: 19),
+            style: IconButton.styleFrom(
+              foregroundColor: DesignTokens.primaryGold,
+              backgroundColor: DesignTokens.primaryGold.withValues(alpha: 0.12),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Material(
+              color: Colors.white.withValues(alpha: 0.07),
+              borderRadius: BorderRadius.circular(24),
+              child: InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(24),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                  child: Text(
+                    'شارك شيئاً مع المجتمع...',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(color: Colors.white54, fontSize: 13),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          IconButton.filled(
+            onPressed: onTap,
+            tooltip: 'إنشاء منشور',
+            icon: const Icon(Icons.send_rounded, size: 18),
+            style: IconButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: DesignTokens.primaryGold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReelsSection extends StatelessWidget {
+  final FirestoreService firestoreService;
+  final VoidCallback onCreateReel;
+  final void Function(int initialIndex) onOpenReelsAt;
+
+  const _ReelsSection({
+    required this.firestoreService,
+    required this.onCreateReel,
+    required this.onOpenReelsAt,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                TextButton(
+                  onPressed: () => onOpenReelsAt(0),
+                  style: TextButton.styleFrom(foregroundColor: DesignTokens.primaryGold, padding: EdgeInsets.zero),
+                  child: const Text('عرض الكل', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                ),
+                const Spacer(),
+                const Text('ريلز', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                const SizedBox(width: 8),
+                const Icon(Icons.video_collection_rounded, color: DesignTokens.primaryGold, size: 22),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 220,
+            child: StreamBuilder<List<ReelModel>>(
+              stream: firestoreService.streamReels(),
+              builder: (context, snapshot) {
+                final reels = snapshot.data ?? const <ReelModel>[];
+                return ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: reels.length.clamp(0, 10) + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) return _CreateReelCard(onTap: onCreateReel);
+                    final reelIndex = index - 1;
+                    final reel = reels[reelIndex];
+
+                    return _ReelCardWidget(
+                      reel: reel,
+                      reelIndex: reelIndex,
+                      onTap: () => onOpenReelsAt(reelIndex),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDefaultBackground() {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF3D2A12), Color(0xFF141414)],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReelCardWidget extends StatefulWidget {
+  final ReelModel reel;
+  final int reelIndex;
+  final VoidCallback onTap;
+
+  const _ReelCardWidget({
+    required this.reel,
+    required this.reelIndex,
+    required this.onTap,
+  });
+
+  @override
+  State<_ReelCardWidget> createState() => _ReelCardWidgetState();
+}
+
+class _ReelCardWidgetState extends State<_ReelCardWidget> {
+  VideoPlayerController? _videoController;
+  bool _isVideoInitialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.reel.thumbnailUrl == null || widget.reel.thumbnailUrl!.isEmpty) {
+      _initializeVideo();
+    }
+  }
+
+  Future<void> _initializeVideo() async {
+    try {
+      _videoController = VideoPlayerController.networkUrl(Uri.parse(widget.reel.videoUrl));
+      await _videoController!.initialize();
+      await _videoController!.seekTo(const Duration(milliseconds: 500));
+      if (mounted) {
+        setState(() {
+          _isVideoInitialized = true;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error initializing video: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _videoController?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: widget.onTap,
+      child: Container(
+        width: 115,
+        margin: const EdgeInsets.symmetric(horizontal: 5),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: const Color(0xFF242424),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (widget.reel.thumbnailUrl != null && widget.reel.thumbnailUrl!.isNotEmpty)
+              CachedNetworkImage(
+                imageUrl: widget.reel.thumbnailUrl!,
+                fit: BoxFit.cover,
+                placeholder: (context, url) => Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFF4A2C1A), Color(0xFF1A1A1A)],
+                    ),
+                  ),
+                  child: const Center(
+                    child: CircularProgressIndicator(
+                      valueColor: AlwaysStoppedAnimation<Color>(DesignTokens.primaryGold),
+                      strokeWidth: 2,
+                    ),
+                  ),
+                ),
+                errorWidget: (context, url, error) => _buildVideoThumbnail(),
+              )
+            else
+              _buildVideoThumbnail(),
+            const Center(
+              child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 38),
+            ),
+            // Gradient overlay bottom
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Colors.black87],
+                    stops: [0.4, 1.0],
+                  ),
+                ),
+              ),
+            ),
+            // Views badge top left
+            Positioned(
+              top: 8,
+              left: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 11),
+                    const SizedBox(width: 2),
+                    Text(
+                      '${widget.reel.viewCount}',
+                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            // User profile picture top right
+            Positioned(
+              top: 8,
+              right: 8,
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: ClipOval(
+                  child: widget.reel.authorPic != null && widget.reel.authorPic!.isNotEmpty
+                      ? CachedNetworkImage(
+                          imageUrl: widget.reel.authorPic!,
+                          fit: BoxFit.cover,
+                          placeholder: (context, url) => Container(
+                            color: Colors.grey,
+                            child: const Icon(Icons.person, color: Colors.white54, size: 16),
+                          ),
+                          errorWidget: (context, url, error) => Container(
+                            color: Colors.grey,
+                            child: const Icon(Icons.person, color: Colors.white54, size: 16),
+                          ),
+                        )
+                      : Container(
+                          color: Colors.grey,
+                          child: const Icon(Icons.person, color: Colors.white54, size: 16),
+                        ),
+                ),
+              ),
+            ),
+            // Author name bottom
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 10,
+              child: Text(
+                widget.reel.authorName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVideoThumbnail() {
+    if (_isVideoInitialized && _videoController != null) {
+      return FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: _videoController!.value.size.width,
+          height: _videoController!.value.size.height,
+          child: VideoPlayer(_videoController!),
+        ),
+      );
+    }
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF4A2C1A), Color(0xFF1A1A1A)],
+        ),
+      ),
+      child: const Center(
+        child: CircularProgressIndicator(
+          valueColor: AlwaysStoppedAnimation<Color>(DesignTokens.primaryGold),
+          strokeWidth: 2,
+        ),
+      ),
+    );
+  }
+}
+
+class _CreateReelCard extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _CreateReelCard({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 115,
+        height: 220,
+        margin: const EdgeInsets.symmetric(horizontal: 5),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1B1B1B),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: DesignTokens.primaryGold.withValues(alpha: 0.4), width: 1.5),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // User profile picture as background
+            StreamBuilder<DocumentSnapshot>(
+              stream: FirebaseFirestore.instance.collection('users').doc(user?.uid).snapshots(),
+              builder: (context, snapshot) {
+                final userData = snapshot.data?.data() as Map<String, dynamic>?;
+                final profilePic = userData?['profilePic'] as String?;
+                return profilePic != null && profilePic.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: profilePic,
+                        fit: BoxFit.cover,
+                        placeholder: (context, url) => Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0xFF4A2C1A), Color(0xFF1A1A1A)],
+                            ),
+                          ),
+                        ),
+                        errorWidget: (context, url, error) => Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0xFF4A2C1A), Color(0xFF1A1A1A)],
+                            ),
+                          ),
+                        ),
+                      )
+                    : Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFF4A2C1A), Color(0xFF1A1A1A)],
+                          ),
+                        ),
+                      );
+              },
+            ),
+            // Dark overlay
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(18),
+              ),
+            ),
+            // Center content
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 50,
+                    height: 50,
+                    decoration: const BoxDecoration(
+                      color: DesignTokens.primaryGold,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.add_rounded, color: Colors.black, size: 32),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'إنشاء ريلز',
+                    style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -787,11 +1150,7 @@ class _StoriesSection extends StatelessWidget {
             itemCount: groups.length + 1,
             itemBuilder: (context, index) {
               if (index == 0) {
-                return StoryCard(
-                  group: const [],
-                  isAddButton: true,
-                  onTap: onAddStory,
-                );
+                return StoryCard(group: const [], isAddButton: true, onTap: onAddStory);
               }
               final group = groups[index - 1];
 

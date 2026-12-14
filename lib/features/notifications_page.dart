@@ -50,9 +50,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
         ),
         body: StreamBuilder<QuerySnapshot>(
           stream: _db
-              .collection('users')
-              .doc(_currentUserId)
               .collection('notifications')
+              .doc(_currentUserId)
+              .collection('items')
               .orderBy('timestamp', descending: true)
               .snapshots(),
           builder: (context, snapshot) {
@@ -87,7 +87,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
             final notifications = snapshot.data!.docs;
             final unreadCount = notifications
-                .where((doc) => !((doc.data() as Map)['isRead'] ?? false))
+                .where((doc) => !((doc.data() as Map)['read'] ?? false))
                 .length;
 
             return Column(
@@ -138,7 +138,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                       final notification =
                           notifications[index].data() as Map<String, dynamic>;
                       final docId = notifications[index].id;
-                      final isRead = notification['isRead'] ?? false;
+                      final isRead = notification['read'] ?? false;
 
                       return _buildNotificationCard(
                         notification,
@@ -496,11 +496,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Future<void> _markAsRead(String docId) async {
     try {
       await _db
-          .collection('users')
-          .doc(_currentUserId)
           .collection('notifications')
+          .doc(_currentUserId)
+          .collection('items')
           .doc(docId)
-          .update({'isRead': true});
+          .update({'read': true});
       HapticFeedback.lightImpact();
     } catch (e) {
       debugPrint('Error marking notification as read: $e');
@@ -510,15 +510,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Future<void> _markAllAsRead() async {
     try {
       final snapshot = await _db
-          .collection('users')
-          .doc(_currentUserId)
           .collection('notifications')
-          .where('isRead', isEqualTo: false)
+          .doc(_currentUserId)
+          .collection('items')
+          .where('read', isEqualTo: false)
           .get();
 
       final batch = _db.batch();
       for (var doc in snapshot.docs) {
-        batch.update(doc.reference, {'isRead': true});
+        batch.update(doc.reference, {'read': true});
       }
       await batch.commit();
 

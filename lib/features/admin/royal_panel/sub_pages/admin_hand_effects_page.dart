@@ -23,7 +23,7 @@ class _AdminHandEffectsPageState extends State<AdminHandEffectsPage> {
   File? _selectedImage;
   File? _selectedAnimation;
   String _selectedType = 'global';
-  String _selectedCurrency = 'gems';
+  String _selectedCurrency = 'points';
   bool _isLoading = false;
 
   Future<void> _pickImage() async {
@@ -106,7 +106,7 @@ class _AdminHandEffectsPageState extends State<AdminHandEffectsPage> {
       _selectedImage = null;
       _selectedAnimation = null;
       _selectedType = 'global';
-      _selectedCurrency = 'gems';
+      _selectedCurrency = 'points';
     });
   }
 
@@ -260,8 +260,8 @@ class _AdminHandEffectsPageState extends State<AdminHandEffectsPage> {
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                       items: const [
-                        DropdownMenuItem(value: 'gems', child: Text('جواهر 💎')),
-                        DropdownMenuItem(value: 'stars', child: Text('كوينز')),
+                        DropdownMenuItem(value: 'points', child: Text('نقاط 🍎')),
+                        DropdownMenuItem(value: 'stars', child: Text('نجوم')),
                       ],
                       onChanged: (value) => setState(() => _selectedCurrency = value!),
                     ),
@@ -365,7 +365,7 @@ class _AdminHandEffectsPageState extends State<AdminHandEffectsPage> {
                                     const SizedBox(height: 5),
                                     Row(
                                       children: [
-                                        Text('${effect['cost']} ${effect['currency'] == 'gems' ? '💎' : 'كوينز'}', style: const TextStyle(color: Colors.cyan, fontSize: 12)),
+                                        Text('${effect['cost']} ${effect['currency'] == 'points' ? '🍎' : 'نجوم'}', style: const TextStyle(color: Colors.cyan, fontSize: 12)),
                                         const SizedBox(width: 10),
                                         _getTypeBadge(effect['type']),
                                         const SizedBox(width: 10),

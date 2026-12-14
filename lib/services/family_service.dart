@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import '../models/family_model.dart';
 import '../models/family_notification_model.dart';
 import '../models/family_event_model.dart';
@@ -18,88 +20,89 @@ import '../models/recommendation_model.dart';
 import '../models/progressive_reward_model.dart';
 import '../models/family_customization_model.dart';
 import '../models/enhanced_chat_model.dart';
+import 'content_moderation_service.dart';
 import '../models/mini_game_model.dart';
 
 class LevelReward {
   final int stars;
-  final int gems;
+  final int points;
   final int level;
 
-  LevelReward({required this.stars, required this.gems, required this.level});
+  LevelReward({required this.stars, required this.points, required this.level});
 }
 
 class FamilyLevelConfig {
   final int memberCount;
+  final int stars;
   final int points;
-  final int gems;
   final String levelName;
 
   FamilyLevelConfig({
     required this.memberCount,
+    required this.stars,
     required this.points,
-    required this.gems,
     required this.levelName,
   });
 
   static List<FamilyLevelConfig> get levels => [
         FamilyLevelConfig(
           memberCount: 20,
-          points: 1,
-          gems: 2,
+          stars: 1,
+          points: 2,
           levelName: 'مبتدئ',
         ),
         FamilyLevelConfig(
           memberCount: 50,
-          points: 10,
-          gems: 5,
+          stars: 10,
+          points: 5,
           levelName: 'متوسط',
         ),
         FamilyLevelConfig(
           memberCount: 75,
+          stars: 15,
           points: 15,
-          gems: 15,
           levelName: 'متقدم',
         ),
         FamilyLevelConfig(
           memberCount: 100,
+          stars: 20,
           points: 20,
-          gems: 20,
           levelName: 'خبير',
         ),
         FamilyLevelConfig(
           memberCount: 150,
+          stars: 25,
           points: 25,
-          gems: 25,
           levelName: 'محترف',
         ),
         FamilyLevelConfig(
           memberCount: 200,
+          stars: 30,
           points: 30,
-          gems: 30,
           levelName: 'ماهر',
         ),
         FamilyLevelConfig(
           memberCount: 250,
+          stars: 35,
           points: 35,
-          gems: 35,
           levelName: 'بارع',
         ),
         FamilyLevelConfig(
           memberCount: 300,
+          stars: 40,
           points: 40,
-          gems: 40,
           levelName: 'متميز',
         ),
         FamilyLevelConfig(
           memberCount: 350,
+          stars: 45,
           points: 45,
-          gems: 45,
           levelName: 'فخم',
         ),
         FamilyLevelConfig(
           memberCount: 400,
+          stars: 50,
           points: 50,
-          gems: 50,
           levelName: 'ملكي',
         ),
       ];
@@ -144,64 +147,23 @@ class FamilyService {
   // --- نظام جوائز المستويات التلقائي ---
 
   Future<LevelReward?> claimPendingLevelRewards(String familyId) async {
-    final user = _auth.currentUser;
-    if (user == null) return null;
-
-    final userRef = _db.collection('users').doc(user.uid);
-    final familyRef = _db.collection('families').doc(familyId);
-    final memberRef = familyRef.collection('members').doc(user.uid);
-
-    LevelReward? rewardResult;
-
-    await _db.runTransaction((tx) async {
-      final familySnap = await tx.get(familyRef);
-      final memberSnap = await tx.get(memberRef);
-
-      if (!familySnap.exists || !memberSnap.exists) return;
-
-      int currentFamilyLevel = (familySnap.data()?['level'] ?? 1);
-      int lastClaimedLevel = (memberSnap.data()?['lastClaimedLevel'] ?? 1);
-
-      if (currentFamilyLevel > lastClaimedLevel) {
-        int totalStarsReward = 0;
-        int totalGemsReward = 0;
-
-        for (int i = lastClaimedLevel + 1; i <= currentFamilyLevel; i++) {
-          totalStarsReward += i * 100;
-          if (i % 5 == 0) totalGemsReward += (i ~/ 5) * 10;
-        }
-
-        tx.update(userRef, {
-          'stars': FieldValue.increment(totalStarsReward),
-          'coins': FieldValue.increment(totalStarsReward), // Keep in sync
-          'gems': FieldValue.increment(totalGemsReward),
-        });
-
-        tx.update(memberRef, {
-          'lastClaimedLevel': currentFamilyLevel,
-        });
-
-        tx.set(
-            memberRef
-                .collection('reward_history')
-                .doc('level_$currentFamilyLevel'),
-            {
-              'level': currentFamilyLevel,
-              'stars': totalStarsReward,
-              'coins': totalStarsReward,
-              'gems': totalGemsReward,
-              'claimedAt': FieldValue.serverTimestamp(),
-            });
-
-        rewardResult = LevelReward(
-          stars: totalStarsReward,
-          gems: totalGemsReward,
-          level: currentFamilyLevel,
-        );
-      }
-    });
-
-    return rewardResult;
+    try {
+      final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('familyClaimLevelRewards');
+      final result = await callable.call({'familyId': familyId});
+      final data = Map<String, dynamic>.from(result.data as Map);
+      final reward = data['reward'];
+      if (reward == null) return null;
+      final r = Map<String, dynamic>.from(reward as Map);
+      return LevelReward(
+        stars: (r['stars'] as num?)?.toInt() ?? 0,
+        points: (r['points'] as num?)?.toInt() ?? 0,
+        level: (r['level'] as num?)?.toInt() ?? 1,
+      );
+    } catch (e) {
+      debugPrint('Error claiming level rewards: $e');
+      return null;
+    }
   }
 
   // --- نظام حروب العائلات (Family Wars) المحسّن ---
@@ -297,90 +259,14 @@ class FamilyService {
   }
 
   Future<void> addWarPoints(String warId, String familyId, int amount,
-      {String? userId, String currency = 'coins'}) async {
-    final user = _auth.currentUser;
-    if (user == null) throw 'يجب تسجيل الدخول أولاً';
-
-    // حساب نقاط الحرب بناءً على نوع العملة
-    // 5 كوينز = 1 نقطة حرب (الكوينز ضعيفة)
-    // 1 جوهرة = 1 نقطة حرب (الجواهر قوية)
-    final warPoints = currency == 'gems' ? amount : (amount / 5).floor();
-
-    final warRef = _db.collection('family_wars').doc(warId);
-    final userRef = _db.collection('users').doc(user.uid);
-
-    await _db.runTransaction((tx) async {
-      final warSnap = await tx.get(warRef);
-      if (!warSnap.exists || warSnap.data()?['status'] != 'active') {
-        throw 'الحرب غير موجودة أو منتهية';
-      }
-
-      // التحقق من رصيد المستخدم وخصم العملة
-      final userSnap = await tx.get(userRef);
-      if (!userSnap.exists) throw 'المستخدم غير موجود';
-
-      final currencyField = currency == 'gems' ? 'gems' : 'coins';
-      final userBalance = (userSnap.data()?[currencyField] ?? 0).toInt();
-
-      if (userBalance < amount) {
-        throw 'رصيدك غير كافٍ (${currency == 'gems' ? 'جواهر' : 'كوينز'})';
-      }
-
-      // قراءة بيانات العضو قبل عمليات الكتابة
-      DocumentSnapshot? memberSnap;
-      if (userId != null) {
-        final memberRef = _db
-            .collection('families')
-            .doc(familyId)
-            .collection('members')
-            .doc(userId);
-        memberSnap = await tx.get(memberRef);
-      }
-
-      // خصم من رصيد المستخدم
-      tx.update(userRef, {
-        currencyField: FieldValue.increment(-amount),
-      });
-
-      String field = (warSnap.data()?['challengerId'] == familyId)
-          ? 'challengerPoints'
-          : 'targetPoints';
-
-      tx.update(warRef, {field: FieldValue.increment(warPoints)});
-
-      // إضافة نقاط المساهمة للمستخدم
-      if (userId != null) {
-        Map<String, dynamic> currentContributions = Map<String, dynamic>.from(
-            warSnap.data()?['contributionPoints'] ?? {});
-        currentContributions[userId] =
-            (currentContributions[userId] ?? 0) + warPoints;
-        tx.update(warRef, {'contributionPoints': currentContributions});
-
-        // تحديث نقاط المساهمة في العائلة وتحديث الرتبة تلقائياً
-        if (memberSnap != null && memberSnap.exists) {
-          final memberData = memberSnap.data() as Map<String, dynamic>?;
-          final currentPoints = memberData?['contributionPoints'] ?? 0;
-          final newPoints = currentPoints + warPoints;
-
-          tx.update(memberSnap.reference, {
-            'contributionPoints': newPoints,
-            'lastContributionAt': FieldValue.serverTimestamp(),
-          });
-
-          // تحديث الرتبة تلقائياً
-          final newRank = MemberRankModel.getRankForPoints(newPoints);
-          final currentRankId = memberData?['rankId'] ?? 'bronze';
-
-          if (newRank.id != currentRankId) {
-            tx.update(memberSnap.reference, {
-              'rankId': newRank.id,
-              'rankName': newRank.nameAr,
-              'rankLevel': newRank.level,
-              'rankUpdatedAt': FieldValue.serverTimestamp(),
-            });
-          }
-        }
-      }
+      {String? userId, String currency = 'stars'}) async {
+    final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('familyWarContribute');
+    await callable.call({
+      'warId': warId,
+      'familyId': familyId,
+      'amount': amount,
+      'currency': currency,
     });
   }
 
@@ -693,31 +579,12 @@ class FamilyService {
 
   Future<void> donateToFamily(
       String familyId, int amount, String currency) async {
-    final user = _auth.currentUser;
-    if (user == null) throw 'يجب تسجيل الدخول أولاً';
-    final userRef = _db.collection('users').doc(user.uid);
-    final familyRef = _db.collection('families').doc(familyId);
-    final memberRef = familyRef.collection('members').doc(user.uid);
-
-    await _db.runTransaction((tx) async {
-      final userSnap = await tx.get(userRef);
-      // استخدام coins بدلاً من stars للكوينز
-      final currencyField = currency == 'gems' ? 'gems' : 'coins';
-      final rawBalance = userSnap.data()?[currencyField] ?? 0;
-      int userBalance =
-          rawBalance is int ? rawBalance : (rawBalance as num).toInt();
-      if (userBalance < amount) throw 'رصيدك غير كافٍ';
-
-      tx.update(userRef, {
-        currencyField: FieldValue.increment(-amount),
-      });
-      tx.update(familyRef, {
-        currency == 'gems' ? 'familyGems' : 'familyCoins':
-            FieldValue.increment(amount),
-        'totalExp': FieldValue.increment(amount ~/ 10),
-        'totalPoints': FieldValue.increment(amount ~/ 10), // Legacy sync
-      });
-      tx.update(memberRef, {'totalContribution': FieldValue.increment(amount)});
+    final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('familyDonate');
+    await callable.call({
+      'familyId': familyId,
+      'amount': amount,
+      'currency': currency,
     });
   }
 
@@ -730,7 +597,7 @@ class FamilyService {
       if (!familySnap.exists) throw 'العائلة غير موجودة';
 
       final rawBalance = familySnap
-              .data()?[currency == 'gems' ? 'familyGems' : 'familyCoins'] ??
+              .data()?[currency == 'points' ? 'familyGems' : 'familyCoins'] ??
           0;
       int currentBalance =
           rawBalance is int ? rawBalance : (rawBalance as num).toInt();
@@ -743,7 +610,7 @@ class FamilyService {
       perks[perkId] = true;
 
       tx.update(familyRef, {
-        currency == 'gems' ? 'familyGems' : 'familyCoins':
+        currency == 'points' ? 'familyGems' : 'familyCoins':
             FieldValue.increment(-cost),
         'perks': perks,
       });
@@ -803,8 +670,8 @@ class FamilyService {
 
       final int xp = (taskSnap.data()?['xp'] ?? 0).toInt();
       final int stars =
-          (taskSnap.data()?['stars'] ?? taskSnap.data()?['coins'] ?? 0).toInt();
-      final int gems = (taskSnap.data()?['gems'] ?? 0).toInt();
+          (taskSnap.data()?['stars'] ?? taskSnap.data()?['stars'] ?? 0).toInt();
+      final int points = (taskSnap.data()?['points'] ?? 0).toInt();
 
       int currentTotalExp = (familySnap.data()?['totalExp'] ??
           familySnap.data()?['totalPoints'] ??
@@ -814,7 +681,7 @@ class FamilyService {
       int nextLevelPoints = currentLevel * currentLevel * 10000;
 
       Map<String, dynamic> updates = {
-        'familyGems': FieldValue.increment(gems),
+        'familyGems': FieldValue.increment(points),
         'familyCoins': FieldValue.increment(stars),
         'totalExp': newTotalExp,
         'totalPoints': newTotalExp,
@@ -1061,14 +928,14 @@ class FamilyService {
         : type == 'weekly'
             ? 50
             : 100;
-    int gems = type == 'monthly' ? 5 : 0;
+    int points = type == 'monthly' ? 5 : 0;
     await _db.collection('family_tasks_config').add({
       'title': randomTask,
       'description': 'مهمة عشوائية للعائلة',
       'xp': xp,
       'stars': stars,
-      'coins': stars,
-      'gems': gems,
+      'stars': stars,
+      'points': points,
       'type': type,
       'familyId': familyId,
       'createdAt': FieldValue.serverTimestamp(),
@@ -1116,45 +983,6 @@ class FamilyService {
   }
 
   // --- تحسين الاقتصاد الداخلي ---
-
-  Future<void> tradeResources(String familyId, String fromUserId,
-      String toUserId, int amount, String currency) async {
-    final fromRef = _db.collection('users').doc(fromUserId);
-    final toRef = _db.collection('users').doc(toUserId);
-    await _db.runTransaction((tx) async {
-      final fromSnap = await tx.get(fromRef);
-      int fromBalance = (fromSnap.data()?[currency] ?? 0).toInt();
-      if (fromBalance < amount) throw 'رصيدك غير كافٍ';
-      tx.update(fromRef, {
-        currency: FieldValue.increment(-amount),
-        if (currency == 'stars') 'coins': FieldValue.increment(-amount),
-      });
-      tx.update(toRef, {
-        currency: FieldValue.increment(amount),
-        if (currency == 'stars') 'coins': FieldValue.increment(amount),
-      });
-    });
-  }
-
-  Future<void> investInFamilyBuilding(
-      String familyId, String userId, int cost, String currency) async {
-    final userRef = _db.collection('users').doc(userId);
-    final familyRef = _db.collection('families').doc(familyId);
-    await _db.runTransaction((tx) async {
-      final userSnap = await tx.get(userRef);
-      int balance = (userSnap.data()?[currency] ?? 0).toInt();
-      if (balance < cost) throw 'رصيدك غير كافٍ';
-      tx.update(userRef, {
-        currency: FieldValue.increment(-cost),
-        if (currency == 'stars') 'coins': FieldValue.increment(-cost),
-      });
-      tx.update(familyRef, {
-        'familyCoins': FieldValue.increment(cost * 2),
-        'totalExp': FieldValue.increment(cost),
-        'totalPoints': FieldValue.increment(cost), // Legacy sync
-      });
-    });
-  }
 
   // --- نظام الأحداث ---
 
@@ -1373,9 +1201,9 @@ class FamilyService {
       'createdAt': FieldValue.serverTimestamp(),
       'memberFamilyIds': [familyId],
       'sharedResources': {
-        'gems': 0,
+        'points': 0,
         'stars': 0,
-        'coins': 0,
+        'stars': 0,
       },
       'maxMembers': maxMembers,
       'maxAlliancesPerFamily': maxAlliancesPerFamily,
@@ -1640,7 +1468,7 @@ class FamilyService {
       }
 
       // خصم من العائلة
-      final familyCurrency = currency == 'gems' ? 'familyGems' : 'familyCoins';
+      final familyCurrency = currency == 'points' ? 'familyGems' : 'familyCoins';
       final currentBalance = familySnap.data()?[familyCurrency] ?? 0;
 
       if (currentBalance < amount) throw 'رصيد العائلة غير كافٍ';
@@ -1800,31 +1628,6 @@ class FamilyService {
     });
   }
 
-  Future<void> completeFamilyChallenge(
-      String challengeId, String userId) async {
-    final challengeRef = _db.collection('family_challenges').doc(challengeId);
-    final userRef = _db.collection('users').doc(userId);
-
-    await _db.runTransaction((tx) async {
-      final challengeSnap = await tx.get(challengeRef);
-      if (!challengeSnap.exists) throw 'التحدي غير موجود';
-
-      final rewardGems = challengeSnap.data()?['rewardGems'] ?? 0;
-      final rewardStars = challengeSnap.data()?['rewardStars'] ?? 0;
-
-      tx.update(userRef, {
-        'gems': FieldValue.increment(rewardGems),
-        'stars': FieldValue.increment(rewardStars),
-        'coins': FieldValue.increment(rewardStars),
-      });
-
-      tx.update(challengeRef, {
-        'winnerId': userId,
-        'status': 'completed',
-      });
-    });
-  }
-
   // --- نظام العلامات التجارية (Branding) ---
 
   Future<void> purchaseFamilyBackground(
@@ -1918,73 +1721,17 @@ class FamilyService {
   // --- نظام المكافآت اليومية ---
 
   Future<void> claimDailyLoginReward(String familyId) async {
-    final user = _auth.currentUser;
-    if (user == null) throw 'يجب تسجيل الدخول';
-
-    final today = DateTime.now().toIso8601String().substring(0, 10);
-    final rewardRef = _db
-        .collection('families')
-        .doc(familyId)
-        .collection('daily_rewards')
-        .doc('${user.uid}_$today');
-
-    final rewardSnap = await rewardRef.get();
-    if (rewardSnap.exists) throw 'لقد استلمت مكافأة اليوم بالفعل';
-
-    await _db.runTransaction((tx) async {
-      final userRef = _db.collection('users').doc(user.uid);
-
-      tx.update(userRef, {
-        'gems': FieldValue.increment(1),
-        'stars': FieldValue.increment(2),
-        'coins': FieldValue.increment(2),
-      });
-
-      tx.set(rewardRef, {
-        'userId': user.uid,
-        'date': Timestamp.now(),
-        'gemsReward': 1,
-        'coinsReward': 2,
-        'isLoginReward': true,
-        'claimedAt': FieldValue.serverTimestamp(),
-      });
-    });
+    final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('familyClaimDailyLogin');
+    await callable.call({'familyId': familyId});
   }
 
   Future<void> claimActivityReward(String familyId, int activityMinutes) async {
-    final user = _auth.currentUser;
-    if (user == null) throw 'يجب تسجيل الدخول';
-
-    if (activityMinutes < 30) throw 'يجب أن يكون النشاط 30 دقيقة على الأقل';
-
-    final today = DateTime.now().toIso8601String().substring(0, 10);
-    final rewardRef = _db
-        .collection('families')
-        .doc(familyId)
-        .collection('daily_rewards')
-        .doc('${user.uid}_activity_$today');
-
-    final rewardSnap = await rewardRef.get();
-    if (rewardSnap.exists) throw 'لقد استلمت مكافأة النشاط اليوم بالفعل';
-
-    await _db.runTransaction((tx) async {
-      final userRef = _db.collection('users').doc(user.uid);
-
-      tx.update(userRef, {
-        'gems': FieldValue.increment(1),
-        'stars': FieldValue.increment(2),
-        'coins': FieldValue.increment(2),
-      });
-
-      tx.set(rewardRef, {
-        'userId': user.uid,
-        'date': Timestamp.now(),
-        'gemsReward': 1,
-        'coinsReward': 2,
-        'isActivityReward': true,
-        'activityMinutes': activityMinutes,
-        'claimedAt': FieldValue.serverTimestamp(),
-      });
+    final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('familyClaimActivityReward');
+    await callable.call({
+      'familyId': familyId,
+      'activityMinutes': activityMinutes,
     });
   }
 
@@ -2016,31 +1763,6 @@ class FamilyService {
     });
 
     return docRef.id;
-  }
-
-  Future<void> acceptFamilyInvitation(String invitationId) async {
-    final user = _auth.currentUser;
-    if (user == null) throw 'يجب تسجيل الدخول';
-
-    final inviteSnap =
-        await _db.collection('family_invitations').doc(invitationId).get();
-    if (!inviteSnap.exists) throw 'الدعوة غير موجودة';
-
-    final familyId = inviteSnap.data()?['familyId'];
-    final inviterId = inviteSnap.data()?['inviterId'];
-
-    await _db.runTransaction((tx) async {
-      await joinFamily(familyId);
-
-      tx.update(_db.collection('family_invitations').doc(invitationId), {
-        'totalInvites': FieldValue.increment(1),
-        'acceptedInvites': FieldValue.increment(1),
-      });
-
-      tx.update(_db.collection('users').doc(inviterId), {
-        'gems': FieldValue.increment(2),
-      });
-    });
   }
 
   Future<void> deleteFamilyInvitation(String invitationId) async {
@@ -2115,7 +1837,7 @@ class FamilyService {
 
     // إضافة مكافآت الترقية لخزينة العائلة
     await _db.collection('families').doc(familyId).update({
-      'familyGems': FieldValue.increment(newLevelConfig.gems),
+      'familyGems': FieldValue.increment(newLevelConfig.points),
     });
 
     // تسجيل الترقية في السجل
@@ -2127,7 +1849,7 @@ class FamilyService {
       'level': newLevelConfig.points,
       'levelName': newLevelConfig.levelName,
       'memberCount': memberCount,
-      'gemsReward': newLevelConfig.gems,
+      'gemsReward': newLevelConfig.points,
       'pointsReward': newLevelConfig.points,
       'upgradedAt': FieldValue.serverTimestamp(),
     });
@@ -2157,12 +1879,12 @@ class FamilyService {
       'body':
           'تهانينا! عائلتك "$familyName" وصلت لمستوى ${levelConfig.levelName} 🏆\n'
               'عدد الأعضاء: $memberCount\n'
-              'المكافأة: ${levelConfig.gems} جوهرة 💎',
+              'المكافأة: ${levelConfig.points} نقطة 🍎',
       'type': 'family_level_up',
       'familyId': familyId,
       'level': levelConfig.points,
       'levelName': levelConfig.levelName,
-      'gemsReward': levelConfig.gems,
+      'gemsReward': levelConfig.points,
       'createdAt': FieldValue.serverTimestamp(),
       'read': false,
     });
@@ -2187,12 +1909,12 @@ class FamilyService {
         'body':
             'تهانينا! عائلتك "$familyName" وصلت لمستوى ${levelConfig.levelName} 🏆\n'
                 'عدد الأعضاء: $memberCount\n'
-                'المكافأة: ${levelConfig.gems} جوهرة 💎',
+                'المكافأة: ${levelConfig.points} نقطة 🍎',
         'type': 'family_level_up',
         'familyId': familyId,
         'level': levelConfig.points,
         'levelName': levelConfig.levelName,
-        'gemsReward': levelConfig.gems,
+        'gemsReward': levelConfig.points,
         'createdAt': FieldValue.serverTimestamp(),
         'read': false,
       });
@@ -2291,16 +2013,16 @@ class FamilyService {
       final int actualCost =
           (saleCost != null && saleCost > 0) ? saleCost : originalCost;
 
-      final currency = itemData['currency'] ?? 'family_gems';
-      // Normalize currency values to supported set: family_gems or family_coins
+      final currency = itemData['currency'] ?? 'family_points';
+      // Normalize currency values to supported set: family_points or family_stars
       final normalizedCurrency =
-          (currency == 'family_gems' || currency == 'family_coins')
+          (currency == 'family_points' || currency == 'family_stars')
               ? currency
-              : 'family_coins';
+              : 'family_stars';
 
       // تحويل اسم العملة إلى اسم الحقل في العائلة
       final familyCurrencyField =
-          normalizedCurrency == 'family_gems' ? 'familyGems' : 'familyCoins';
+          normalizedCurrency == 'family_points' ? 'familyGems' : 'familyCoins';
 
       final currentBalance = familySnap.data()?[familyCurrencyField] ?? 0;
 
@@ -2659,40 +2381,6 @@ class FamilyService {
     });
   }
 
-  Future<void> purchaseHandEffect(String effectId) async {
-    final user = _auth.currentUser;
-    if (user == null) throw 'يجب تسجيل الدخول';
-
-    final effectRef = _db.collection('hand_effects').doc(effectId);
-    final userRef = _db.collection('users').doc(user.uid);
-
-    await _db.runTransaction((tx) async {
-      final effectSnap = await tx.get(effectRef);
-      final userSnap = await tx.get(userRef);
-
-      if (!effectSnap.exists) throw 'التأثير غير موجود';
-
-      final cost = effectSnap.data()?['cost'] ?? 0;
-      final currency = effectSnap.data()?['currency'] ?? 'gems';
-      final currentBalance = userSnap.data()?[currency] ?? 0;
-
-      if (currentBalance < cost) throw 'رصيدك غير كافٍ';
-
-      tx.update(userRef, {
-        currency: FieldValue.increment(-cost),
-      });
-
-      tx.update(effectRef, {
-        'purchaseCount': FieldValue.increment(1),
-      });
-
-      tx.set(userRef.collection('hand_effects').doc(effectId), {
-        'effectId': effectId,
-        'purchasedAt': FieldValue.serverTimestamp(),
-      });
-    });
-  }
-
   // --- نظام الرتب (Member Ranks) ---
 
   Future<void> updateMemberRank(String familyId, String userId) async {
@@ -2848,87 +2536,9 @@ class FamilyService {
   // --- تفعيل مزايا الرتب ---
 
   Future<void> claimDailyRankBonus(String familyId, String userId) async {
-    final memberRef = _db
-        .collection('families')
-        .doc(familyId)
-        .collection('members')
-        .doc(userId);
-    final userRef = _db.collection('users').doc(userId);
-
-    await _db.runTransaction((tx) async {
-      final memberSnap = await tx.get(memberRef);
-      if (!memberSnap.exists) return;
-
-      final rankId = memberSnap.data()?['rankId'] ?? 'bronze';
-      final ranks = MemberRankModel.getDefaultRanks();
-      final rank =
-          ranks.firstWhere((r) => r.id == rankId, orElse: () => ranks.first);
-
-      // التحقق من أن الرتبة لديها ميزة المكافأة اليومية
-      if (!rank.perks.contains('daily_bonus')) {
-        throw 'رتبتك لا تملك ميزة المكافأة اليومية';
-      }
-
-      // التحقق من أن المستخدم لم يستلم المكافأة اليوم
-      final today = DateTime.now().toIso8601String().substring(0, 10);
-      final lastClaim = memberSnap.data()?['lastDailyBonusClaim'];
-      if (lastClaim == today) {
-        throw 'لقد استلمت مكافأة اليوم بالفعل';
-      }
-
-      // حساب المكافأة بناءً على مضاعف الرتبة
-      const baseBonus = 10;
-      final bonus = (baseBonus * rank.bonusMultiplier).round();
-
-      tx.update(userRef, {
-        'gems': FieldValue.increment(bonus),
-        'stars': FieldValue.increment(bonus * 2),
-        'coins': FieldValue.increment(bonus * 2),
-      });
-
-      tx.update(memberRef, {
-        'lastDailyBonusClaim': today,
-        'totalDailyBonusClaimed': FieldValue.increment(bonus),
-      });
-    });
-  }
-
-  Future<void> claimWarRankBonus(
-      String familyId, String userId, String warId) async {
-    final memberRef = _db
-        .collection('families')
-        .doc(familyId)
-        .collection('members')
-        .doc(userId);
-    final userRef = _db.collection('users').doc(userId);
-
-    await _db.runTransaction((tx) async {
-      final memberSnap = await tx.get(memberRef);
-      if (!memberSnap.exists) return;
-
-      final rankId = memberSnap.data()?['rankId'] ?? 'bronze';
-      final ranks = MemberRankModel.getDefaultRanks();
-      final rank =
-          ranks.firstWhere((r) => r.id == rankId, orElse: () => ranks.first);
-
-      // التحقق من أن الرتبة لديها ميزة مكافأة الحرب
-      if (!rank.perks.contains('war_bonus')) {
-        return; // لا يوجد مكافأة إضافية
-      }
-
-      // حساب المكافأة الإضافية
-      const baseBonus = 50;
-      final bonus = (baseBonus * rank.bonusMultiplier).round();
-
-      tx.update(userRef, {
-        'gems': FieldValue.increment(bonus),
-        'stars': FieldValue.increment(bonus * 2),
-      });
-
-      tx.update(memberRef, {
-        'totalWarBonusClaimed': FieldValue.increment(bonus),
-      });
-    });
+    final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('familyClaimDailyBonus');
+    await callable.call({'familyId': familyId});
   }
 
   Future<bool> hasPerk(String familyId, String userId, String perk) async {
@@ -3412,45 +3022,6 @@ class FamilyService {
         .map((snap) => snap.docs
             .map((doc) => WarChallengeModel.fromFirestore(doc))
             .toList());
-  }
-
-  Future<void> claimChallengeReward(String challengeId, String userId) async {
-    final challengeRef = _db.collection('war_challenges').doc(challengeId);
-    final userRef = _db.collection('users').doc(userId);
-
-    await _db.runTransaction((tx) async {
-      final challengeSnap = await tx.get(challengeRef);
-      if (!challengeSnap.exists) return;
-
-      final challengeData = challengeSnap.data();
-      if (challengeData?['status'] != 'completed') return;
-
-      final rewardType = challengeData?['rewardType'] ?? 'stars';
-      final rewardPoints = challengeData?['rewardPoints'] ?? 50;
-      final rewardBadgeId = challengeData?['rewardBadgeId'];
-
-      // منح المكافأة
-      if (rewardType == 'gems') {
-        tx.update(userRef, {
-          'gems': FieldValue.increment(rewardPoints),
-        });
-      } else if (rewardType == 'stars') {
-        tx.update(userRef, {
-          'stars': FieldValue.increment(rewardPoints),
-          'coins': FieldValue.increment(rewardPoints),
-        });
-      }
-
-      // منح الشارة إذا وجدت
-      if (rewardBadgeId != null) {
-        tx.set(userRef.collection('badges').doc(rewardBadgeId), {
-          'badgeId': rewardBadgeId,
-          'awardedAt': FieldValue.serverTimestamp(),
-          'type': 'challenge_reward',
-          'challengeId': challengeId,
-        });
-      }
-    });
   }
 
   // --- نظام التنافس بين الرتب ---
@@ -4486,7 +4057,7 @@ class FamilyService {
 
     // ترتيب حسب الدرجة
     recommendations
-        .sort((a, b) => (b['score'] as double).compareTo(a['score'] as double));
+      .sort((a, b) => (b['score'] as num).compareTo(a['score'] as num));
 
     return recommendations.take(5).toList();
   }
@@ -4567,7 +4138,7 @@ class FamilyService {
 
     // ترتيب حسب الدرجة
     recommendations
-        .sort((a, b) => (b['score'] as double).compareTo(a['score'] as double));
+      .sort((a, b) => (b['score'] as num).compareTo(a['score'] as num));
 
     return recommendations.take(5).toList();
   }
@@ -4697,7 +4268,7 @@ class FamilyService {
 
     // ترتيب حسب الدرجة
     recommendations
-        .sort((a, b) => (b['score'] as double).compareTo(a['score'] as double));
+      .sort((a, b) => (b['score'] as num).compareTo(a['score'] as num));
 
     return recommendations.take(5).toList();
   }
@@ -4923,110 +4494,6 @@ class FamilyService {
 
   // --- نظام المكافآت التدريجية ---
 
-  // المطالبة بالمكافأة اليومية المتصاعدة
-  Future<Map<String, dynamic>> claimProgressiveDailyReward(
-      String familyId, String userId) async {
-    final user = _auth.currentUser;
-    if (user == null) throw 'يجب تسجيل الدخول';
-
-    // الحصول على سجل المكافآت التدريجية للمستخدم
-    final rewardDoc = await _db
-        .collection('progressive_rewards')
-        .where('userId', isEqualTo: userId)
-        .where('familyId', isEqualTo: familyId)
-        .limit(1)
-        .get();
-
-    ProgressiveRewardModel? reward;
-
-    if (rewardDoc.docs.isEmpty) {
-      // إنشاء سجل جديد
-      final newReward = ProgressiveRewardModel(
-        id: '',
-        userId: userId,
-        familyId: familyId,
-        consecutiveDays: 0,
-        currentStreak: 0,
-        maxStreak: 0,
-        baseGems: 1,
-        currentGems: 1,
-        bonusMultiplier: 1,
-        lastClaimDate: Timestamp.now(),
-        nextClaimDate:
-            Timestamp.fromDate(DateTime.now().add(const Duration(days: 1))),
-        rewards: {},
-      );
-
-      final docRef =
-          await _db.collection('progressive_rewards').add(newReward.toMap());
-      reward = newReward.copyWith(id: docRef.id);
-    } else {
-      reward = ProgressiveRewardModel.fromFirestore(rewardDoc.docs.first);
-    }
-
-    // التحقق من إمكانية المطالبة
-    if (!reward.canClaim) {
-      throw 'لم يحين وقت المطالبة بعد';
-    }
-
-    // التحقق من كسر السلسلة
-    int newStreak = reward.currentStreak;
-    if (reward.isStreakBroken) {
-      newStreak = 0; // إعادة تعيين السلسلة
-    } else {
-      newStreak += 1; // زيادة السلسلة
-    }
-
-    // حساب المكافآت
-    final gems = ProgressiveRewardModel.calculateGemsForStreak(newStreak);
-    final multiplier =
-        ProgressiveRewardModel.calculateBonusMultiplier(newStreak);
-    final totalGems = gems * multiplier;
-    final stars = totalGems * 2;
-    final newMaxStreak =
-        newStreak > reward.maxStreak ? newStreak : reward.maxStreak;
-
-    // تحديث سجل المكافآت
-    await _db.collection('progressive_rewards').doc(reward.id).update({
-      'consecutiveDays': reward.consecutiveDays + 1,
-      'currentStreak': newStreak,
-      'maxStreak': newMaxStreak,
-      'baseGems': gems,
-      'currentGems': totalGems,
-      'bonusMultiplier': multiplier,
-      'lastClaimDate': FieldValue.serverTimestamp(),
-      'nextClaimDate':
-          Timestamp.fromDate(DateTime.now().add(const Duration(days: 1))),
-      'rewards': {
-        'gems': totalGems,
-        'stars': stars,
-        'streak': newStreak,
-        'multiplier': multiplier,
-      },
-    });
-
-    // إضافة المكافآت للمستخدم
-    await _db.collection('users').doc(userId).update({
-      'gems': FieldValue.increment(totalGems),
-      'stars': FieldValue.increment(stars),
-    });
-
-    // إضافة المكافآت للعائلة
-    await _db.collection('families').doc(familyId).update({
-      'totalGems': FieldValue.increment(totalGems),
-      'totalStars': FieldValue.increment(stars),
-    });
-
-    return {
-      'gems': totalGems,
-      'stars': stars,
-      'streak': newStreak,
-      'maxStreak': newMaxStreak,
-      'multiplier': multiplier,
-      'nextClaim': DateTime.now().add(const Duration(days: 1)),
-    };
-  }
-
   // الحصول على سجل المكافآت التدريجية
   Future<ProgressiveRewardModel?> getProgressiveReward(
       String familyId, String userId) async {
@@ -5081,101 +4548,6 @@ class FamilyService {
 
   // --- نظام مكافآت الولاء ---
 
-  // إضافة نقاط ولاء للمستخدم
-  Future<void> addLoyaltyPoints(
-      String familyId, String userId, int points) async {
-    final user = _auth.currentUser;
-    if (user == null) throw 'يجب تسجيل الدخول';
-
-    await _db.runTransaction((tx) async {
-      final userRef = _db.collection('users').doc(userId);
-      final userSnap = await tx.get(userRef);
-
-      if (!userSnap.exists) return;
-
-      final currentPoints = userSnap.data()?['loyaltyPoints'] ?? 0;
-      final newPoints = currentPoints + points;
-
-      tx.update(userRef, {
-        'loyaltyPoints': newPoints,
-        'loyaltyPointsUpdatedAt': FieldValue.serverTimestamp(),
-      });
-
-      // التحقق من مستوى الولاء
-      final loyaltyLevel = _calculateLoyaltyLevel(newPoints);
-      tx.update(userRef, {'loyaltyLevel': loyaltyLevel});
-    });
-  }
-
-  // حساب مستوى الولاء بناءً على النقاط
-  int _calculateLoyaltyLevel(int points) {
-    if (points >= 10000) return 5;
-    if (points >= 5000) return 4;
-    if (points >= 2500) return 3;
-    if (points >= 1000) return 2;
-    if (points >= 500) return 1;
-    return 0;
-  }
-
-  // المطالبة بمكافأة الولاء
-  Future<Map<String, dynamic>> claimLoyaltyReward(
-      String familyId, String userId) async {
-    final user = _auth.currentUser;
-    if (user == null) throw 'يجب تسجيل الدخول';
-
-    final userDoc = await _db.collection('users').doc(userId).get();
-    if (!userDoc.exists) throw 'المستخدم غير موجود';
-
-    final userData = userDoc.data();
-    final loyaltyLevel = userData?['loyaltyLevel'] ?? 0;
-    final lastClaim = userData?['loyaltyRewardLastClaim'] as Timestamp?;
-
-    // التحقق من عدم المطالبة في الشهر الحالي
-    if (lastClaim != null) {
-      final now = DateTime.now();
-      final lastClaimDate = lastClaim.toDate();
-      if (now.year == lastClaimDate.year && now.month == lastClaimDate.month) {
-        throw 'تم المطالبة بمكافأة الولاء هذا الشهر بالفعل';
-      }
-    }
-
-    // حساب المكافأة بناءً على مستوى الولاء
-    final rewards = _calculateLoyaltyRewards(loyaltyLevel);
-
-    // تحديث المستخدم
-    await _db.collection('users').doc(userId).update({
-      'gems': FieldValue.increment(rewards['gems']),
-      'stars': FieldValue.increment(rewards['stars']),
-      'loyaltyRewardLastClaim': FieldValue.serverTimestamp(),
-    });
-
-    // إضافة للعائلة
-    await _db.collection('families').doc(familyId).update({
-      'totalGems': FieldValue.increment(rewards['gems']),
-      'totalStars': FieldValue.increment(rewards['stars']),
-    });
-
-    return rewards;
-  }
-
-  // حساب مكافآت الولاء
-  Map<String, dynamic> _calculateLoyaltyRewards(int level) {
-    switch (level) {
-      case 5:
-        return {'gems': 500, 'stars': 1000};
-      case 4:
-        return {'gems': 300, 'stars': 600};
-      case 3:
-        return {'gems': 200, 'stars': 400};
-      case 2:
-        return {'gems': 100, 'stars': 200};
-      case 1:
-        return {'gems': 50, 'stars': 100};
-      default:
-        return {'gems': 10, 'stars': 20};
-    }
-  }
-
   // --- نظام مكافآت الإحالات ---
 
   // إنشاء رابط إحالة
@@ -5195,47 +4567,6 @@ class FamilyService {
     });
 
     return referralCode;
-  }
-
-  // استخدام رابط الإحالة
-  Future<Map<String, dynamic>> useReferralLink(
-      String referralCode, String newUserId) async {
-    final referralDoc =
-        await _db.collection('referrals').doc(referralCode).get();
-    if (!referralDoc.exists) throw 'رابط الإحالة غير صالح';
-
-    final referralData = referralDoc.data();
-    final referrerId = referralData?['referrerId'];
-
-    // إضافة مكافأة للمحيل
-    await _db.collection('users').doc(referrerId).update({
-      'gems': FieldValue.increment(5),
-      'coins': FieldValue.increment(5),
-      'stars': FieldValue.increment(5),
-      'totalReferrals': FieldValue.increment(1),
-    });
-
-    // إضافة مكافأة للمحال
-    await _db.collection('users').doc(newUserId).update({
-      'gems': FieldValue.increment(5),
-      'coins': FieldValue.increment(5),
-      'stars': FieldValue.increment(5),
-    });
-
-    // تحديث سجل الإحالة
-    await _db.collection('referrals').doc(referralCode).update({
-      'totalReferrals': FieldValue.increment(1),
-      'activeReferrals': FieldValue.increment(1),
-    });
-
-    return {
-      'referrerGems': 5,
-      'referrerCoins': 5,
-      'referrerStars': 5,
-      'refereeGems': 5,
-      'refereeCoins': 5,
-      'refereeStars': 5,
-    };
   }
 
   // الحصول على إحصائيات الإحالة
@@ -5570,6 +4901,13 @@ class FamilyService {
     final user = _auth.currentUser;
     if (user == null) throw 'يجب تسجيل الدخول';
 
+    for (final field in [name, description]) {
+      final moderation = ContentModerationService.validateText(field);
+      if (!moderation.allowed) {
+        throw moderation.reason ?? 'محتوى الغرفة غير مسموح';
+      }
+    }
+
     final room = VoiceRoomModel(
       id: '',
       familyId: familyId,
@@ -5866,8 +5204,8 @@ class FamilyService {
     }).toList();
 
     // ترتيب حسب الاحتمالية
-    suggestions.sort((a, b) => (b['winProbability'] as double)
-        .compareTo(a['winProbability'] as double));
+    suggestions.sort((a, b) => (b['winProbability'] as num)
+      .compareTo(a['winProbability'] as num));
 
     return suggestions.take(5).toList();
   }
@@ -5924,8 +5262,8 @@ class FamilyService {
       };
     }).toList();
 
-    suggestions.sort((a, b) => (b['compatibilityScore'] as double)
-        .compareTo(a['compatibilityScore'] as double));
+    suggestions.sort((a, b) => (b['compatibilityScore'] as num)
+      .compareTo(a['compatibilityScore'] as num));
 
     return suggestions.take(5).toList();
   }
@@ -6055,7 +5393,7 @@ class FamilyService {
     final totalExp = members.fold<int>(0,
         (total, doc) => total + (doc.data()['totalExp'] as num? ?? 0).toInt());
     final totalGems = members.fold<int>(
-        0, (total, doc) => total + (doc.data()['gems'] as num? ?? 0).toInt());
+        0, (total, doc) => total + (doc.data()['points'] as num? ?? 0).toInt());
 
     // حساب النشاط الشهري
     final now = DateTime.now();

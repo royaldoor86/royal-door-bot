@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 /// Minimal safe fallback widget for web/desktop.
 class WebGameFallback extends StatefulWidget {
@@ -30,7 +31,7 @@ class _WebGameFallbackState extends State<WebGameFallback> {
         if (!mounted) return;
         final data = snap.data();
         setState(() {
-          final raw = data?['gems'];
+          final raw = data?['points'];
           if (raw is int) {
             gemsBalance = raw;
           } else if (raw is num) {
@@ -68,23 +69,19 @@ class _WebGameFallbackState extends State<WebGameFallback> {
     }
 
     final scaffoldMessenger = ScaffoldMessenger.of(context);
-    final userRef =
-        FirebaseFirestore.instance.collection('users').doc(user.uid);
     try {
-      await FirebaseFirestore.instance.runTransaction((tx) async {
-        final snap = await tx.get(userRef);
-        final current = snap.data()?['gems'];
-        final currentGems =
-            current is int ? current : (current is num ? current.toInt() : 0);
-        if (currentGems <= 0) throw Exception('Not enough gems');
-        tx.update(userRef, {'gems': currentGems - 1});
+      // خصم نقطة الدخول يتم في السيرفر
+      await FirebaseFunctions.instance.httpsCallable('debitUserCurrency').call({
+        'currency': 'points',
+        'amount': 1,
+        'reason': 'web_game_entry',
       });
       if (!mounted) return;
       start();
     } catch (_) {
       if (!mounted) return;
       scaffoldMessenger.showSnackBar(
-          const SnackBar(content: Text('لا يوجد رصيد كافٍ من الجواهر')));
+          const SnackBar(content: Text('لا يوجد رصيد كافٍ من النقاط')));
     }
   }
 
@@ -113,7 +110,7 @@ class _WebGameFallbackState extends State<WebGameFallback> {
             ),
             const SizedBox(height: 10),
             const Text(
-              'This fallback runs when Unity is not available. Tap the button to start and use one gem.',
+              'This fallback runs when Unity is not available. Tap the button to start and use one point.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white70, fontSize: 14),
             ),
@@ -123,7 +120,7 @@ class _WebGameFallbackState extends State<WebGameFallback> {
               children: [
                 const Icon(Icons.grade, color: Colors.amber),
                 const SizedBox(width: 8),
-                Text('الجواهر: $gemsBalance',
+                Text('النقاط: $gemsBalance',
                     style: const TextStyle(color: Colors.white, fontSize: 16)),
               ],
             ),
@@ -152,7 +149,7 @@ class _WebGameFallbackState extends State<WebGameFallback> {
                           horizontal: 32, vertical: 14),
                     ),
                     child: Text(
-                        running ? 'اضغط للربح' : 'ابدأ (تخصم جوهرة واحدة)',
+                        running ? 'اضغط للربح' : 'ابدأ (تخصم نقطة واحدة)',
                         style: const TextStyle(fontSize: 16)),
                   ),
                   const SizedBox(height: 16),

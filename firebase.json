@@ -19,26 +19,57 @@
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
+  "database": {
+    "rules": "database.rules.json"
+  },
   "storage": {
     "rules": "storage.rules"
   },
   "hosting": {
+    "site": "royaldoor86-e6489",
     "public": "build/web",
     "ignore": [
       "firebase.json",
       "**/.*",
       "**/node_modules/**"
     ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ],
     "headers": [
+      {
+        "source": "delete-account.html",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-store, no-cache, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "privacy-policy.html",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-store, no-cache, must-revalidate"
+          }
+        ]
+      },
       {
         "source": "**",
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "max-age=1800"
+            "value": "no-store, no-cache, must-revalidate"
           }
         ]
       }
+    ],
+    "predeploy": [
+      "node scripts/copy_legal_pages.js"
     ]
   }
 }

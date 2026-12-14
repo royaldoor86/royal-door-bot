@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import '../../../widgets/purchase_feedback.dart';
 
 class MicModesSheet extends StatefulWidget {
   final String roomId;
@@ -62,7 +64,7 @@ class _MicModesSheetState extends State<MicModesSheet> {
       setState(() {
         _roomLevel = roomDoc.data()?['level'] ?? 1;
         _purchasedModes = List<String>.from(roomDoc.data()?['purchasedMicModes'] ?? []);
-        _userGems = (userDoc.data()?['gems'] ?? 0).toInt();
+        _userGems = (userDoc.data()?['points'] ?? 0).toInt();
       });
     }
   }
@@ -83,8 +85,8 @@ class _MicModesSheetState extends State<MicModesSheet> {
 
     try {
       if (!isPurchased && cost > 0) {
-        // عملية الشراء والتحويل
-        await _handlePurchase(cost);
+        // تفعيل النمط مقابل نقاط مكتسبة داخل التطبيق
+        await _activateMode();
       } else {
         // تغيير النمط فقط إذا كان مشترياً بالفعل أو مجانياً
         await FirebaseFirestore.instance
@@ -103,40 +105,19 @@ class _MicModesSheetState extends State<MicModesSheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('فشل الإجراء: ${e.toString()}')));
+        showPurchaseError(context, e, fallback: 'فشل الإجراء');
       }
     }
   }
 
-  Future<void> _handlePurchase(int cost) async {
+  Future<void> _activateMode() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
 
-    if (_userGems < cost) {
-      throw Exception('رصيد الجواهر غير كافٍ! تحتاج إلى $cost جوهرة 💎');
-    }
-
-    await FirebaseFirestore.instance.runTransaction((transaction) async {
-      final userRef = FirebaseFirestore.instance.collection('users').doc(uid);
-      final roomRef = FirebaseFirestore.instance.collection('rooms').doc(widget.roomId);
-
-      final userSnapshot = await transaction.get(userRef);
-      final currentGems = (userSnapshot.data()?['gems'] ?? 0).toInt();
-
-      if (currentGems < cost) {
-        throw Exception('رصيد الجواهر غير كافٍ!');
-      }
-
-      // خصم الجواهر
-      transaction.update(userRef, {'gems': currentGems - cost});
-
-      // إضافة النمط للمشتريات وتحديث النمط الحالي
-      transaction.update(roomRef, {
-        'micMode': _selectedMode,
-        'maxSeats': _modeSeats[_selectedMode] ?? 8,
-        'purchasedMicModes': FieldValue.arrayUnion([_selectedMode])
-      });
+    // التفعيل والخصم يتمان في السيرفر — الأسعار تُقرأ من السيرفر
+    await FirebaseFunctions.instance.httpsCallable('purchaseMicMode').call({
+      'roomId': widget.roomId,
+      'mode': _selectedMode,
     });
   }
 
@@ -169,7 +150,7 @@ class _MicModesSheetState extends State<MicModesSheet> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.diamond, color: Colors.cyanAccent, size: 16),
+                    const Icon(Icons.circle, color: Colors.cyanAccent, size: 16),
                     const SizedBox(width: 5),
                     Text('$_userGems', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                   ],
@@ -204,7 +185,7 @@ class _MicModesSheetState extends State<MicModesSheet> {
                   borderRadius: BorderRadius.circular(25)),
             ),
             child: Text(
-              _isModePurchased(_selectedMode) ? "تأكيد التفعيل" : "شراء وتفعيل (${_modeCosts[_selectedMode]} 💎)",
+              _isModePurchased(_selectedMode) ? "تأكيد التفعيل" : "تفعيل مقابل نقاط (${_modeCosts[_selectedMode]})",
               style: const TextStyle(
                   color: Colors.black, fontWeight: FontWeight.bold),
             ),
@@ -254,7 +235,7 @@ class _MicModesSheetState extends State<MicModesSheet> {
             if (!isPurchased && cost > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text('$cost 💎', style: const TextStyle(color: Colors.amber, fontSize: 9, fontWeight: FontWeight.bold)),
+                child: Text('$cost 🍎', style: const TextStyle(color: Colors.amber, fontSize: 9, fontWeight: FontWeight.bold)),
               ),
             const SizedBox(height: 10),
             Column(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'dart:io';
@@ -9,7 +10,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../app_theme.dart';
 import '../theme/reusable_widgets.dart';
-import '../services/telegram_web_app_service.dart';
+import 'auth/login_page.dart';
 
 class DataSettingsPage extends StatefulWidget {
   const DataSettingsPage({super.key});
@@ -244,9 +245,62 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
       if (!userDoc.exists) throw Exception('بيانات المستخدم غير موجودة');
 
       final userData = userDoc.data() as Map<String, dynamic>;
+      final exportedData = <String, dynamic>{
+        'profile': userData,
+        'collections': <String, dynamic>{},
+        'mediaReferences': <Map<String, dynamic>>[],
+      };
+      final collections = exportedData['collections'] as Map<String, dynamic>;
 
-      // معالجة البيانات لتحويل الـ Timestamps إلى نصوص قابلة للتحويل لـ JSON
-      final Map<String, dynamic> exportedData = _prepareDataForExport(userData);
+      final ownedQueries = <String, Future<List<Map<String, dynamic>>>>{
+        'posts': _readCollectionByField('posts', 'authorId'),
+        'stories': _readCollectionByField('stories', 'userId'),
+        'moments': _readCollectionByField('moments', 'userId'),
+        'dailyPosts': _readCollectionByField('daily_posts', 'userId'),
+        'payments': _readCollectionByField('payments', 'userId'),
+        'purchases': _readCollectionByField('purchases', 'userId'),
+        'investments': _readCollectionByField('investments', 'userId'),
+        'rewardTransactions':
+            _readCollectionByField('reward_transactions', 'userId'),
+        'harvestTransactions':
+            _readCollectionByField('harvest_transactions', 'userId'),
+        'sessionTracking': _readCollectionByField('session_tracking', 'userId'),
+        'sentGifts': _readCollectionByField('gifts_sent', 'senderId'),
+        'receivedGifts': _readCollectionByField('gifts_sent', 'receiverId'),
+        'friendRequestsSent':
+            _readCollectionByField('friend_requests', 'fromUserId'),
+        'friendRequestsReceived':
+            _readCollectionByField('friend_requests', 'toUserId'),
+        'reports': _readCollectionByField('reports', 'reporterId'),
+        'messages': _readCollectionGroupByField('messages', 'senderId'),
+      };
+      for (final entry in ownedQueries.entries) {
+        collections[entry.key] = await entry.value;
+      }
+
+      for (final subcollection in [
+        'blockedUsers',
+        'inventory',
+        'visitors',
+        'notifications',
+        'settings',
+        'friends',
+        'following',
+        'followers',
+        'friendships',
+      ]) {
+        collections['user/$subcollection'] =
+            await _readUserSubcollection(subcollection);
+      }
+      collections['dailyTasks'] = await _readDocumentCollection('daily_tasks');
+      collections['dailyLogins'] = await _readDocumentCollection('daily_logins');
+      collections['userDevices'] = await _readDocumentCollection('user_devices');
+
+      final mediaReferences = exportedData['mediaReferences']
+          as List<Map<String, dynamic>>;
+      _collectMediaReferences(exportedData, mediaReferences);
+      exportedData['profile'] = _prepareDataForExport(userData);
+      exportedData['collections'] = _prepareDataForExport(collections);
       exportedData['exportTimestamp'] = DateTime.now().toIso8601String();
 
       final jsonData = const JsonEncoder.withIndent('  ').convert(exportedData);
@@ -258,15 +312,11 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
 
       if (mounted) {
         HapticFeedback.mediumImpact();
-        if (kIsWeb && TelegramWebAppService.isTelegramWebApp()) {
-          TelegramWebAppService.shareText('نسخة من بياناتي الشخصية من تطبيق رويال دور 👑');
-        } else {
-          await Share.shareXFiles(
+        await Share.shareXFiles(
             [XFile(file.path)],
             text: 'نسخة من بياناتي الشخصية من تطبيق رويال دور 👑',
             subject: 'تصدير بيانات رويال دور',
           );
-        }
 
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -286,9 +336,104 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
     }
   }
 
+  Future<List<Map<String, dynamic>>> _readCollectionByField(
+      String collection, String field) async {
+    try {
+      final snapshot = await _db
+          .collection(collection)
+          .where(field, isEqualTo: _currentUserId)
+          .get();
+      return snapshot.docs
+          .map((doc) => {'id': doc.id, ...doc.data()})
+          .toList();
+    } catch (e) {
+      debugPrint('Export skipped $collection: $e');
+      return [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _readCollectionGroupByField(
+      String collection, String field) async {
+    try {
+      final snapshot = await _db
+          .collectionGroup(collection)
+          .where(field, isEqualTo: _currentUserId)
+          .get();
+      return snapshot.docs
+          .map((doc) => {
+                'path': doc.reference.path,
+                ...((doc.data() as Map<String, dynamic>)),
+              })
+          .toList();
+    } catch (e) {
+      debugPrint('Export skipped collection group $collection: $e');
+      return [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _readUserSubcollection(
+      String subcollection) async {
+    try {
+      final snapshot = await _db
+          .collection('users')
+          .doc(_currentUserId)
+          .collection(subcollection)
+          .get();
+      return snapshot.docs
+          .map((doc) => {'id': doc.id, ...doc.data()})
+          .toList();
+    } catch (e) {
+      debugPrint('Export skipped user/$subcollection: $e');
+      return [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _readDocumentCollection(
+      String collection) async {
+    try {
+      final doc = await _db.collection(collection).doc(_currentUserId).get();
+      if (!doc.exists) return [];
+      return [
+        {'id': doc.id, ...?doc.data()}
+      ];
+    } catch (e) {
+      debugPrint('Export skipped $collection/$_currentUserId: $e');
+      return [];
+    }
+  }
+
+  void _collectMediaReferences(
+      dynamic value, List<Map<String, dynamic>> references,
+      [String path = '']) {
+    if (value is Map) {
+      value.forEach((key, child) {
+        final keyName = key.toString();
+        final childPath = path.isEmpty ? keyName : '$path.$keyName';
+        if (child is String &&
+            (keyName.toLowerCase().contains('url') ||
+                keyName.toLowerCase().contains('path')) &&
+            child.isNotEmpty) {
+          references.add({'field': childPath, 'value': child});
+        } else {
+          _collectMediaReferences(child, references, childPath);
+        }
+      });
+    } else if (value is List) {
+      for (var index = 0; index < value.length; index++) {
+        _collectMediaReferences(value[index], references, '$path[$index]');
+      }
+    }
+  }
+
   Map<String, dynamic> _prepareDataForExport(Map<String, dynamic> data) {
     final Map<String, dynamic> result = {};
     data.forEach((key, value) {
+      final lowerKey = key.toLowerCase();
+      if (lowerKey.contains('password') ||
+          lowerKey.contains('token') ||
+          lowerKey.contains('secret')) {
+        return;
+      }
       if (value is Timestamp) {
         result[key] = value.toDate().toIso8601String();
       } else if (value is Map<String, dynamic>) {
@@ -320,33 +465,31 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
         onConfirm: () async {
           setState(() => _isLoading = true);
           try {
-            // حذف بيانات المستخدم من Firestore
-            await _db.collection('users').doc(_currentUserId).delete();
-
-            // حذف الإشعارات
-            final notifications = await _db
-                .collection('users')
-                .doc(_currentUserId)
-                .collection('notifications')
-                .get();
-            for (var doc in notifications.docs) {
-              await doc.reference.delete();
-            }
+            await FirebaseFunctions.instanceFor(region: 'us-central1')
+                .httpsCallable('deleteOwnAccount')
+                .call();
 
             if (mounted) {
               HapticFeedback.heavyImpact();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('تم حذف جميع البيانات بنجاح'),
-                  backgroundColor: AppTheme.royalGold,
-                ),
+              Navigator.of(this.context).pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => const LoginPage()),
+                (route) => false,
               );
-              Navigator.pop(context);
+            }
+          } on FirebaseFunctionsException catch (e) {
+            if (mounted) {
+              setState(() => _isLoading = false);
+              final message = e.code == 'failed-precondition'
+                  ? 'انتهت صلاحية التحقق من هويتك. سجّل الخروج ثم ادخل مجدداً، وبعدها أعد محاولة حذف الحساب.'
+                  : 'فشل حذف البيانات: ${e.message ?? e.code}';
+              ScaffoldMessenger.of(this.context).showSnackBar(
+                SnackBar(content: Text(message)),
+              );
             }
           } catch (e) {
             if (mounted) {
               setState(() => _isLoading = false);
-              ScaffoldMessenger.of(context).showSnackBar(
+              ScaffoldMessenger.of(this.context).showSnackBar(
                 SnackBar(content: Text('فشل حذف البيانات: $e')),
               );
             }

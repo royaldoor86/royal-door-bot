@@ -6,6 +6,8 @@ import '../services/firestore_service.dart';
 import '../models/user_model.dart';
 import '../models/chat_model.dart';
 import '../app_theme.dart';
+import '../services/content_moderation_service.dart';
+import 'diaries/single_post_page.dart';
 
 class FamilyChatPage extends StatefulWidget {
   final String familyId;
@@ -59,7 +61,7 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
     '🤴',
     '👸',
     '👑',
-    '💎',
+    '🍎',
     '👑',
     '✨',
     '😂',
@@ -72,7 +74,7 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
     '🛡️',
     '⚔️',
     '📜',
-    '💰',
+    '⭐',
     '💸',
     '🔥',
     '👑'
@@ -95,6 +97,12 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
   void _sendMessage(UserModel user) async {
     if (_messageController.text.trim().isEmpty) return;
     final text = _messageController.text.trim();
+    final moderation = ContentModerationService.validateText(text);
+    if (!moderation.allowed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(moderation.reason ?? 'المحتوى غير مسموح')));
+      return;
+    }
     _messageController.clear();
     await _db
         .collection('families')
@@ -138,6 +146,28 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
         .update({
       'reactions.${currentUser.uid}': emoji,
     });
+  }
+
+  Future<void> _reportFamilyMessage(
+      String messageId, Map<String, dynamic> data) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    await _db.collection('reports').add({
+      'reporterId': user.uid,
+      'targetId': messageId,
+      'type': 'family_message',
+      'familyId': widget.familyId,
+      'reason': 'بلاغ من دردشة العائلة',
+      'content': data['text']?.toString() ?? '',
+      'createdAt': FieldValue.serverTimestamp(),
+      'status': 'new',
+    });
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم إرسال البلاغ للمراجعة ✅')));
+    }
   }
 
   @override
@@ -329,6 +359,22 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
                     : null,
               ),
             const SizedBox(width: 8),
+            if (!isMe)
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_horiz,
+                    color: Colors.white38, size: 18),
+                onSelected: (value) {
+                  if (value == 'report') {
+                    _reportFamilyMessage(messageId, data);
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                    value: 'report',
+                    child: Text('إبلاغ عن الرسالة'),
+                  ),
+                ],
+              ),
             Flexible(
               child: Column(
                 crossAxisAlignment:
@@ -370,10 +416,14 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
                                       fontStyle: FontStyle.italic,
                                       color: Colors.white54)),
                             ),
-                          Text(msg.text,
-                              style: TextStyle(
-                                  color: isMe ? Colors.amber : Colors.white,
-                                  fontSize: 14)),
+                          if (data['type'] == 'post_share' &&
+                              data['postId']?.toString().isNotEmpty == true)
+                            _buildSharedPostCard(data, isMe)
+                          else
+                            Text(msg.text,
+                                style: TextStyle(
+                                    color: isMe ? Colors.amber : Colors.white,
+                                    fontSize: 14)),
                           if (reactionsList.isNotEmpty) ...[
                             const SizedBox(height: 5),
                             Wrap(
@@ -388,6 +438,67 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
                       ),
                     ),
                   ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSharedPostCard(Map<String, dynamic> data, bool isMe) {
+    final imageUrl = data['postImage']?.toString() ?? '';
+    final postId = data['postId'].toString();
+    final author = data['postAuthorName']?.toString().isNotEmpty == true
+        ? data['postAuthorName'].toString()
+        : data['senderName']?.toString() ?? '';
+    final content = data['postContent']?.toString() ?? data['text']?.toString() ?? '';
+
+    return GestureDetector(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => SinglePostPage(postId: postId)),
+      ),
+      child: Container(
+        width: double.infinity,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: isMe ? Colors.amber.withValues(alpha: 0.12) : Colors.black26,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (imageUrl.isNotEmpty)
+              CachedNetworkImage(
+                imageUrl: imageUrl,
+                height: 130,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorWidget: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('منشور من $author',
+                      style: const TextStyle(
+                          color: Colors.amber,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold)),
+                  if (content.isNotEmpty) ...[
+                    const SizedBox(height: 5),
+                    Text(content,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 13)),
+                  ],
+                  const SizedBox(height: 6),
+                  const Text('اضغط لفتح المنشور',
+                      style: TextStyle(color: Colors.white54, fontSize: 11)),
                 ],
               ),
             ),
@@ -440,7 +551,7 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF1A050E),
-        title: const Text('الميزات المميزة 💎',
+        title: const Text('الميزات المميزة 🍎',
             style: TextStyle(color: Colors.amber)),
         content: Column(
           mainAxisSize: MainAxisSize.min,

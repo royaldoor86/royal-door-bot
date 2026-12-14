@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../models/family_model.dart';
 import '../../../../services/storage_service.dart';
@@ -120,10 +121,7 @@ class _AdminFamiliesPageState extends State<AdminFamiliesPage> {
   }
 
   Widget _buildHandIdsTab() {
-    // Feature not available - AdminFamilyHandIdsTab not found
-    return const Center(
-      child: Text('إدارة المعرفات اليدوية غير متاحة حالياً'),
-    );
+    return const AdminFamilyStorePage(initialType: 'hand_id');
   }
 
   Widget _buildHandEffectsTab() {
@@ -287,7 +285,7 @@ class _AdminFamiliesPageState extends State<AdminFamiliesPage> {
                       'logoUrl': logoUrl,
                       'slogan': sloganCtrl.text.trim(),
                       'description': descCtrl.text.trim(),
-                      'creatorId': 'ADMIN',
+                      'creatorId': FirebaseAuth.instance.currentUser?.uid ?? '',
                       'level': 1,
                       'memberCount': 1,
                       'totalExp': 0,
@@ -427,7 +425,7 @@ class _AdminFamiliesPageState extends State<AdminFamiliesPage> {
       'logoUrl': '',
       'slogan': 'الملوك لا ينحنون',
       'description': 'العائلة الرسمية لتطبيق رويال دور',
-      'creatorId': 'ADMIN',
+      'creatorId': FirebaseAuth.instance.currentUser?.uid ?? '',
       'level': 10,
       'memberCount': 50,
       'isVerified': true,

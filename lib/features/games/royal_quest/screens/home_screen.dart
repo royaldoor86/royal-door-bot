@@ -2,12 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 import '../providers/game_provider.dart';
-import '../models/game_state.dart';
-import '../models/question.dart';
 import '../theme/app_theme.dart';
 import '../services/sound_service.dart';
 import 'currency_selection_screen.dart';
-import 'game_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -56,8 +53,8 @@ class HomeScreen extends StatelessWidget {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => ChangeNotifierProvider.value(
-                  value: gameProvider,
+                builder: (_) => ChangeNotifierProvider(
+                  create: (_) => GameProvider(),
                   child: const CurrencySelectionScreen(),
                 ),
               ),

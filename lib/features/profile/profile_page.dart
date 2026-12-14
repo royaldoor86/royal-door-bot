@@ -10,7 +10,7 @@ import '../../services/localization_service.dart';
 import '../../theme/design_tokens.dart';
 import '../../theme/reusable_widgets.dart';
 import '../../widgets/royal_frame_widget.dart';
-import '../gems_coins_page.dart';
+import '../../widgets/royal_frame_widget.dart' show IDAnimatedText;
 import '../rewards_page.dart';
 import '../user_level_page.dart';
 import '../family_page.dart';
@@ -28,12 +28,14 @@ import '../support_center_page.dart';
 import '../notifications_page.dart';
 import 'daily_rewards_page.dart';
 import 'daily_tasks_page.dart';
+import 'widgets/verified_id_badge.dart';
 import '../rewards/royal_task_center_page.dart';
 import 'royal_level_page.dart';
 import 'user_details_view_page.dart';
-import '../user_challenges_page.dart';
+import 'widgets/active_title_display.dart';
 import '../games/royal_quest/royal_quest_game.dart';
 import '../games/royal_quest/providers/game_provider.dart';
+import '../../widgets/point_apple_icon.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -44,37 +46,6 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   final FirestoreService _firestoreService = FirestoreService();
-
-  // مصفوفة عتبات الخبرة (XP) لكل مستوى (يجب أن تتطابق مع المستخدمة في UserLevelPage)
-  final List<int> levelThresholds = [
-    0,
-    1000,
-    3000,
-    7000,
-    15000,
-    40000,
-    100000,
-    250000,
-    500000,
-    1000000,
-    2000000,
-    4000000,
-    8000000,
-    15000000,
-    30000000,
-    50000000,
-    80000000,
-    120000000,
-    200000000,
-    350000000
-  ];
-
-  int _calculateRealLevel(int xp) {
-    for (int i = levelThresholds.length - 1; i >= 0; i--) {
-      if (xp >= levelThresholds[i]) return i + 1;
-    }
-    return 1;
-  }
 
   void _copyToClipboard(String text, String message) {
     Clipboard.setData(ClipboardData(text: text));
@@ -113,8 +84,8 @@ class _ProfilePageState extends State<ProfilePage> {
                   return const RoyalLoadingIndicator();
                 }
 
-                // حساب المستوى الحقيقي هنا لضمان التزامن
-                final int realLevel = _calculateRealLevel(userData.royalXP);
+                // مستوى الديوان هو المصدر الموحد لعرض مستوى المستخدم.
+                final int realLevel = userData.userLevel.clamp(1, 20).toInt();
 
                 return SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
@@ -150,10 +121,10 @@ class _ProfilePageState extends State<ProfilePage> {
             children: [
               StreamBuilder<QuerySnapshot>(
                 stream: FirebaseFirestore.instance
-                    .collection('users')
-                    .doc(FirebaseAuth.instance.currentUser?.uid)
                     .collection('notifications')
-                    .where('isRead', isEqualTo: false)
+                    .doc(FirebaseAuth.instance.currentUser?.uid)
+                    .collection('items')
+                    .where('read', isEqualTo: false)
                     .snapshots(),
                 builder: (context, snapshot) {
                   final unreadCount = snapshot.data?.docs.length ?? 0;
@@ -212,47 +183,57 @@ class _ProfilePageState extends State<ProfilePage> {
                     builder: (_) => UserDetailsViewPage(user: userData))),
             child: RoyalFrameWidget(
               frameUrl: userData.currentFrame,
-              size: 160,
+              size: 140,
               child: CircleAvatar(
-                radius: 55,
+                radius: 40,
                 backgroundColor: Colors.white10,
                 backgroundImage: userData.profilePic.isNotEmpty
                     ? NetworkImage(userData.profilePic)
                     : null,
                 child: userData.profilePic.isEmpty
-                    ? const Icon(Icons.person, size: 55, color: Colors.white24)
+                    ? const Icon(Icons.person, size: 40, color: Colors.white24)
                     : null,
               ),
             ),
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 10),
           Text(userData.name,
               style: const TextStyle(
                   color: Colors.white,
                   fontSize: 24,
                   fontWeight: FontWeight.w900)),
-          const SizedBox(height: 8),
-          GestureDetector(
-            onTap: () =>
-                _copyToClipboard(userData.royalId, 'تم نسخ الآيدي الملكي'),
-            child: AppTheme.glassContainer(
-              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 6),
-              borderRadius: BorderRadius.circular(20),
-              opacity: 0.05,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.copy_all_rounded,
-                      size: 14, color: DesignTokens.primaryGold),
-                  const SizedBox(width: 8),
-                  Text('ID: ${userData.royalId}',
-                      style: const TextStyle(
-                          color: Colors.white70,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.2)),
-                ],
-              ),
+          if (userData.activeTitleName?.isNotEmpty == true) ...[
+            const SizedBox(height: 0),
+            ActiveTitleDisplay(
+              titleId: userData.activeTitleId,
+              imageUrl: userData.activeTitleImageUrl,
+              imageWidth: 200,
+              imageHeight: 64,
             ),
+          ],
+          const SizedBox(height: 0),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GestureDetector(
+                onTap: () =>
+                    _copyToClipboard(userData.royalId, 'تم نسخ الآيدي الملكي'),
+                child: IDAnimatedText(
+                  idValue: userData.royalId ?? '---',
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.2,
+                      fontSize: 16),
+                  iconSize: 20,
+                ),
+              ),
+              const SizedBox(width: 6),
+              VerifiedIdBadge(
+                isVerified: userData.isVerified,
+                verificationColor: userData.verificationColor,
+              ),
+            ],
           ),
         ],
       ),
@@ -309,56 +290,64 @@ class _ProfilePageState extends State<ProfilePage> {
         children: [
           Expanded(
               child: _buildBalanceCard(
-                  userData.gems.toString(),
-                  trans.get('gems_title'),
-                  Icons.diamond,
+                  userData.points.toString(),
+                  trans.get('points_title'),
+                  null,
                   Colors.blue,
-                  () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const GemsCoinsPage())))),
+                  () {})), // No navigation - just display balance
           const SizedBox(width: 15),
           Expanded(
               child: _buildBalanceCard(
-                  userData.coins.toString(),
-                  trans.get('كوينزاتك'),
+                  userData.stars.toString(),
+                  trans.get('stars_title'),
                   Icons.stars_rounded,
                   DesignTokens.primaryGold,
-                  () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const GemsCoinsPage())))),
+                  () {})), // No navigation - just display balance
         ],
       ),
     );
   }
 
-  Widget _buildBalanceCard(String val, String label, IconData icon, Color color,
-      VoidCallback onTap) {
+  Widget _buildBalanceCard(String val, String label, IconData? icon,
+      Color color, VoidCallback onTap) {
     return GestureDetector(
       onTap: onTap,
-      child: AppTheme.glassContainer(
-        padding: const EdgeInsets.all(15),
-        opacity: 0.05,
-        child: Row(
-          children: [
-            Icon(icon, color: color, size: 28),
-            const SizedBox(width: 12),
-            Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  Text(label,
-                      style:
-                          const TextStyle(color: Colors.white38, fontSize: 10)),
-                  Text(val,
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold),
-                      overflow: TextOverflow.ellipsis)
-                ]))
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: color.withValues(alpha: 0.16),
+              blurRadius: 18,
+              spreadRadius: 1,
+            ),
           ],
+        ),
+        child: AppTheme.glassContainer(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+          opacity: 0.05,
+          child: Row(
+            children: [
+              icon == null
+                  ? const PointAppleIcon(size: 30)
+                  : Icon(icon, color: color, size: 28),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Text(label,
+                        style: const TextStyle(
+                            color: Colors.white38, fontSize: 10)),
+                    Text(val,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold),
+                        overflow: TextOverflow.ellipsis)
+                  ]))
+            ],
+          ),
         ),
       ),
     );
@@ -368,38 +357,61 @@ class _ProfilePageState extends State<ProfilePage> {
       UserModel userData, Translations trans, int realLevel) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20),
-      padding: const EdgeInsets.symmetric(vertical: 20),
+      padding: const EdgeInsets.fromLTRB(10, 18, 10, 16),
       decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.02),
-          borderRadius: BorderRadius.circular(25)),
+        gradient: LinearGradient(
+          colors: [
+            Colors.white.withValues(alpha: 0.06),
+            Colors.white.withValues(alpha: 0.015),
+          ],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        borderRadius: BorderRadius.circular(25),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        boxShadow: [
+          BoxShadow(
+            color: DesignTokens.primaryGold.withValues(alpha: 0.10),
+            blurRadius: 26,
+            spreadRadius: 2,
+          ),
+        ],
+      ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          _quickAction(
-              trans.get('level'),
-              Icons.flag_circle_outlined,
-              Colors.pinkAccent,
-              () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const UserLevelPage())),
-              badge: '$realLevel'), // تم التعديل لعرض المستوى الحقيقي المحسوب
-          _quickAction(
-              trans.get('family'),
-              Icons.shield_outlined,
-              Colors.purpleAccent,
-              () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const FamilyPage()))),
-          _quickAction(
-              trans.get('badges'),
-              Icons.workspace_premium_outlined,
-              Colors.orangeAccent,
-              () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const BadgesPage()))),
-          _quickAction(
-              trans.get('my_appearance'),
-              Icons.auto_fix_high_outlined,
-              Colors.cyanAccent,
-              () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const AppearancePage()))),
+          Expanded(
+            child: _quickAction(
+                trans.get('level'),
+                Icons.flag_circle_outlined,
+                Colors.pinkAccent,
+                () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const UserLevelPage())),
+                badge: '$realLevel'),
+          ),
+          Expanded(
+            child: _quickAction(
+                trans.get('family'),
+                Icons.shield_outlined,
+                Colors.purpleAccent,
+                () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const FamilyPage()))),
+          ),
+          Expanded(
+            child: _quickAction(
+                trans.get('badges'),
+                Icons.workspace_premium_outlined,
+                Colors.orangeAccent,
+                () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const BadgesPage()))),
+          ),
+          Expanded(
+            child: _quickAction(
+                trans.get('my_appearance'),
+                Icons.auto_fix_high_outlined,
+                Colors.cyanAccent,
+                () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const AppearancePage()))),
+          ),
         ],
       ),
     );
@@ -411,35 +423,51 @@ class _ProfilePageState extends State<ProfilePage> {
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
-        width: 75,
+        height: 86,
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Stack(
               clipBehavior: Clip.none,
               children: [
                 Container(
-                    width: 50,
-                    height: 50,
+                    width: 58,
+                    height: 58,
                     decoration: BoxDecoration(
                         color: color.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(15),
-                        border:
-                            Border.all(color: color.withValues(alpha: 0.2))),
-                    child: Icon(icon, color: color, size: 24)),
+                        border: Border.all(
+                            color: color.withValues(alpha: 0.38), width: 1.2),
+                        boxShadow: [
+                          BoxShadow(
+                            color: color.withValues(alpha: 0.24),
+                            blurRadius: 15,
+                            spreadRadius: 1,
+                          ),
+                        ]),
+                    child: Icon(icon, color: color, size: 28)),
                 if (badge != null)
                   Positioned(
-                    top: -5,
-                    right: -5,
+                    top: -8,
+                    right: -8,
                     child: Container(
-                      padding: const EdgeInsets.all(4),
+                      padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
                           color: DesignTokens.primaryGold,
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.black, width: 1.5)),
+                          border: Border.all(color: Colors.black, width: 2),
+                          boxShadow: [
+                            BoxShadow(
+                              color: DesignTokens.primaryGold
+                                  .withValues(alpha: 0.5),
+                              blurRadius: 8,
+                              spreadRadius: 2,
+                            ),
+                          ]),
                       child: Text(badge,
                           style: const TextStyle(
                               color: Colors.black,
-                              fontSize: 10,
+                              fontSize: 14,
                               fontWeight: FontWeight.bold)),
                     ),
                   ),
@@ -448,11 +476,11 @@ class _ProfilePageState extends State<ProfilePage> {
             const SizedBox(height: 10),
             Text(label,
                 textAlign: TextAlign.center,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                     color: Colors.white70,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.bold)),
           ],
         ),
@@ -483,11 +511,12 @@ class _ProfilePageState extends State<ProfilePage> {
               info: 'استلم جائزتك 🎁'),
           _listOption(
               3,
-              'المكافآت الملكية',
+              'مكافآت الولاء الملكية',
               Icons.stars_rounded,
               const Color(0xFF00F2FE),
               () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const RewardsPage()))),
+                  MaterialPageRoute(builder: (_) => const RewardsPage())),
+              onInfoTap: _showRoyalRewardsNotice),
           _listOption(
               4,
               trans.get('vip_center'),
@@ -534,16 +563,6 @@ class _ProfilePageState extends State<ProfilePage> {
                   MaterialPageRoute(builder: (_) => const PointsPage()))),
           _listOption(
               9,
-              trans.get('challenges'),
-              Icons.rocket_launch_outlined,
-              Colors.redAccent,
-              () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const UserChallengesPage())),
-              info: 'شارك واجمع مكافآت!'),
-          _listOption(
-              10,
               trans.get('invite_center'),
               Icons.mail_outline,
               Colors.purpleAccent,
@@ -551,14 +570,14 @@ class _ProfilePageState extends State<ProfilePage> {
                   MaterialPageRoute(builder: (_) => const InvitesPage())),
               info: 'ادعُ واحصل على مكافأة 🚀'),
           _listOption(
-              11,
+              10,
               trans.get('store'),
               Icons.store_mall_directory_outlined,
               Colors.pink,
               () => Navigator.push(context,
                   MaterialPageRoute(builder: (_) => const StorePage()))),
           _listOption(
-              12,
+              11,
               'مركز المهام الملكي',
               Icons.stars_rounded,
               DesignTokens.primaryGold,
@@ -566,9 +585,9 @@ class _ProfilePageState extends State<ProfilePage> {
                   context,
                   MaterialPageRoute(
                       builder: (_) => const RoyalTaskCenterPage())),
-              info: 'اربح عملات ذهبية 💰'),
+              info: 'احصل على نجوم ذهبية ⭐'),
           _listOption(
-              13,
+              12,
               trans.get('support'),
               Icons.help_outline,
               Colors.deepPurpleAccent,
@@ -583,53 +602,115 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Widget _listOption(
       int index, String title, IconData icon, Color color, VoidCallback onTap,
-      {String? info}) {
+      {String? info, VoidCallback? onInfoTap}) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: AppTheme.glassContainer(
-        padding: const EdgeInsets.all(5),
-        opacity: 0.02,
-        child: ListTile(
-          onTap: onTap,
-          leading: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 20,
-                child: Text('$index',
-                    style: const TextStyle(
-                        color: Colors.white24,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold)),
-              ),
-              const SizedBox(width: 10),
-              Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.1),
-                      shape: BoxShape.circle),
-                  child: Icon(icon, color: color, size: 20)),
-            ],
-          ),
-          title: Row(
-            children: [
-              Expanded(
-                  child: Text(title,
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600))),
-              if (info != null)
-                Text(info,
-                    style: const TextStyle(
-                        color: DesignTokens.primaryGold,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold)),
-            ],
-          ),
-          trailing: const Icon(Icons.arrow_forward_ios,
-              color: Colors.white10, size: 14),
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            Colors.white.withValues(alpha: 0.055),
+            Colors.white.withValues(alpha: 0.018),
+          ],
+          begin: Alignment.centerRight,
+          end: Alignment.centerLeft,
         ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.12)),
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.10),
+            blurRadius: 16,
+            spreadRadius: 1,
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          splashColor: color.withValues(alpha: 0.14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 26,
+                  child: Text('$index',
+                      style: const TextStyle(
+                          color: Colors.white24,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(width: 12),
+                Container(
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.1),
+                        shape: BoxShape.circle,
+                        border:
+                            Border.all(color: color.withValues(alpha: 0.22)),
+                        boxShadow: [
+                          BoxShadow(
+                              color: color.withValues(alpha: 0.20),
+                              blurRadius: 12)
+                        ]),
+                    child: Icon(icon, color: color, size: 24)),
+                const SizedBox(width: 14),
+                Expanded(
+                    child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600)),
+                    if (info != null)
+                      Text(info,
+                          style: const TextStyle(
+                              color: DesignTokens.primaryGold,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold)),
+                  ],
+                )),
+                if (onInfoTap != null)
+                  IconButton(
+                    tooltip: 'معلومات مكافآت الولاء الملكية',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.info_outline,
+                        color: Colors.white54, size: 19),
+                    onPressed: onInfoTap,
+                  ),
+                const Icon(Icons.arrow_forward_ios,
+                    color: Colors.white38, size: 14),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showRoyalRewardsNotice() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('تنبيه مكافآت الولاء الملكية'),
+        content: const Text(
+          'النقاط والعملات وهدايا الولاء الملكية مجانية وافتراضية داخل التطبيق فقط. يحصل المستخدم عليها من نشاطه داخل التطبيق، مثل تسجيل الدخول وتوثيق البريد الإلكتروني ورقم الهاتف، ويمكن استخدامها لاستلام هدايا وموضوعات داخل التطبيق فقط. لا تملك أي قيمة نقدية خارج التطبيق، ولا يمكن سحبها أو استبدالها بأموال.',
+          textAlign: TextAlign.right,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('فهمت'),
+          ),
+        ],
       ),
     );
   }

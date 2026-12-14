@@ -21,8 +21,8 @@ class FamilyModel {
   final bool isVerified; // هل العائلة موثقة من الإدارة
 
   // التحسينات الجديدة
-  final int familyGems; // محفظة الجواهر المشتركة
-  final int familyCoins; // محفظة الكوينز المشتركة
+  final int familyGems; // محفظة النقاط المشتركة
+  final int familyCoins; // محفظة النجوم المشتركة
   final String? activeBadgeId; // شارة العائلة النشطة
   final Map<String, dynamic> perks; // المزايا المفعلة (مثل تأثيرات الدخول)
   final bool isPrivate; // هل العائلة خاصة (تتطلب طلب انضمام)

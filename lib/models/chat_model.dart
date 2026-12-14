@@ -9,7 +9,8 @@ enum MessageType {
   voiceWhisper,
   location,
   file,
-  contact
+  contact,
+  gameInvite
 }
 
 class ChatRoomModel {
@@ -185,7 +186,8 @@ class MessageModel {
       readAt: (data['readAt'] as Timestamp?)?.toDate(),
       deliveredAt: (data['deliveredAt'] as Timestamp?)?.toDate(),
       location: data['location'] != null
-          ? Map<String, double>.from(data['location'])
+          ? (data['location'] as Map).map<String, double>(
+            (key, value) => MapEntry(key.toString(), (value as num).toDouble()))
           : null,
       contactData: data['contactData'],
       deletedFor: data['deletedFor'] != null

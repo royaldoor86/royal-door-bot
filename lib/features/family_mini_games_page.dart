@@ -354,7 +354,7 @@ class _FamilyMiniGamesPageState extends State<FamilyMiniGamesPage> {
                   Icon(Icons.card_giftcard, color: Colors.amber),
                   SizedBox(width: 10),
                   Expanded(
-                    child: Text('مكافأة الفائز: 50 جوهرة 💎',
+                    child: Text('مكافأة الفائز: 50 نقطة 🍎',
                         style: TextStyle(color: Colors.amber, fontSize: 12)),
                   ),
                 ],

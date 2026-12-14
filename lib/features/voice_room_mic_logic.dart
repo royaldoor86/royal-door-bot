@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/agora_service.dart';
+import '../services/royal_privilege_service.dart';
 
 class VoiceRoomMicLogic {
   final FirebaseFirestore db;
@@ -83,6 +84,38 @@ class VoiceRoomMicLogic {
       final userDoc = await db.collection('users').doc(user.uid).get();
       final userData = userDoc.data() ?? {};
 
+      // امتياز الرجل الغامض: إخفاء الاسم على المايك
+      final int lvl = (userData['userLevel'] ?? userData['level'] ?? 1) is num
+          ? ((userData['userLevel'] ?? userData['level']) as num).toInt()
+          : 1;
+      final isMystery = RoyalPrivilegeService.hasPrivilege(
+        userLevel: lvl,
+        privilegeSettings:
+            Map<String, dynamic>.from(userData['privilegeSettings'] as Map? ?? {}),
+        privileges: userData['privileges'] as List? ?? const [],
+        id: 'mystery_man',
+      );
+      bool hasPriv(String id) => RoyalPrivilegeService.hasPrivilege(
+            userLevel: lvl,
+            privilegeSettings:
+                Map<String, dynamic>.from(userData['privilegeSettings'] as Map? ?? {}),
+            privileges: userData['privileges'] as List? ?? const [],
+            id: id,
+          );
+      // امتياز mic_frame: إطار افتراضي إذا لم يملك المستخدمframework مُجهّزاً
+      final equippedMic = (userData['currentMicFrame'] ?? '').toString();
+      final micFrameKey = equippedMic.isNotEmpty
+          ? equippedMic
+          : (hasPriv('mic_frame') ? 'style:mf_gold_royal' : '');
+      // امتياز exclusive_seat: مقعد عرش افتراضي
+      final equippedSeat = (userData['currentRoyalSeat'] ?? '').toString();
+      final seatKey = equippedSeat.isNotEmpty
+          ? equippedSeat
+          : (hasPriv('exclusive_seat') ? 'style:rs_throne_gold' : '');
+      final displayName = isMystery
+          ? 'مستخدم غامض'
+          : (userData['name'] ?? user.displayName ?? 'مستخدم ملكي');
+
       // تحديث قاعدة البيانات في المجموعة الفرعية mic_seats
       await db
           .collection('rooms')
@@ -91,13 +124,23 @@ class VoiceRoomMicLogic {
           .doc(seatNumber.toString())
           .set({
         'userId': user.uid,
-        'name': userData['name'] ?? user.displayName ?? 'مستخدم ملكي',
+        'name': displayName,
         'photoUrl': userData['profilePic'] ?? user.photoURL ?? '',
-        'micFrame': userData['currentMicFrame'] ?? '',
+        'currentFrame': userData['currentFrame'] ?? '',
+        'micFrame': micFrameKey,
+        'seatKey': seatKey,
         'joinedAt': FieldValue.serverTimestamp(),
         'isMuted': false,
         'agoraUid': agoraService.localUid ?? 0, // تخزين المعرف الحقيقي
       });
+
+      // نشر لون إطار المايك المشتراة على مستوى الغرفة:
+      // كل إطارات المايك في الغرفة تكتسب لونه
+      final accentHex = (userData['micAccentColor'] ?? '').toString();
+      if (accentHex.isNotEmpty) {
+        await db.collection('rooms').doc(roomId).set(
+            {'micAccentColor': accentHex}, SetOptions(merge: true));
+      }
 
       // تحويل الدور في أكورا إلى متحدث (Broadcaster)
       await agoraService.updateClientRole(true);

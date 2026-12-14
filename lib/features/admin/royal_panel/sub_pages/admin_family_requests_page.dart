@@ -274,10 +274,10 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  if ((data['gems'] ?? 0) > 0)
-                    _rewardChip('${data['gems']} 💎', Colors.cyanAccent),
-                  if ((data['stars'] ?? data['coins'] ?? 0) > 0)
-                    _rewardChip('${data['stars'] ?? data['coins']} كوينز',
+                  if ((data['points'] ?? 0) > 0)
+                    _rewardChip('${data['points']} 🍎', Colors.cyanAccent),
+                  if ((data['stars'] ?? data['stars'] ?? 0) > 0)
+                    _rewardChip('${data['stars'] ?? data['stars']} نجوم',
                         Colors.amber),
                   if ((data['xp'] ?? 0) > 0)
                     _rewardChip('${data['xp']} XP', Colors.purpleAccent),
@@ -430,8 +430,8 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                            _buildLabel('الجواهر 💎'),
-                            _buildRoyalInput(gemsCtrl, '0', Icons.diamond,
+                            _buildLabel('النقاط 🍎'),
+                            _buildRoyalInput(gemsCtrl, '0', Icons.circle,
                                 isNum: true)
                           ])),
                       const SizedBox(width: 12),
@@ -439,7 +439,7 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                            _buildLabel('الكوينز'),
+                            _buildLabel('النجوم'),
                             _buildRoyalInput(
                                 coinsCtrl, '0', Icons.stars_rounded,
                                 isNum: true)
@@ -482,29 +482,61 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
                   const SizedBox(height: 40),
                   ElevatedButton(
                     onPressed: () async {
-                      if (titleCtrl.text.isNotEmpty) {
-                        int hours = int.tryParse(hoursCtrl.text) ?? 24;
-                        int starsAmount = int.tryParse(coinsCtrl.text) ?? 0;
+                      if (titleCtrl.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('أدخل عنوان المهمة أولاً')),
+                        );
+                        return;
+                      }
+
+                      final hours = int.tryParse(hoursCtrl.text.trim()) ?? 24;
+                      if (isLimited && hours <= 0) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('مدة المهمة يجب أن تكون أكبر من صفر')),
+                        );
+                        return;
+                      }
+
+                      try {
+                        final points = int.tryParse(gemsCtrl.text.trim()) ?? 0;
+                        final stars = int.tryParse(coinsCtrl.text.trim()) ?? 0;
+                        final xp = int.tryParse(xpCtrl.text.trim()) ?? 0;
                         await _db.collection('family_tasks_config').add({
                           'title': titleCtrl.text.trim(),
                           'description': descCtrl.text.trim(),
-                          'gems': int.tryParse(gemsCtrl.text) ?? 0,
-                          'stars': starsAmount,
-                          'coins': starsAmount, // Sync for legacy
-                          'xp': int.tryParse(xpCtrl.text) ?? 0,
+                          'points': points,
+                          'rewardPoints': points,
+                          'stars': stars,
+                          'rewardStars': stars,
+                          'xp': xp,
+                          'rewardXp': xp,
                           'isLimited': isLimited,
                           'durationHours': isLimited ? hours : 0,
                           'icon': selectedIcon,
-                          'type': selectedIcon, // Use icon as type for now
+                          'type': selectedIcon,
+                          'isActive': true,
                           'createdAt': FieldValue.serverTimestamp(),
                           'expiryDate': isLimited
                               ? Timestamp.fromDate(
                                   DateTime.now().add(Duration(hours: hours)))
                               : null,
                         });
-                        if (mounted) {
-                          Navigator.pop(context);
-                        }
+                        if (!mounted) return;
+                        Navigator.pop(context);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('تمت إضافة مهمة العائلة بنجاح ✅'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                      } catch (e) {
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('تعذر إضافة المهمة: $e'),
+                            backgroundColor: Colors.redAccent,
+                          ),
+                        );
                       }
                     },
                     style: ElevatedButton.styleFrom(

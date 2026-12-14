@@ -118,7 +118,7 @@ class _LuckyDrawGameState extends State<LuckyDrawGame> with SingleTickerProvider
           children: [
             const Icon(Icons.auto_awesome_rounded, color: DesignTokens.primaryGold, size: 20),
             const SizedBox(width: 8),
-            Text(status == 'ongoing' ? "سحب الحظ الملكي" : "انتهى السحب", 
+            Text(status == 'ongoing' ? "اختيار الهدية الملكية" : "انتهى الاختيار",
               style: const TextStyle(
                 color: Colors.white, 
                 fontWeight: FontWeight.bold, 
@@ -197,6 +197,12 @@ class _LuckyDrawGameState extends State<LuckyDrawGame> with SingleTickerProvider
           ),
         ),
         const SizedBox(height: 24),
+        const Text(
+          'هذه جولة ترفيهية مجانية بالكامل. الجوائز افتراضية داخل التطبيق فقط ولا توجد قيمة نقدية أو عملية سحب مالي.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white54, fontSize: 10),
+        ),
+        const SizedBox(height: 12),
         if (!isParticipating)
           Container(
             width: 220,
@@ -230,7 +236,7 @@ class _LuckyDrawGameState extends State<LuckyDrawGame> with SingleTickerProvider
               children: [
                 Icon(Icons.check_circle_rounded, color: Colors.greenAccent, size: 18),
                 SizedBox(width: 8),
-                Text("أنت مشارك في السحب ✅", style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold, fontSize: 13)),
+                Text("تم تسجيل نقاط دخولك ✅", style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold, fontSize: 13)),
               ],
             ),
           ),
@@ -263,7 +269,7 @@ class _LuckyDrawGameState extends State<LuckyDrawGame> with SingleTickerProvider
               )),
         ),
         const SizedBox(height: 12),
-        Text(iWon ? "تهانينا! لقد حصلت على الجائزة 🏆" : "حظاً أوفر في السحب القادم ✨",
+        Text(iWon ? "تهانينا! حصلت على هدية الفوز 🏆" : "حظاً أوفر في الجولة القادمة ✨",
             style: TextStyle(color: iWon ? Colors.greenAccent : Colors.white38, fontSize: 13, fontWeight: FontWeight.bold)),
       ],
     );
@@ -277,7 +283,7 @@ class _LuckyDrawGameState extends State<LuckyDrawGame> with SingleTickerProvider
           TextButton.icon(
             onPressed: _closeGame,
             icon: const Icon(Icons.close_rounded, size: 16, color: Colors.white24),
-            label: const Text("إغلاق السحب", 
+            label: const Text("إغلاق الجولة",
               style: TextStyle(color: Colors.white24, fontSize: 12, fontWeight: FontWeight.bold)),
           ),
       ],

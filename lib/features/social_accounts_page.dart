@@ -8,6 +8,7 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:io';
 import '../app_theme.dart';
+import '../services/cloud_functions_service.dart';
 
 class SocialAccountsPage extends StatefulWidget {
   const SocialAccountsPage({super.key});
@@ -25,8 +26,6 @@ class _SocialAccountsPageState extends State<SocialAccountsPage> {
   bool _googleLinked = false;
   bool _facebookLinked = false;
   bool _appleLinked = false;
-  bool _telegramLinked = false;
-  String _telegramId = "";
   bool _isLoading = false;
 
   @override
@@ -47,64 +46,10 @@ class _SocialAccountsPageState extends State<SocialAccountsPage> {
           _facebookLinked =
               providerData.any((p) => p.providerId == 'facebook.com');
           _appleLinked = providerData.any((p) => p.providerId == 'apple.com');
-          
-          _telegramId = data['telegram_id']?.toString() ?? "";
-          _telegramLinked = _telegramId.isNotEmpty;
         });
       }
     } catch (e) {
       debugPrint('Error loading linked accounts: $e');
-    }
-  }
-
-  Future<void> _linkTelegram() async {
-    final uri = Uri.parse("https://t.me/royaldoor_bot?start=link_$_currentUserId");
-    try {
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-        
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('يرجى الضغط على START في تلغرام لإتمام الربط'),
-              backgroundColor: Colors.blue,
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      debugPrint('Error linking Telegram: $e');
-    }
-  }
-
-  Future<void> _unlinkTelegram() async {
-    setState(() => _isLoading = true);
-    try {
-      // 1. Remove telegram_id from App User
-      await _db.collection('users').doc(_currentUserId).update({
-        'telegram_id': FieldValue.delete(),
-      });
-
-      // 2. Remove app_uid from Telegram User
-      if (_telegramId.isNotEmpty) {
-        await _db.collection('telegram_users').doc(_telegramId).update({
-          'app_uid': FieldValue.delete(),
-        });
-      }
-
-      setState(() {
-        _telegramLinked = false;
-        _telegramId = "";
-        _isLoading = false;
-      });
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم فك ربط حساب تلغرام')),
-        );
-      }
-    } catch (e) {
-      setState(() => _isLoading = false);
     }
   }
 
@@ -125,6 +70,7 @@ class _SocialAccountsPageState extends State<SocialAccountsPage> {
       );
 
       await _auth.currentUser?.linkWithCredential(credential);
+      await CloudFunctionsService().claimVerificationReward('google');
 
       setState(() {
         _googleLinked = true;
@@ -189,6 +135,7 @@ class _SocialAccountsPageState extends State<SocialAccountsPage> {
         if (accessToken != null) {
           final credential = FacebookAuthProvider.credential(accessToken.token);
           await _auth.currentUser?.linkWithCredential(credential);
+          await CloudFunctionsService().claimVerificationReward('facebook');
         }
 
         setState(() {
@@ -388,18 +335,6 @@ class _SocialAccountsPageState extends State<SocialAccountsPage> {
                 isLinked: _facebookLinked,
                 onLink: _linkFacebook,
                 onUnlink: _unlinkFacebook,
-              ),
-              const SizedBox(height: 15),
-
-              // Telegram
-              _buildSocialCard(
-                icon: Icons.send,
-                title: 'تلغرام',
-                subtitle: 'ربط حساب تلغرام بالبوت',
-                color: Colors.blueAccent,
-                isLinked: _telegramLinked,
-                onLink: _linkTelegram,
-                onUnlink: _unlinkTelegram,
               ),
               const SizedBox(height: 15),
 

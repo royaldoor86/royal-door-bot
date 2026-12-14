@@ -43,7 +43,7 @@
 	
 	<!-- Facebook Login -->
 	<key>FacebookAppID</key>
-	<string>1267605298772770</string>
+	<string>1594436358297331</string>
 	<key>FacebookClientToken</key>
 	<string>0952ffe1841edb119b26eabb4f588ef1</string>
 	<key>FacebookDisplayName</key>
@@ -53,7 +53,7 @@
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>fb1267605298772770</string>
+						<string>fb1594436358297331</string>
 			</array>
 		</dict>
 		<dict>

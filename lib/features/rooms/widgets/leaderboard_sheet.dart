@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../app_theme.dart';
+import '../../../services/royal_privilege_service.dart';
 
 class LeaderboardSheet extends StatefulWidget {
   final String roomId;
@@ -93,26 +94,35 @@ class _LeaderboardSheetState extends State<LeaderboardSheet>
         }
       }
 
-      List<Future> photoFetchFutures = [];
-      for (var supporter in supporters.values) {
-        if (supporter['senderPhotoUrl'] == null ||
-            (supporter['senderPhotoUrl'] as String).isEmpty) {
-          photoFetchFutures.add(FirebaseFirestore.instance
+      // جلب بيانات المستخدمين دفعة واحدة: الصورة + امتياز إخفاء الترتيب
+      await Future.wait(supporters.values.map((supporter) =>
+          FirebaseFirestore.instance
               .collection('users')
               .doc(supporter['senderId'])
               .get()
               .then((userDoc) {
-            if (userDoc.exists) {
-              supporter['senderPhotoUrl'] = userDoc.data()?['profilePic'];
-            }
-          }));
+        if (userDoc.exists) {
+          final d = userDoc.data() ?? <String, dynamic>{};
+          if (supporter['senderPhotoUrl'] == null ||
+              (supporter['senderPhotoUrl'] as String).isEmpty) {
+            supporter['senderPhotoUrl'] = d['profilePic'];
+          }
+          final lvl = (d['userLevel'] ?? d['level'] ?? 1) is num
+              ? ((d['userLevel'] ?? d['level']) as num).toInt()
+              : 1;
+          supporter['hideRank'] = RoyalPrivilegeService.hasPrivilege(
+            userLevel: lvl,
+            privilegeSettings:
+                Map<String, dynamic>.from(d['privilegeSettings'] as Map? ?? {}),
+            privileges: d['privileges'] as List? ?? const [],
+            id: 'hide_rank',
+          );
         }
-      }
-      if (photoFetchFutures.isNotEmpty) {
-        await Future.wait(photoFetchFutures);
-      }
+      })));
 
-      final sortedSupporters = supporters.values.toList();
+      final sortedSupporters = supporters.values
+          .where((s) => s['hideRank'] != true)
+          .toList();
       sortedSupporters
           .sort((a, b) => (b['totalCost'] as num).toInt().compareTo((a['totalCost'] as num).toInt()));
 
@@ -287,7 +297,7 @@ class _LeaderboardSheetState extends State<LeaderboardSheet>
                     fontSize: 16),
               ),
               const SizedBox(width: 5),
-              const Icon(Icons.diamond_outlined, color: Colors.cyanAccent, size: 18),
+              const Icon(Icons.circle_outlined, color: Colors.cyanAccent, size: 18),
             ],
           ),
         ],

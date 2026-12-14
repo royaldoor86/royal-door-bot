@@ -3,14 +3,25 @@ import 'package:royaldoor/services/unity_game_service.dart';
 
 void main() {
   group('UnityGameRegistry - All 10 Unity Games', () {
-    test('contains all 10 specified Unity games with accurate configurations', () {
+    test('recognizes registered Unity games but excludes Royal Quest', () {
+      expect(UnityGameRegistry.isUnityGame('royal_snake'), isTrue);
+      expect(UnityGameRegistry.isUnityGame('lara_card'), isTrue);
+      expect(UnityGameRegistry.isUnityGame('ludo_royal'), isTrue);
+      expect(UnityGameRegistry.isUnityGame('domino_royal'), isTrue);
+      expect(UnityGameRegistry.isUnityGame('xo_royal'), isTrue);
+      expect(UnityGameRegistry.isUnityGame('royal_quest'), isFalse);
+      expect(UnityGameRegistry.isUnityGame('unknown_game'), isFalse);
+    });
+
+    test('contains all 10 specified Unity games with accurate configurations',
+        () {
       expect(UnityGameRegistry.games.length, 10);
 
       // 1. Lara Card
       final laraCard = UnityGameRegistry.getGame('lara_card');
       expect(laraCard.gameId, 'lara_card');
       expect(laraCard.gameName, 'Lara Card');
-      expect(laraCard.bundlePath, 'bundles/lara_card');
+      expect(laraCard.bundlePath, '');
       expect(laraCard.sceneName, 'MenuScene');
       expect(laraCard.entryCost, 100);
       expect(laraCard.winReward, 200);
@@ -99,7 +110,9 @@ void main() {
   });
 
   group('UnityGameService Payload Tests', () {
-    test('buildUserDataPayload builds payload in exact requested format for all 10 games', () {
+    test(
+        'buildUserDataPayload builds payload in exact requested format for all 10 games',
+        () {
       final service = UnityGameService.instance;
       final config = UnityGameRegistry.getGame('domino_royal');
 

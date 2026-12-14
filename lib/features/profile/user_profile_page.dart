@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../app_theme.dart';
 import '../../models/user_model.dart';
@@ -14,6 +15,9 @@ import '../rooms/widgets/moderation/silence_user_sheet.dart';
 import '../chat/individual_chat_page.dart';
 import '../../services/custom_car_service.dart';
 import '../../widgets/animated_vehicle_preview.dart';
+import 'widgets/verified_id_badge.dart';
+import '../../widgets/royal_frame_widget.dart' show IDAnimatedText;
+import '../../services/royal_privilege_service.dart';
 
 class UserProfilePage extends StatefulWidget {
   final String userId;
@@ -40,12 +44,47 @@ class _UserProfilePageState extends State<UserProfilePage> {
   List<String> _roomModerators = [];
   Map<String, dynamic> _moderatorPermissions = {};
   Map<String, dynamic>? _activeVehicle;
+  bool _blockStateLoaded = false;
+  bool _isBlockedByCurrentUser = false;
 
   @override
   void initState() {
     super.initState();
     _checkModerationPower();
     _loadActiveVehicle();
+    if (_currentUserId == widget.userId) {
+      _blockStateLoaded = true;
+    } else {
+      _loadBlockState();
+    }
+  }
+
+  Future<void> _loadBlockState() async {
+    try {
+      final currentDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(_currentUserId)
+          .get();
+      final data = currentDoc.data() ?? <String, dynamic>{};
+      final blockedUsers = List<String>.from(data['blockedUsers'] ?? const []);
+      final blockedSubcollection = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(_currentUserId)
+          .collection('blockedUsers')
+          .doc(widget.userId)
+          .get();
+
+      if (mounted) {
+        setState(() {
+          _isBlockedByCurrentUser =
+              blockedUsers.contains(widget.userId) || blockedSubcollection.exists;
+          _blockStateLoaded = true;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error loading block state: $e');
+      if (mounted) setState(() => _blockStateLoaded = true);
+    }
   }
 
   Future<void> _loadActiveVehicle() async {
@@ -127,6 +166,21 @@ class _UserProfilePageState extends State<UserProfilePage> {
         final user = UserModel.fromMap(
             snapshot.data!.data() as Map<String, dynamic>, snapshot.data!.id);
 
+        if (widget.userId != _currentUserId && !_blockStateLoaded) {
+          return _buildRestrictedView('جارٍ التحقق من صلاحيات عرض الملف');
+        }
+
+        final isFriend = user.followers.contains(_currentUserId) &&
+            user.following.contains(_currentUserId);
+        final isBlocked = _isBlockedByCurrentUser ||
+            user.blockedUsers.contains(_currentUserId);
+        if (widget.userId != _currentUserId && isBlocked) {
+          return _buildRestrictedView('لا يمكنك عرض هذا الملف');
+        }
+        if (widget.userId != _currentUserId && user.isPrivate && !isFriend) {
+          return _buildRestrictedView('هذا الحساب خاص ولا يمكن عرض ملفه إلا للأصدقاء');
+        }
+
         final bool isFollowing = user.followers.contains(_currentUserId);
 
         final content = CustomScrollView(
@@ -173,25 +227,25 @@ class _UserProfilePageState extends State<UserProfilePage> {
                           ),
                         ),
                       ),
-                      // عرض الكوينز والجواهر في الأعلى
+                      // عرض النجوم والنقاط في الأعلى
                       Positioned(
                         top: 50,
                         left: 20,
                         child: _buildCurrencyBadge(
                           Icons.stars_rounded,
-                          _parseCurrencyValue(user.rewardStars, user.coins),
+                          _parseCurrencyValue(user.rewardStars, user.stars),
                           Colors.amber,
-                          'كوينز',
+                          'نجوم',
                         ),
                       ),
                       Positioned(
                         top: 50,
                         right: 20,
                         child: _buildCurrencyBadge(
-                          Icons.diamond_outlined,
-                          _parseCurrencyValue(user.rewardGems, user.gems),
+                          Icons.circle_outlined,
+                          _parseCurrencyValue(user.rewardGems, user.points),
                           Colors.cyan,
-                          'جواهر',
+                          'نقاط',
                         ),
                       ),
                     ],
@@ -199,45 +253,79 @@ class _UserProfilePageState extends State<UserProfilePage> {
                 ),
                 bottom: PreferredSize(
                   preferredSize: const Size.fromHeight(80),
-                  child: Transform.translate(
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.center,
+                    children: [
+                      Transform.translate(
                     offset: const Offset(0, 30),
-                    child: (user.currentFrame != null &&
-                            user.currentFrame!.isNotEmpty)
-                        ? RoyalAnimatedFrame(
-                            frameUrl: user.currentFrame!,
-                            size: 107,
-                            child: CircleAvatar(
-                              radius: 40,
-                              backgroundImage: (user.profilePic.isNotEmpty &&
-                                      Uri.tryParse(user.profilePic)
-                                              ?.host
-                                              .isNotEmpty ==
-                                          true)
-                                  ? CachedNetworkImageProvider(user.profilePic)
-                                  : const AssetImage(
-                                          'assets/images/default_avatar.png')
-                                      as ImageProvider,
-                            ),
-                          )
-                        : CircleAvatar(
-                            radius: 42,
-                            backgroundColor: AppTheme.royalGold,
-                            child: CircleAvatar(
-                              radius: 40,
-                              backgroundImage: (user.profilePic.isNotEmpty &&
-                                      Uri.tryParse(user.profilePic)
-                                              ?.host
-                                              .isNotEmpty ==
-                                          true)
-                                  ? CachedNetworkImageProvider(user.profilePic)
-                                  : const AssetImage(
-                                          'assets/images/default_avatar.png')
-                                      as ImageProvider,
-                            ),
-                          ),
+                    child: Builder(builder: (context) {
+                    final avatar = CircleAvatar(
+                      radius: 40,
+                      backgroundImage: (user.profilePic.isNotEmpty &&
+                              Uri.tryParse(user.profilePic)?.host.isNotEmpty ==
+                                  true)
+                          ? CachedNetworkImageProvider(user.profilePic)
+                          : const AssetImage(
+                                  'assets/images/default_avatar.png')
+                              as ImageProvider,
+                    );
+                    // إطار GIF النخبة/العسكري له أولوية على إطار البروفايل
+                    final gifFrame = (user.eliteFrameGif?.isNotEmpty == true
+                            ? user.eliteFrameGif
+                            : (user.militaryFrameGif?.isNotEmpty == true
+                                ? user.militaryFrameGif
+                                : null));
+                    if (gifFrame != null) {
+                      return RoyalAnimatedFrame(
+                          frameUrl: gifFrame, size: 107, child: avatar);
+                    }
+                    if (user.currentFrame != null &&
+                        user.currentFrame!.isNotEmpty) {
+                      return RoyalAnimatedFrame(
+                          frameUrl: user.currentFrame!,
+                          size: 107,
+                          child: avatar);
+                    }
+                    return CircleAvatar(
+                      radius: 42,
+                      backgroundColor: AppTheme.royalGold,
+                      child: avatar,
+                    );
+                  }),
+                    ),
+                    if ((user.profileDecoGif ?? '').isNotEmpty) ...[
+                      Positioned(
+                        left: -36,
+                        top: -4,
+                        child: _profileDecoGif(user.profileDecoGif!),
+                      ),
+                      Positioned(
+                        right: -36,
+                        top: -4,
+                        child: _profileDecoGif(user.profileDecoGif!),
+                      ),
+                    ],
+                  ],
                   ),
                 ),
               ),
+              if ((user.animatedProfileGif ?? '').isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 64, 16, 0),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: Image.network(
+                        user.animatedProfileGif!,
+                        height: 110,
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                ),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.all(16.0),
@@ -245,12 +333,37 @@ class _UserProfilePageState extends State<UserProfilePage> {
                     children: [
                       const SizedBox(
                           height: 53), // Space for the overlapping avatar
-                      Text(
-                        'ID: ${user.royalId}',
-                        style: const TextStyle(
-                            color: AppTheme.royalGold,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IDAnimatedText(
+                            idValue: user.royalId ?? '---',
+                            style: const TextStyle(
+                                color: AppTheme.royalGold,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600),
+                            iconSize: 16,
+                          ),
+                          const SizedBox(width: 5),
+                          GestureDetector(
+                            onTap: () => _copyRoyalId(user.royalId),
+                            child: const Icon(
+                              Icons.copy,
+                              size: 16,
+                              color: AppTheme.royalGold,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          VerifiedIdBadge(
+                            isVerified: user.isVerified ||
+                                RoyalPrivilegeService.hasPrivilege(
+                                  userLevel: user.userLevel,
+                                  privilegeSettings: user.privilegeSettings,
+                                  id: 'account_verify',
+                                ),
+                            verificationColor: user.verificationColor,
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       if (user.bio.isNotEmpty)
@@ -266,7 +379,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
-                          _buildStatColumn('مستوى', user.userLevel.toString(),
+                          _buildStatColumn('مستوى', user.calculatedRoyalLevel.toString(),
                               Icons.military_tech_rounded, Colors.amber),
                           _buildStatColumn(
                               'متابِعون',
@@ -363,6 +476,20 @@ class _UserProfilePageState extends State<UserProfilePage> {
         }
         return content;
       },
+    );
+  }
+
+  Widget _buildRestrictedView(String message) {
+    final content = Center(
+      child: Text(message,
+          style: const TextStyle(color: Colors.white70),
+          textAlign: TextAlign.center),
+    );
+    if (!widget.useScaffold) return content;
+    return Scaffold(
+      backgroundColor: const Color(0xFF121212),
+      appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
+      body: content,
     );
   }
 
@@ -633,6 +760,28 @@ class _UserProfilePageState extends State<UserProfilePage> {
           ),
         ],
       ),
+    );
+  }
+
+  void _copyRoyalId(String id) {
+    HapticFeedback.mediumImpact();
+    Clipboard.setData(ClipboardData(text: id));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('تم نسخ الآيدي'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  /// زخرفة GIF صغيرة تُعرض بجانب الصورة الشخصية (امتياز profile_deco)
+  Widget _profileDecoGif(String url) {
+    return Image.network(
+      url,
+      width: 46,
+      height: 46,
+      fit: BoxFit.contain,
+      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
     );
   }
 

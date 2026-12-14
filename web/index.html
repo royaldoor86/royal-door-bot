@@ -19,6 +19,8 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="A new Flutter project">
+  <meta name="google-signin-client_id"
+    content="836724893984-2f36ur8vnm80b16b5gio6no3rtc3p756.apps.googleusercontent.com">
 
   <!-- Cache control for Telegram Mini App -->
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -36,29 +38,12 @@
 
   <title>Royal Door</title>
   <link rel="manifest" href="manifest.json">
-  
-  <!-- Agora Web SDK -->
-  <script src="https://download.agora.io/sdk/release/AgoraRTC_N-4.22.0.js"></script>
-  
-  <!-- Telegram WebApp SDK -->
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
-</head>
-<body>
+
   <script>
-    // Debug logging for Telegram Mini App
-    console.log('=== Telegram Mini App Debug ===');
-    console.log('Current URL:', window.location.href);
-    console.log('URL params:', new URLSearchParams(window.location.search).toString());
-    console.log('URL hash:', window.location.hash);
-    console.log('User Agent:', navigator.userAgent);
-    
-    // Initialize Telegram WebApp
-    if (window.Telegram && window.Telegram.WebApp) {
+    window.initializeRoyalDoorTelegram = function () {
+      if (!window.Telegram || !window.Telegram.WebApp) return;
       window.Telegram.WebApp.ready();
       window.Telegram.WebApp.expand();
-      console.log('✅ Telegram WebApp initialized');
-      
-      // Store Telegram data for Flutter
       window.telegramWebAppData = {
         initData: window.Telegram.WebApp.initData,
         initDataUnsafe: window.Telegram.WebApp.initDataUnsafe,
@@ -68,19 +53,20 @@
         viewportHeight: window.Telegram.WebApp.viewportHeight,
         viewportStableHeight: window.Telegram.WebApp.viewportStableHeight
       };
-      
-      console.log('✅ Telegram WebApp data stored:', window.telegramWebAppData);
-      console.log('✅ User from initDataUnsafe:', window.Telegram.WebApp.initDataUnsafe?.user);
-    } else {
-      console.log('⚠️ Telegram WebApp SDK not loaded - running in regular browser');
-    }
-    
-    // Force cache refresh for Telegram Mini App
-    if (window.performance && window.performance.navigation.type === 1) {
-      console.log('🔄 Page reloaded from cache, forcing refresh...');
-      location.reload(true);
-    }
+      console.log('Telegram WebApp initialized');
+    };
   </script>
-  <script src="flutter_bootstrap.js?version=20260729" async></script>
+
+  <!-- Agora Web SDK -->
+  <script async src="https://download.agora.io/sdk/release/AgoraRTC_N-4.22.0.js"
+    onerror="console.warn('Agora Web SDK unavailable; Flutter startup continues')"></script>
+
+  <!-- Telegram WebApp SDK -->
+  <script async src="https://telegram.org/js/telegram-web-app.js"
+    onload="window.initializeRoyalDoorTelegram()"
+    onerror="console.warn('Telegram WebApp SDK unavailable; Flutter startup continues')"></script>
+</head>
+<body>
+  <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

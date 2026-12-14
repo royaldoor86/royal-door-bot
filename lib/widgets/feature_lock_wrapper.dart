@@ -78,7 +78,7 @@ class FeatureLockWrapper extends StatelessWidget {
                   size: 100, color: Color(0xFFD4AF37)),
               const SizedBox(height: 30),
               const Text(
-                'قريباً ستكتمل تطويرها 👑',
+                'الميزة قيد التطوير حالياً 👑',
                 style: TextStyle(
                     color: Colors.white,
                     fontSize: 22,
@@ -87,8 +87,7 @@ class FeatureLockWrapper extends StatelessWidget {
               ),
               const SizedBox(height: 15),
               Text(
-                customMessage ??
-                    "نحن نعمل حالياً على تحسين هذه الميزة لتليق بمستوى رويال دور. ترقبوها قريباً ✨",
+                customMessage ?? 'هذه الميزة قيد التطوير حالياً',
                 style: const TextStyle(color: Colors.white70, fontSize: 16),
                 textAlign: TextAlign.center,
               ),

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../../widgets/point_apple_icon.dart';
+import '../../../widgets/purchase_feedback.dart';
 
 class RoomThemeShopSheet extends StatefulWidget {
   final String roomId;
@@ -25,6 +28,8 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
     with SingleTickerProviderStateMixin {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  final FirebaseFunctions _functions =
+      FirebaseFunctions.instanceFor(region: 'us-central1');
   late TabController _tabController;
 
   @override
@@ -216,7 +221,7 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
     final String imageUrl = data['imageUrl'] ?? data['url'] ?? '';
     final String name = data['name'] ?? 'موضوع ملكي';
     final double price = _parseDouble(data['price'] ?? 0);
-    final String currencyType = data['currencyType'] ?? 'coins';
+    final String currencyType = data['currencyType'] ?? 'stars';
 
     return GestureDetector(
       onTap: () => _showThemePreview(imageUrl, isStore, id, data),
@@ -295,13 +300,10 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
                                 fontWeight: FontWeight.bold),
                           ),
                           const SizedBox(width: 3),
-                          Icon(
-                            currencyType == 'gems'
-                                ? Icons.diamond
-                                : Icons.monetization_on,
-                            size: 11,
-                            color: Colors.amber,
-                          ),
+                          currencyType == 'points'
+                              ? const PointAppleIcon(size: 16)
+                              : const Icon(Icons.stars_rounded,
+                                  size: 13, color: Colors.amber),
                         ],
                       ),
                     )
@@ -420,17 +422,16 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
         final data = snapshot.data?.data() as Map<String, dynamic>?;
         if (data == null) return const SizedBox.shrink();
 
-        final double coins = _parseDouble(data['coins'] ?? 0);
-        final double gems = _parseDouble(data['gems'] ?? 0);
+        final double stars = _parseDouble(data['stars'] ?? 0);
+        final double points = _parseDouble(data['points'] ?? 0);
 
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _buildBalanceItem(
-                gems.toStringAsFixed(0), Icons.diamond, Colors.cyan),
+            _buildAppleBalanceItem(points.toStringAsFixed(0)),
             const SizedBox(width: 8),
             _buildBalanceItem(
-                coins.toStringAsFixed(0), Icons.monetization_on, Colors.amber),
+                stars.toStringAsFixed(0), Icons.stars_rounded, Colors.amber),
           ],
         );
       },
@@ -460,6 +461,25 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
     );
   }
 
+  Widget _buildAppleBalanceItem(String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.cyan.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(value, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+          const SizedBox(width: 3),
+          const PointAppleIcon(size: 16),
+        ],
+      ),
+    );
+  }
+
   double _parseDouble(dynamic value) {
     if (value == null) return 0.0;
     if (value is num) return value.toDouble();
@@ -473,45 +493,17 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
     if (user == null) return;
 
     try {
-      final userDoc = await _db.collection('users').doc(user.uid).get();
-      final String currencyType = themeData['currencyType'] ?? 'coins';
-      double balance = _parseDouble(userDoc.data()?[currencyType] ?? 0);
-      double price = _parseDouble(themeData['price'] ?? 0);
-
-      if (balance < price) {
-        String currencyName = currencyType == 'gems' ? 'الجواهر' : 'الكوينز';
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('رصيد $currencyName غير كافٍ ❌'),
-            backgroundColor: Colors.redAccent));
-        return;
-      }
-
-      await _db.runTransaction((transaction) async {
-        transaction.update(_db.collection('users').doc(user.uid),
-            {currencyType: balance - price});
-
-        transaction.set(
-            _db
-                .collection('users')
-                .doc(user.uid)
-                .collection('owned_themes')
-                .doc(themeId),
-            {
-              ...themeData,
-              'imageUrl': themeData['imageUrl'] ?? themeData['url'],
-              'url': themeData['url'] ?? themeData['imageUrl'],
-              'boughtAt': FieldValue.serverTimestamp(),
-            });
+      await _functions.httpsCallable('purchaseRoomTheme').call({
+        'themeId': themeId,
+        'roomId': widget.roomId,
       });
 
-      _applyTheme(themeData['imageUrl'] ?? themeData['url']);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('تم شراء وتطبيق الموضوع بنجاح 🎁✨'),
           backgroundColor: Colors.green));
+        if (mounted) Navigator.pop(context);
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('فشل عملية الشراء ❌'),
-          backgroundColor: Colors.redAccent));
+        showPurchaseError(context, e, fallback: 'فشل عملية الشراء');
     }
   }
 

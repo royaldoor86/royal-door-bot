@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'dart:io';
 import '../../services/firestore_service.dart';
 import '../../services/auth_service.dart';
@@ -109,6 +110,7 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
         builder: (context, setDialogState) => Dialog(
           backgroundColor: Colors.transparent,
           child: GlassCard(
+            scrollable: true,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -129,11 +131,11 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.diamond,
+                      const Icon(Icons.circle,
                           color: DesignTokens.primarySapphireLight, size: 16),
                       const SizedBox(width: DesignTokens.spacingXs),
                       BodyText(
-                        isEn ? "Cost: 10,000 Gems" : "التكلفة: 10,000 جوهرة",
+                        isEn ? "Cost: 10,000 Points" : "التكلفة: 10,000 نقطة",
                         fontSize: DesignTokens.fontSizeSm,
                         fontWeight: DesignTokens.fontWeightBold,
                       ),
@@ -214,41 +216,16 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
               child: RoyalLoadingIndicator(message: "Creating room...")));
 
       try {
-        final userDoc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .get();
-        final userData = userDoc.data() ?? {};
-        final int currentGems = (userData['gems'] ?? 0).toInt();
-        const int roomCost = 10000;
-
-        if (currentGems < roomCost) {
-          if (mounted) {
-            Navigator.pop(context); // Close loading
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text(isEn
-                    ? 'Insufficient gems. You need 10,000 gems.'
-                    : 'رصيد الجواهر غير كافٍ. تحتاج إلى 10,000 جوهرة.'),
-                backgroundColor: DesignTokens.semanticError));
-          }
-          return;
-        }
-
-        // خصم الجواهر
-        await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .update({'gems': FieldValue.increment(-roomCost)});
-
         String? imageUrl;
         if (selectedImage != null) {
           imageUrl = await _uploadRoomImage(selectedImage!);
         }
 
-        String roomId = await _firestoreService.createRoom(
-            ownerId: user.uid,
-            roomName: nameController.text.trim(),
-            roomImage: imageUrl);
+        // إنشاء الغرفة وخصم التكلفة يتمان ذرّياً في السيرفر
+        final result = await FirebaseFunctions.instance
+            .httpsCallable('createVoiceRoom')
+            .call({'name': nameController.text.trim(), 'imageUrl': imageUrl});
+        final roomId = result.data['roomId'] as String;
 
         if (mounted) {
           Navigator.pop(context); // Close loading

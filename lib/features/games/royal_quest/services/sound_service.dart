@@ -67,7 +67,8 @@ class SoundService {
   static Future<void> playTimerSound() async {
     try {
       await _timer.stop();
-      await _timer.setAsset('assets/sounds/timer.mp3');
+      await _timer.setAsset('assets/sounds/turn_warning.mp3');
+      await _timer.setLoopMode(LoopMode.one);
       await _timer.play();
     } catch (e) {
       print('Error playing timer sound: $e');
@@ -77,6 +78,7 @@ class SoundService {
   static Future<void> stopTimerSound() async {
     try {
       await _timer.stop();
+      await _timer.setLoopMode(LoopMode.off);
     } catch (e) {
       print('Error stopping timer sound: $e');
     }
@@ -105,7 +107,7 @@ class SoundService {
   static Future<void> playCoinSound() async {
     try {
       await _player.stop();
-      await _player.setAsset('assets/sounds/coin.wav');
+      await _player.setAsset('assets/sounds/coin_sound.mp3');
       await _player.play();
     } catch (e) {
       print('Error playing coin sound: $e');

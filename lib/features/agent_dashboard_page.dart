@@ -3,8 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../widgets/feature_lock_wrapper.dart';
 
-/// صفحة طلب تأسيس بيت دعم ملكي (سابقاً الوكالة)
-/// تم تحديثها لتتوافق مع سياسات جوجل العالمية عبر التركيز على دعم المجتمع والنمو
+/// صفحة طلب تأسيس بيت تفعيل ملكي
 class AgentDashboardPage extends StatefulWidget {
   const AgentDashboardPage({super.key});
 
@@ -18,7 +17,7 @@ class _AgentDashboardPageState extends State<AgentDashboardPage> {
 
   void _contactOwner() async {
     const phoneNumber = "9647770992966";
-    final Uri whatsappUrl = Uri.parse("https://wa.me/$phoneNumber?text=${Uri.encodeComponent('السلام عليكم، أرغب في تقديم طلب لاعتماد بيت دعم ملكي رسمي لخدمة المجتمع وتطوير المنشئين.')}");
+    final Uri whatsappUrl = Uri.parse("https://wa.me/$phoneNumber?text=${Uri.encodeComponent('السلام عليكم، أرغب في تقديم طلب لاعتماد بيت تفعيل ملكي رسمي لخدمة المجتمع وتطوير المنشئين.')}");
     if (await canLaunchUrl(whatsappUrl)) {
       await launchUrl(whatsappUrl, mode: LaunchMode.externalApplication);
     }
@@ -40,9 +39,9 @@ class _AgentDashboardPageState extends State<AgentDashboardPage> {
               child: Column(
                 children: [
                   _buildComplianceBadge(),
-                  _buildSectionTitle('حاسبة نمو بيت الدعم 📈'),
+                  _buildSectionTitle('حاسبة نمو بيت التفعيل 📈'),
                   _buildGrowthCalculator(),
-                  _buildSectionTitle('المزايا القيادية لقائد الدعم'),
+                  _buildSectionTitle('المزايا القيادية لقائد التفعيل'),
                   _buildFeatureGrid(),
                   const SizedBox(height: 30),
                   _buildGuildCharter(),
@@ -95,7 +94,7 @@ class _AgentDashboardPageState extends State<AgentDashboardPage> {
                   child: const Icon(Icons.castle_rounded, size: 70, color: Colors.amber),
                 ),
                 const SizedBox(height: 15),
-                const Text('بيوت الدعم الملكية', 
+                const Text('بيوت التفعيل الملكية', 
                   style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: 1.2)),
                 const Text('كن شريكاً قيادياً في نمو مجتمع رويال دور', 
                   style: TextStyle(color: Colors.white54, fontSize: 13)),
@@ -116,7 +115,7 @@ class _AgentDashboardPageState extends State<AgentDashboardPage> {
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            _statBox('+$agentCount', 'بيت دعم معتمد'),
+            _statBox('+$agentCount', 'بيت تفعيل معتمد'),
             _statBox('24/7', 'تواصل مباشر مع الإدارة'),
             _statBox('%100', 'نظام حماية ملكي'),
           ],
@@ -146,7 +145,7 @@ class _AgentDashboardPageState extends State<AgentDashboardPage> {
       ),
       child: Column(
         children: [
-          const Text('حجم الدعم المجتمعي الشهري المستهدف:', style: TextStyle(color: Colors.white70, fontSize: 13)),
+          const Text('حجم التفعيل المجتمعي الشهري المستهدف:', style: TextStyle(color: Colors.white70, fontSize: 13)),
           const SizedBox(height: 10),
           Text('${_supportVolume.toInt()} نقطة نمو ⭐', style: const TextStyle(color: Colors.amber, fontSize: 32, fontWeight: FontWeight.bold)),
           Slider(
@@ -174,9 +173,9 @@ class _AgentDashboardPageState extends State<AgentDashboardPage> {
   Widget _buildFAQSection() {
     return Column(
       children: [
-        _buildFAQItem('كيف استلم مكافآت القيادة؟', 'تضاف المكافآت بشكل دوري لمحفظة بيت الدعم الخاصة بك بناءً على مستوى نشاط أعضائك.'),
-        _buildFAQItem('ما هو دور قائد بيت الدعم؟', 'توجيه الأعضاء الجدد، تقديم الدعم الفني، وتنظيم الفعاليات لزيادة التفاعل في المملكة.'),
-        _buildFAQItem('هل هناك شروط تقنية؟', 'فقط أن تكون عضواً فعالاً وتلتزم بميثاق بيت الدعم وسياسات رويال دور.'),
+        _buildFAQItem('كيف استلم مكافآت القيادة؟', 'تضاف المكافآت بشكل دوري لمحفظة بيت التفعيل الخاصة بك بناءً على مستوى نشاط أعضائك.'),
+        _buildFAQItem('ما هو دور قائد بيت التفعيل؟', 'توجيه الأعضاء الجدد، تقديم التفعيل الفني، وتنظيم الفعاليات لزيادة التفاعل في المملكة.'),
+        _buildFAQItem('هل هناك شروط تقنية؟', 'فقط أن تكون عضواً فعالاً وتلتزم بميثاق بيت التفعيل وسياسات رويال دور.'),
       ],
     );
   }
@@ -232,10 +231,10 @@ class _AgentDashboardPageState extends State<AgentDashboardPage> {
       crossAxisSpacing: 15,
       childAspectRatio: 1.1,
       children: [
-        _featureItem(Icons.volunteer_activism_outlined, 'منح الدعم', 'توزيع نقاط النمو على أعضاء بيت الدعم'),
+        _featureItem(Icons.volunteer_activism_outlined, 'تفعيل الأعضاء', 'توزيع نقاط النمو على أعضاء بيت التفعيل'),
         _featureItem(Icons.groups_rounded, 'بناء المجتمعات', 'إدارة كاملة لفرق العمل والمنشئين'),
-        _featureItem(Icons.emoji_events_outlined, 'رعاية الفعاليات', 'إطلاق مسابقات رسمية بدعم ملكي'),
-        _featureItem(Icons.security_outlined, 'الحصانة القيادية', 'حماية خاصة لحساب بيت الدعم الرسمي'),
+        _featureItem(Icons.emoji_events_outlined, 'رعاية الفعاليات', 'إطلاق مسابقات رسمية بتفعيل ملكي'),
+        _featureItem(Icons.security_outlined, 'الحصانة القيادية', 'حماية خاصة لحساب بيت التفعيل الرسمي'),
       ],
     );
   }
@@ -273,11 +272,11 @@ class _AgentDashboardPageState extends State<AgentDashboardPage> {
             children: [
               Icon(Icons.article_outlined, color: Colors.amber),
               SizedBox(width: 15),
-              Text('ميثاق بيت الدعم الملكي', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+              Text('ميثاق بيت التفعيل الملكي', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
             ],
           ),
           const SizedBox(height: 20),
-          _stepItem('1', 'تقديم الدعم والنمو للأعضاء الموهوبين'),
+          _stepItem('1', 'تقديم التفعيل والنمو للأعضاء الموهوبين'),
           _stepItem('2', 'منع أي تبادل مالي خارج الأنظمة الرسمية'),
           _stepItem('3', 'الالتزام بقواعد الأخلاق الملكية في الرومات'),
           _stepItem('4', 'المساهمة في بناء مجتمع آمن ومبدع'),
@@ -313,7 +312,7 @@ class _AgentDashboardPageState extends State<AgentDashboardPage> {
           elevation: 10,
           shadowColor: Colors.amber.withValues(alpha: 0.3),
         ),
-        child: const Text('طلب تأسيس بيت دعم الآن', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        child: const Text('طلب تأسيس بيت تفعيل الآن', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
       ),
     );
   }

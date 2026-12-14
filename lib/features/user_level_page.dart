@@ -53,9 +53,9 @@ class _UserLevelPageState extends State<UserLevelPage> {
               final userData = snapshot.data;
               if (userData == null) return const Center(child: Text('تعذر تحميل البيانات', style: TextStyle(color: Colors.white)));
 
-              // استخدام XP الحقيقي من قاعدة البيانات
+              // مستوى الديوان هو المصدر الموحد لعرض المستوى.
               final int currentXP = userData.royalXP;
-              final int currentLevel = getLevelFromXP(currentXP);
+              final int currentLevel = userData.userLevel.clamp(1, 20).toInt();
               
               // حساب التقدم للمستوى القادم
               int nextLevelXP = currentLevel < levelThresholds.length 

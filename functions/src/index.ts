@@ -1,13 +1,15 @@
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
-import { onSchedule } from "firebase-functions/v2/scheduler";
+import * as crypto from "crypto";
 import { AppCheck } from "firebase-admin/app-check";
+import {onSchedule} from "firebase-functions/v2/scheduler";
 
 // Version: 1.0.1 - Removed Agora
 import {claimDailyLogin} from "./rewards/dailyLogin";
-import {completeDailyTask} from "./rewards/dailyTasks";
+import {adMobRewardSsv, completeDailyTaskV2, createDailyTaskAdSession} from "./rewards/dailyTasks";
 import {resetDailyTasks} from "./rewards/resetDailyTasks";
 import {generateAgoraToken} from "./agora";
+import {applyRoomPenalty} from "./moderation";
 // import {sendOTP, verifyOTP, resendOTP, checkOTPStatus} from "./otp"; // File not found
 
 admin.initializeApp();
@@ -15,7 +17,7 @@ admin.initializeApp();
 // دالة مساعدة للتحقق من App Check token
 async function verifyAppCheckToken(context: functions.https.CallableContext): Promise<void> {
   const appCheckToken = context.rawRequest?.headers?.['x-firebase-appcheck'];
-  
+
   if (!appCheckToken) {
     throw new functions.https.HttpsError(
       'unauthenticated',
@@ -34,24 +36,622 @@ async function verifyAppCheckToken(context: functions.https.CallableContext): Pr
   }
 }
 
-import {purchaseRewardFromMarketplace} from "./rewards/marketplace";
 
-export {claimDailyLogin, completeDailyTask, resetDailyTasks, purchaseRewardFromMarketplace, generateAgoraToken};
+export {claimDailyLogin, completeDailyTaskV2, createDailyTaskAdSession, adMobRewardSsv, resetDailyTasks, generateAgoraToken, applyRoomPenalty};
 
 import {manageChallenge, claimChallengeReward} from "./admin/challenges";
 import {purchaseRoyalId, assignRoyalIdToUser, respondToRoyalIdRequest} from "./admin/royalIdManagement";
-import {sendGift, collectRoomEarnings} from "./gifts";
+import {verifyRoyalIdPersistence} from "./admin/verifyRoyalIdPersistence";
+import {sendGift, sendChatGift} from "./gifts";
+import {sendPushNotification, sendBroadcastNotification, sendGlobalAppNotification} from "./admin/notifications";
+import {updateUserPointsXP} from "./admin/points_xp";
+import {levelFromXp, numberValue} from "./levels";
+import {processReferral} from "./referrals";
+import {convertFriendshipReward} from "./friendshipRewards";
+import {activateLoyaltyGift} from "./rewards/activateLoyaltyGift";
+import {purchaseLoyaltyPackage} from "./rewards/purchaseLoyaltyPackage";
+import {expireLoyaltyPackages} from "./rewards/expireLoyaltyPackages";
+import {adjustLoyaltyWallet} from "./rewards/adjustLoyaltyWallet";
+import {adminResetLoyaltyData} from "./rewards/adminResetLoyaltyData";
+import {resetMyLoyaltyData} from "./rewards/resetMyLoyaltyData";
+import {claimVerificationReward} from "./verificationRewards";
+import {purchaseVehicle} from "./purchaseVehicle";
+import {purchaseRoomTheme} from "./purchaseRoomTheme";
+import {purchaseVerification} from "./purchaseVerification";
+import {purchaseStoreItem} from "./purchaseStoreItem";
+import {purchaseVoiceItem, purchaseCatalogItem} from "./purchaseStoreCatalog";
+import {debitUserCurrency, sendRoomGift, claimVipDailyGift, purchaseRoomPin, joinFanClub, openLuckyBox, payRoomEntryFee, purchaseMicMode, startTeamBattle, createVoiceRoom, chargeChatMedia, refundChatMedia, claimLevelReward, agencyTransfer, unityGameAction, awardGameCurrency, claimDailyChallengeProgress, awardSocialReward, claimRoyalChest, awardRoyalXP} from "./economy";
+import {familyClaimLevelRewards, familyWarContribute, familyDonate, familyClaimDailyBonus, familyClaimDailyLogin, familyClaimActivityReward} from "./familyEconomy";
+import {purchaseVipPackage, revokeExpiredVipPrivileges} from "./purchaseVipPackage";
+import {deductRoyalXoEntryFee, deductRoyalSnakeEntryFee} from "./games/royalXo";
+import {activateAgencyMember} from "./agency/activateMember";
+import {completeRoyalCenterTask, completeRoyalCenterTaskV2, createRoyalTaskAdSession, ensureRoyalTaskCycleV2} from "./rewards/royalCenterTask";
+import {cpaLeadPostback} from "./rewards/cpaLeadPostback";
+import {processRoyalSnakeMatch} from "./games/royalSnake";
+import {isRecentAuthentication} from "./accountDeletion";
+import {mergeAuthCreatedUserData} from "./userBootstrap";
 
-// استيراد دوال بوت التلغرام
-// import {handleTelegramUpdate, setTelegramWebhook, getTelegramWebhookInfo, approveImageFromBot, rejectImageFromBot} from "./telegram"; // File not found
-import {telegramBotHandler} from "./telegram_bot_handler";
-import {migrateTelegramUsers} from "./migrateTelegramUsers";
-import {getTelegramCustomToken} from "./telegram_auth";
+export {manageChallenge, claimChallengeReward, purchaseRoyalId, assignRoyalIdToUser, respondToRoyalIdRequest, verifyRoyalIdPersistence, sendGift, sendChatGift, sendPushNotification, sendBroadcastNotification, sendGlobalAppNotification, updateUserPointsXP, processReferral, convertFriendshipReward, activateLoyaltyGift, purchaseLoyaltyPackage, expireLoyaltyPackages, adjustLoyaltyWallet, adminResetLoyaltyData, resetMyLoyaltyData, claimVerificationReward, purchaseVehicle, purchaseRoomTheme, purchaseVerification, purchaseStoreItem, deductRoyalXoEntryFee, deductRoyalSnakeEntryFee, activateAgencyMember, completeRoyalCenterTask, completeRoyalCenterTaskV2, createRoyalTaskAdSession, ensureRoyalTaskCycleV2, cpaLeadPostback, processRoyalSnakeMatch, purchaseVipPackage, revokeExpiredVipPrivileges, purchaseVoiceItem, purchaseCatalogItem, debitUserCurrency, sendRoomGift, claimVipDailyGift, purchaseRoomPin, joinFanClub, openLuckyBox, payRoomEntryFee, purchaseMicMode, startTeamBattle, createVoiceRoom, chargeChatMedia, refundChatMedia, claimLevelReward, agencyTransfer, unityGameAction, awardGameCurrency, claimDailyChallengeProgress, awardSocialReward, claimRoyalChest, awardRoyalXP, familyClaimLevelRewards, familyWarContribute, familyDonate, familyClaimDailyBonus, familyClaimDailyLogin, familyClaimActivityReward};
 
-export {manageChallenge, claimChallengeReward, purchaseRoyalId, assignRoyalIdToUser, respondToRoyalIdRequest, sendGift, collectRoomEarnings};
+// Keep the displayed level synchronized with the canonical royalXP value.
+export const syncUserLevelFromXp = functions.region("us-central1").firestore
+  .document("users/{userId}")
+  .onWrite(async (change) => {
+    if (!change.after.exists) return null;
 
-// تصدير دوال بوت التلغرام
-export {telegramBotHandler, migrateTelegramUsers, getTelegramCustomToken};
+    const beforeData = change.before.exists ? change.before.data() || {} : {};
+    const afterData = change.after.data() || {};
+    const beforeXp = numberValue(beforeData.royalXP ?? beforeData.xp);
+    const afterXp = numberValue(afterData.royalXP ?? afterData.xp);
+
+    if (beforeXp === afterXp) return null;
+
+    const level = levelFromXp(afterXp);
+    if (numberValue(afterData.userLevel, 1) === level &&
+        numberValue(afterData.level, 1) === level &&
+        numberValue(afterData.xp) === afterXp) {
+      return null;
+    }
+
+    await change.after.ref.set({
+      royalXP: afterXp,
+      xp: afterXp,
+      userLevel: level,
+      level,
+    }, {merge: true});
+    return null;
+  });
+
+const privilegedAdminEmails = new Set([
+  "royaldoor86@gmail.com",
+  "doorty86@gmail.com",
+  "amjidhadi96@gmail.com",
+  "shahadhadi.h@gmail.com",
+]);
+
+async function isPrivilegedAdmin(uid: string): Promise<boolean> {
+  const authUser = await admin.auth().getUser(uid);
+  if (authUser.email && privilegedAdminEmails.has(authUser.email.toLowerCase())) {
+    return true;
+  }
+
+  const doc = await admin.firestore().collection("users").doc(uid).get();
+  return doc.exists && (() => {
+    const data = doc.data() || {};
+    return data.role === "admin" || data.role === "owner" ||
+      data.role === "developer" || data.role === "manager" ||
+      data.isAdmin === true || data.isOwner === true;
+  })();
+}
+
+function meaningfulProfileValue(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim();
+  if (!normalized || ["غير متوفر", "مستخدم", "مستخدم جديد", "---"].includes(normalized)) return null;
+  return normalized;
+}
+
+function sanitizeProfileForAdmin(value: unknown, key = ""): unknown {
+  if (/(token|password|secret|credential|privatekey)/i.test(key)) return undefined;
+  if (value === null || typeof value === "string" || typeof value === "boolean" || typeof value === "number") return value;
+  if (value instanceof Date) return value.toISOString();
+  if (value instanceof admin.firestore.Timestamp) return value.toDate().toISOString();
+  if (value instanceof admin.firestore.GeoPoint) return {latitude: value.latitude, longitude: value.longitude};
+  if (value instanceof admin.firestore.DocumentReference) return value.path;
+  if (Array.isArray(value)) return value.map((item) => sanitizeProfileForAdmin(item)).filter((item) => item !== undefined);
+  if (typeof value === "object") {
+    const output: Record<string, unknown> = {};
+    for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+      const sanitized = sanitizeProfileForAdmin(childValue, childKey);
+      if (sanitized !== undefined) output[childKey] = sanitized;
+    }
+    return output;
+  }
+  return String(value);
+}
+
+async function generateUniqueRoyalId(uid: string): Promise<string> {
+  const db = admin.firestore();
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const candidate = crypto.randomInt(10_000_000, 100_000_000).toString();
+    const [royalIdMatch, shortIdMatch] = await Promise.all([
+      db.collection("users").where("royalId", "==", candidate).limit(1).get(),
+      db.collection("users").where("shortId", "==", candidate).limit(1).get(),
+    ]);
+    const usedByOtherUser = [...royalIdMatch.docs, ...shortIdMatch.docs]
+      .some((doc) => doc.id !== uid);
+    if (!usedByOtherUser) return candidate;
+  }
+  throw new functions.https.HttpsError("resource-exhausted", "تعذر إنشاء معرف قصير فريد");
+}
+
+export const adminRepairUserProfiles = functions
+  .runWith({timeoutSeconds: 120, memory: "512MB"})
+  .region("us-central1")
+  .https.onCall(async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول");
+    }
+    if (!(await isPrivilegedAdmin(context.auth.uid))) {
+      throw new functions.https.HttpsError("permission-denied", "ليس لديك صلاحية");
+    }
+    if (!Array.isArray(data?.uids) || data.uids.length < 1 || data.uids.length > 50 ||
+        data.uids.some((uid: unknown) => typeof uid !== "string" || !uid.trim())) {
+      throw new functions.https.HttpsError("invalid-argument", "أرسل من 1 إلى 50 UID صالحاً");
+    }
+
+    const db = admin.firestore();
+    const result: Record<string, Record<string, unknown>> = {};
+    const uids = [...new Set<string>(data.uids.map((uid: string) => uid.trim()))];
+    await Promise.all(uids.map(async (uid) => {
+      const userRef = db.collection("users").doc(uid);
+      const [userSnapshot, authUser] = await Promise.all([
+        userRef.get(),
+        admin.auth().getUser(uid).catch((error: any) => {
+          if (error.code === "auth/user-not-found") return null;
+          throw error;
+        }),
+      ]);
+      if (!userSnapshot.exists && !authUser) return;
+
+      const existing = userSnapshot.data() || {};
+      const email = meaningfulProfileValue(existing.email) || authUser?.email || null;
+      const phoneNumber = meaningfulProfileValue(existing.phoneNumber) || authUser?.phoneNumber || null;
+      const displayName = meaningfulProfileValue(existing.name) ||
+        meaningfulProfileValue(existing.displayName) ||
+        meaningfulProfileValue(existing.username) ||
+        meaningfulProfileValue(authUser?.displayName) ||
+        email?.split("@")[0] || phoneNumber || `مستخدم ${uid.slice(0, 6)}`;
+      const profilePic = meaningfulProfileValue(existing.profilePic) ||
+        meaningfulProfileValue(existing.photoURL) ||
+        meaningfulProfileValue(existing.avatarUrl) ||
+        meaningfulProfileValue(authUser?.photoURL) || "";
+      const royalId = meaningfulProfileValue(existing.royalId) ||
+        meaningfulProfileValue(existing.shortId) ||
+        await generateUniqueRoyalId(uid);
+      const createdAt = existing.createdAt || existing.joinDate ||
+        (authUser?.metadata.creationTime ?
+          admin.firestore.Timestamp.fromDate(new Date(authUser.metadata.creationTime)) :
+          admin.firestore.FieldValue.serverTimestamp());
+      const lastLoginAt = existing.lastLoginAt || existing.lastLoginDate ||
+        (authUser?.metadata.lastSignInTime ?
+          admin.firestore.Timestamp.fromDate(new Date(authUser.metadata.lastSignInTime)) : null);
+      const providerIds = authUser?.providerData.map((provider) => provider.providerId) ?? [];
+      const authProvider = existing.authProvider || providerIds[0] || null;
+
+      const profile = {
+        ...existing,
+        uid,
+        name: displayName,
+        displayName: existing.displayName || authUser?.displayName || displayName,
+        email: email || existing.email || "",
+        phoneNumber: phoneNumber || existing.phoneNumber || "",
+        profilePic,
+        royalId,
+        shortId: meaningfulProfileValue(existing.shortId) || royalId,
+        createdAt,
+        isActive: existing.isActive ?? true,
+        role: existing.role || "user",
+        ...(lastLoginAt ? {lastLoginAt} : {}),
+        ...(authProvider ? {authProvider} : {}),
+        ...(providerIds.length ? {authProviders: existing.authProviders || providerIds} : {}),
+      };
+      await userRef.set(profile, {merge: true});
+
+      const saved = await userRef.get();
+      const savedData: FirebaseFirestore.DocumentData = saved.data() || profile;
+      const timestampToIso = (value: any) => value?.toDate ? value.toDate().toISOString() : value ?? null;
+      result[uid] = {
+        profileData: sanitizeProfileForAdmin(savedData),
+        uid,
+        name: savedData.name || savedData.displayName || displayName,
+        displayName: savedData.displayName || savedData.name || displayName,
+        email: savedData.email || email || "",
+        phoneNumber: savedData.phoneNumber || phoneNumber || "",
+        profilePic: savedData.profilePic || profilePic,
+        royalId: savedData.royalId || royalId,
+        shortId: savedData.shortId || savedData.royalId || royalId,
+        createdAt: timestampToIso(savedData.createdAt),
+        lastLoginAt: timestampToIso(savedData.lastLoginAt),
+        country: savedData.country || "",
+        gender: savedData.gender || "",
+        role: savedData.role || "user",
+        points: savedData.points ?? 0,
+        stars: savedData.stars ?? 0,
+        royalXP: savedData.royalXP ?? savedData.xp ?? 0,
+        userLevel: savedData.userLevel ?? savedData.level ?? 1,
+        accountLevel: savedData.accountLevel ?? 1,
+        familyId: savedData.familyId || "",
+        isBanned: savedData.isBanned === true || savedData.banned === true,
+        isVerified: savedData.isVerified === true,
+        isPrivate: savedData.isPrivate === true,
+        isActive: savedData.isActive !== false,
+        vipRank: savedData.vipRank || "",
+        authProvider: savedData.authProvider || authProvider || "",
+      };
+    }));
+
+    return {users: result};
+  });
+
+function identifierKey(type: string, value: string): string {
+  return `${type}_${crypto.createHash("sha256").update(value).digest("hex")}`;
+}
+
+function collectBanIdentifiers(authUser: admin.auth.UserRecord, userData: FirebaseFirestore.DocumentData): Record<string, string> {
+  const identifiers: Record<string, string> = {};
+  const add = (type: string, value: unknown) => {
+    if (typeof value !== "string" || !value.trim()) return;
+    identifiers[type] = value.trim().toLowerCase();
+  };
+
+  add("email", authUser.email);
+  add("phone", authUser.phoneNumber);
+  add("email", userData.email);
+  add("phone", userData.phoneNumber);
+
+  for (const provider of authUser.providerData) {
+    if (provider.providerId === "facebook.com") add("facebook", provider.uid);
+  }
+
+  const providerDetails = userData.authProviderDetails || userData.linkedProviders || {};
+  if (providerDetails && typeof providerDetails === "object") {
+    const facebook = providerDetails.facebook || {};
+    add("facebook", facebook.uid || facebook.providerId || facebook.id);
+  }
+  return identifiers;
+}
+
+function normalizeIdentity(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  return value.trim().toLowerCase();
+}
+
+async function collectIdentityKeys(uid: string, userData: FirebaseFirestore.DocumentData): Promise<string[]> {
+  const keys = new Set<string>();
+  const add = (type: string, value: unknown) => {
+    const normalized = normalizeIdentity(value);
+    if (normalized) keys.add(`${type}:${normalized}`);
+  };
+
+  add("email", userData.email);
+  add("phone", userData.phoneNumber);
+  const providerDetails = userData.authProviderDetails || userData.linkedProviders || {};
+  if (providerDetails && typeof providerDetails === "object") {
+    const facebook = providerDetails.facebook || {};
+    add("facebook", facebook.uid || facebook.providerId || facebook.id);
+  }
+
+  try {
+    const authUser = await admin.auth().getUser(uid);
+    add("email", authUser.email);
+    add("phone", authUser.phoneNumber);
+    for (const provider of authUser.providerData) {
+      if (provider.providerId === "facebook.com") add("facebook", provider.uid);
+    }
+  } catch (error: any) {
+    if (error.code !== "auth/user-not-found") throw error;
+  }
+  return [...keys];
+}
+
+async function purgeUser(uid: string): Promise<void> {
+  const db = admin.firestore();
+  const storagePaths = new Set<string>();
+
+  const addStoragePathFromUrl = (value: unknown) => {
+    if (typeof value !== "string" || !value.includes("/o/")) return;
+    const encodedPath = value.split("/o/")[1]?.split("?")[0];
+    if (!encodedPath) return;
+    try {
+      const path = decodeURIComponent(encodedPath);
+      const segments = path.split("/");
+      const userOwnedPath = [
+        `users/${uid}/`,
+        `user_uploads/${uid}/`,
+        `profile_images/${uid}/`,
+        `profile_pics/${uid}/`,
+        `stories/${uid}/`,
+        `posts/${uid}/`,
+        `daily_posts/${uid}/`,
+      ].some((prefix) => path.startsWith(prefix));
+      const privateChatPath = segments[0] === "chats" && segments[2] === uid;
+      if (userOwnedPath || privateChatPath) storagePaths.add(path);
+    } catch {
+      throw new Error(`Invalid Storage URL in account data for ${uid}`);
+    }
+  };
+
+  const deleteStorageFiles = async (bucket: any, prefix: string) => {
+    const [files] = await bucket.getFiles({prefix});
+    await Promise.all(files.map(async (file: any) => {
+      try {
+        await file.delete();
+      } catch (error: any) {
+        if (error?.code !== 404 && error?.code !== "storage/object-not-found") throw error;
+      }
+    }));
+  };
+
+  const deleteStorageObject = async (bucket: any, path: string) => {
+    try {
+      await bucket.file(path).delete();
+    } catch (error: any) {
+      if (error?.code !== 404 && error?.code !== "storage/object-not-found") throw error;
+    }
+  };
+
+  const deleteByField = async (collectionName: string, field: string) => {
+    while (true) {
+      const snapshot = await db.collection(collectionName)
+        .where(field, "==", uid)
+        .limit(200)
+        .get();
+      if (snapshot.empty) break;
+      await Promise.all(snapshot.docs.map((doc) => db.recursiveDelete(doc.ref)));
+    }
+  };
+
+  const userOwnedCollections: Array<[string, string]> = [
+    ["posts", "authorId"],
+    ["stories", "userId"],
+    ["moments", "userId"],
+    ["daily_posts", "userId"],
+    ["payments", "userId"],
+    ["purchases", "userId"],
+    ["investments", "userId"],
+    ["reward_transactions", "userId"],
+    ["harvest_transactions", "userId"],
+    ["session_tracking", "userId"],
+    ["notifications", "userId"],
+    ["reports", "reporterId"],
+    ["gifts_sent", "senderId"],
+    ["gifts_sent", "receiverId"],
+    ["friend_requests", "fromUserId"],
+    ["friend_requests", "toUserId"],
+    ["friendRequests", "senderId"],
+    ["friendRequests", "receiverId"],
+    ["gameInvites", "senderId"],
+    ["gameInvites", "receiverId"],
+    ["sent_gifts", "senderId"],
+    ["sent_gifts", "receiverId"],
+    ["game_sessions", "userId"],
+    ["visitors", "userId"],
+  ];
+  for (const [collectionName, field] of userOwnedCollections) {
+    await deleteByField(collectionName, field);
+  }
+
+  const ownedRooms = await db.collection("rooms").where("ownerId", "==", uid).get();
+  for (const room of ownedRooms.docs) {
+    const members = await room.ref.collection("members").get();
+    const replacement = members.docs.find((member) => {
+      const data = member.data();
+      return member.id !== uid && data.uid !== uid && data.userId !== uid;
+    });
+    const replacementUid = replacement?.data().uid || replacement?.data().userId || replacement?.id;
+    await room.ref.update({
+      ownerId: replacementUid || admin.firestore.FieldValue.delete(),
+      ...(room.data().creatorId === uid ? {creatorId: replacementUid || admin.firestore.FieldValue.delete()} : {}),
+      admins: admin.firestore.FieldValue.arrayRemove(uid),
+      moderators: admin.firestore.FieldValue.arrayRemove(uid),
+    });
+  }
+
+  for (const field of ["admins", "moderators"]) {
+    const managedRooms = await db.collection("rooms").where(field, "array-contains", uid).get();
+    const batch = db.batch();
+    managedRooms.docs.forEach((room) => batch.update(room.ref, {
+      [field]: admin.firestore.FieldValue.arrayRemove(uid),
+    }));
+    if (!managedRooms.empty) await batch.commit();
+  }
+
+  let roomPage = await db.collection("rooms")
+    .orderBy(admin.firestore.FieldPath.documentId())
+    .limit(100)
+    .get();
+  while (!roomPage.empty) {
+    for (const room of roomPage.docs) {
+      const membershipRefs = [
+        "online_users",
+        "bans",
+        "members",
+        "fan_club",
+        "silenced",
+        "mic_requests",
+      ].map((collectionName) => room.ref.collection(collectionName).doc(uid));
+      const seatSnapshot = await room.ref.collection("mic_seats")
+        .where("userId", "==", uid)
+        .get();
+      await Promise.all([
+        ...membershipRefs.map((reference) => reference.delete()),
+        ...seatSnapshot.docs.map((seat) => seat.ref.delete()),
+        admin.database().ref(`rooms/${room.id}/online_users/${uid}`).remove(),
+      ]);
+    }
+    const lastRoom = roomPage.docs[roomPage.docs.length - 1];
+    roomPage = await db.collection("rooms")
+      .orderBy(admin.firestore.FieldPath.documentId())
+      .startAfter(lastRoom)
+      .limit(100)
+      .get();
+  }
+
+  const messageSnapshots = await db.collectionGroup("messages")
+    .where("senderId", "==", uid)
+    .get();
+  const roomChatSnapshots = await db.collectionGroup("chat")
+    .where("senderId", "==", uid)
+    .get();
+  for (const message of [...messageSnapshots.docs, ...roomChatSnapshots.docs]) {
+    const data = message.data();
+    for (const field of ["imageUrl", "videoUrl", "audioUrl", "fileUrl", "mediaUrl"]) {
+      addStoragePathFromUrl(data[field]);
+    }
+  }
+  await Promise.all([
+    ...messageSnapshots.docs.map((doc) => db.recursiveDelete(doc.ref)),
+    ...roomChatSnapshots.docs.map((doc) => db.recursiveDelete(doc.ref)),
+  ]);
+
+  for (const collectionName of [
+    "daily_tasks",
+    "daily_logins",
+    "user_devices",
+    "blocked_users",
+    "notifications",
+    "settings",
+    "social_points",
+    "challenge_logs",
+    "followers",
+    "follows",
+  ]) {
+    await db.recursiveDelete(db.collection(collectionName).doc(uid));
+  }
+
+  for (const field of ["friends", "followers", "following", "blockedUsers", "blockedUsersList"]) {
+    while (true) {
+      const references = await db.collection("users")
+        .where(field, "array-contains", uid)
+        .limit(200)
+        .get();
+      if (references.empty) break;
+      const batch = db.batch();
+      references.docs.forEach((doc) => batch.update(doc.ref, {
+        [field]: admin.firestore.FieldValue.arrayRemove(uid),
+      }));
+      await batch.commit();
+    }
+  }
+
+  const socialItemSnapshots = await db.collectionGroup("items")
+    .where("uid", "==", uid)
+    .get();
+  for (const item of socialItemSnapshots.docs) {
+    const aggregateRef = item.ref.parent.parent;
+    const aggregateCollection = aggregateRef?.parent.id;
+    if (!aggregateRef || !["followers", "follows"].includes(aggregateCollection ?? "")) continue;
+    await db.runTransaction(async (transaction) => {
+      const currentItem = await transaction.get(item.ref);
+      if (!currentItem.exists) return;
+      transaction.delete(item.ref);
+      transaction.set(aggregateRef, {
+        count: admin.firestore.FieldValue.increment(-1),
+      }, {merge: true});
+    });
+  }
+
+  const familyMemberships = await Promise.all([
+    db.collectionGroup("members").where("uid", "==", uid).get(),
+    db.collectionGroup("members").where("userId", "==", uid).get(),
+  ]);
+  const membershipRefs = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+  familyMemberships.flatMap((snapshot) => snapshot.docs).forEach((member) => membershipRefs.set(member.ref.path, member));
+  for (const member of membershipRefs.values()) {
+    const familyRef = member.ref.parent.parent;
+    await db.runTransaction(async (transaction) => {
+      const currentMember = await transaction.get(member.ref);
+      if (!currentMember.exists) return;
+      transaction.delete(member.ref);
+      if (familyRef) transaction.set(familyRef, {
+        memberCount: admin.firestore.FieldValue.increment(-1),
+      }, {merge: true});
+    });
+    if (!familyRef || member.ref.parent.id !== "members" ||
+      familyRef.parent.parent?.id !== "families") continue;
+    const family = await familyRef.get();
+    if (!family.exists || family.data()?.creatorId !== uid) continue;
+    const remaining = await familyRef.collection("members").limit(1).get();
+    const nextLeader = remaining.docs[0];
+    const nextUid = nextLeader?.data().uid || nextLeader?.data().userId || nextLeader?.id;
+    if (nextUid) {
+      await familyRef.update({creatorId: nextUid});
+    } else {
+      await db.recursiveDelete(familyRef);
+    }
+  }
+
+  const createdFamilies = await db.collection("families")
+    .where("creatorId", "==", uid)
+    .get();
+  for (const family of createdFamilies.docs) {
+    const remaining = await family.ref.collection("members").get();
+    const nextLeader = remaining.docs.find((member) => {
+      const data = member.data();
+      return member.id !== uid && data.uid !== uid && data.userId !== uid;
+    });
+    const nextUid = nextLeader?.data().uid || nextLeader?.data().userId || nextLeader?.id;
+    if (nextUid) {
+      await family.ref.update({creatorId: nextUid});
+    } else {
+      await db.recursiveDelete(family.ref);
+    }
+  }
+
+  await db.recursiveDelete(db.collection("users").doc(uid));
+  await db.recursiveDelete(db.collection("account_linking").doc(uid));
+  await db.recursiveDelete(db.collection("banned_accounts").doc(uid));
+
+  const bucket = admin.storage().bucket();
+  for (const path of storagePaths) await deleteStorageObject(bucket, path);
+  for (const prefix of [
+    `users/${uid}/`,
+    `user_uploads/${uid}/`,
+    `profile_images/${uid}/`,
+    `profile_pics/${uid}/`,
+    `stories/${uid}/`,
+    `posts/${uid}/`,
+    `daily_posts/${uid}/`,
+  ]) {
+    await deleteStorageFiles(bucket, prefix);
+  }
+
+  const [profileCoverFiles] = await bucket.getFiles({prefix: "profile_covers/"});
+  await Promise.all(profileCoverFiles
+    .filter((file) => file.name.split("/").pop()?.startsWith(`${uid}_`))
+    .map((file) => deleteStorageObject(bucket, file.name)));
+
+  const [voiceFiles] = await bucket.getFiles({prefix: "voice_bios/"});
+  await Promise.all(voiceFiles
+    .filter((file) => file.name.includes(`voice_${uid}_`))
+    .map((file) => deleteStorageObject(bucket, file.name)));
+
+  const [chatFiles] = await bucket.getFiles({prefix: "chats/"});
+  await Promise.all(chatFiles
+    .filter((file) => file.name.split("/").includes(uid))
+    .map((file) => deleteStorageObject(bucket, file.name)));
+
+  await admin.database().ref().update({
+    [`presence/${uid}`]: null,
+    [`status/${uid}`]: null,
+    [`users/${uid}`]: null,
+  });
+
+  try {
+    await admin.auth().deleteUser(uid);
+  } catch (error: any) {
+    if (error.code !== "auth/user-not-found") throw error;
+  }
+}
+
+export const deleteOwnAccount = functions
+  .runWith({timeoutSeconds: 540, memory: "1GB"})
+  .region("us-central1")
+  .https.onCall(async (_data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول");
+  }
+  const authTime = Number(context.auth.token.auth_time);
+  if (!isRecentAuthentication(authTime)) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "يرجى إعادة تسجيل الدخول للتأكد من هويتك قبل حذف الحساب",
+    );
+  }
+  await purgeUser(context.auth.uid);
+  return {success: true, message: "تم حذف الحساب وبياناته بالكامل"};
+  });
 
 // تصدير كافة وظائف الإشعارات من الملف الموحد
 export {
@@ -66,7 +666,6 @@ export {
   sendFollowNotification,
   sendStoryInteractionNotification,
   sendFamilyNotification,
-  sendTransferNotification,
   sendGameInviteNotification,
   sendFamilyWarNotification,
   sendFamilyVoteNotification,
@@ -81,20 +680,158 @@ export {
    ================================ */
 export const onUserCreated = functions.auth.user().onCreate(async (user) => {
   const uid = user.uid;
+  const creationTime = user.metadata.creationTime ? new Date(user.metadata.creationTime) : new Date();
+  const identifiers = collectBanIdentifiers(user, {});
+  const bannedIdentifierDocs = await Promise.all(
+    Object.entries(identifiers).map(([type, value]) =>
+      admin.firestore().collection("banned_identifiers").doc(identifierKey(type, value)).get()),
+  );
+  const isBanned = bannedIdentifierDocs.some((doc) => doc.exists && doc.data()?.active === true);
+  if (isBanned) await admin.auth().updateUser(uid, {disabled: true});
+
   const userData = {
     uid: uid,
     email: user.email ?? null,
     name: user.displayName ?? "مستخدم جديد",
     photo: user.photoURL ?? null,
     role: "user",
-    banned: false,
-    coins: 0,
-    gems: 0,
+    banned: isBanned,
+    isBanned,
+    banReason: isBanned ? "محاولة تسجيل بمعرّف محظور" : null,
+    stars: 0,
+    points: 0,
     level: 1,
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    cleanupAfter: admin.firestore.Timestamp.fromDate(new Date(creationTime.getTime() + 30 * 60 * 1000)),
   };
-  await admin.firestore().collection("users").doc(uid).set(userData);
+  const userRef = admin.firestore().collection("users").doc(uid);
+  await admin.firestore().runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(userRef);
+    transaction.set(
+      userRef,
+      mergeAuthCreatedUserData(userData, snapshot.data()),
+      {merge: true},
+    );
+  });
 });
+
+export const validateUserAge = functions.firestore.document("users/{uid}").onWrite(async (change, context) => {
+  const data = change.after.data();
+  if (!data || data.ageVerified !== true || !data.birthDate) return;
+  if (data.role !== "user") return;
+
+  const birthDate = data.birthDate.toDate ? data.birthDate.toDate() : new Date(data.birthDate);
+  const now = new Date();
+  let age = now.getUTCFullYear() - birthDate.getUTCFullYear();
+  if (now.getUTCMonth() < birthDate.getUTCMonth() ||
+      (now.getUTCMonth() === birthDate.getUTCMonth() && now.getUTCDate() < birthDate.getUTCDate())) {
+    age--;
+  }
+  if (age >= 13) return;
+
+  await admin.auth().updateUser(context.params.uid, {disabled: true});
+  await purgeUser(context.params.uid);
+});
+
+const serverUnsafeText = /(?:porn|pornhub|sex|nude|xxx|child\s*sex|إباحي|اباحي|عري|عارية|جنس|اغتصاب|استغلال\s*أطفال|استغلال\s*اطفال|تحرش|اتجار\s*بالبشر)/iu;
+
+async function moderateMessageCreate(
+  snapshot: FirebaseFirestore.DocumentSnapshot,
+  path: string,
+): Promise<void> {
+  const data = snapshot.data();
+  const text = typeof data?.text === "string" ? data.text : "";
+  if (!serverUnsafeText.test(text)) return;
+
+  await snapshot.ref.delete();
+  await admin.firestore().collection("reports").add({
+    reporterId: "system",
+    targetId: snapshot.id,
+    targetPath: path,
+    type: "message",
+    reason: "Automated safety moderation",
+    description: "Message removed by server-side content moderation.",
+    status: "new",
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
+export const moderatePrivateMessage = functions.firestore
+  .document("chatRooms/{roomId}/messages/{messageId}")
+  .onCreate((snapshot, context) => moderateMessageCreate(
+    snapshot,
+    `chatRooms/${context.params.roomId}/messages/${context.params.messageId}`,
+  ));
+
+export const moderateRoomMessage = functions.firestore
+  .document("rooms/{roomId}/chat/{messageId}")
+  .onCreate((snapshot, context) => moderateMessageCreate(
+    snapshot,
+    `rooms/${context.params.roomId}/chat/${context.params.messageId}`,
+  ));
+
+export const cleanupDuplicateAndUnverifiedUsers = onSchedule(
+  {schedule: "every 30 minutes", timeZone: "Asia/Baghdad", region: "us-central1"},
+  async () => {
+    const db = admin.firestore();
+    const users = await db.collection("users").get();
+    const records = new Map<string, {keys: string[]; authUser: admin.auth.UserRecord}>();
+
+    for (const doc of users.docs) {
+      const data = doc.data();
+      try {
+        const authUser = await admin.auth().getUser(doc.id);
+        const keys = await collectIdentityKeys(doc.id, data);
+        if (keys.length === 0) {
+          console.warn("Authenticated account has no linked identity; automatic deletion skipped", {uid: doc.id});
+          continue;
+        }
+        records.set(doc.id, {keys, authUser});
+      } catch (error: any) {
+        if (error.code === "auth/user-not-found" && data.cleanupAfter?.toMillis && data.cleanupAfter.toMillis() <= Date.now()) {
+          await purgeUser(doc.id);
+        }
+      }
+    }
+
+    const parent = new Map<string, string>();
+    const find = (uid: string): string => {
+      const root = parent.get(uid);
+      if (!root || root === uid) return root || uid;
+      const resolved = find(root);
+      parent.set(uid, resolved);
+      return resolved;
+    };
+    const union = (left: string, right: string) => {
+      parent.set(find(left), find(right));
+    };
+    const firstByKey = new Map<string, string>();
+
+    for (const [uid, record] of records) {
+      parent.set(uid, uid);
+      for (const key of record.keys) {
+        const first = firstByKey.get(key);
+        if (first) union(uid, first);
+        else firstByKey.set(key, uid);
+      }
+    }
+
+    const components = new Map<string, string[]>();
+    for (const uid of records.keys()) {
+      const root = find(uid);
+      components.set(root, [...(components.get(root) || []), uid]);
+    }
+
+    for (const component of components.values()) {
+      if (component.length > 1) {
+        console.warn("Duplicate account identities detected; automatic deletion skipped", {
+          accountCount: component.length,
+        });
+      }
+    }
+    return null;
+  },
+);
 
 /* ================================
    2️⃣ adminBanUser
@@ -102,19 +839,149 @@ export const onUserCreated = functions.auth.user().onCreate(async (user) => {
 export const adminBanUser = functions.region("us-central1").https.onCall(async (data, context) => {
   if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "المستخدم غير مسجل");
   const adminUid = context.auth.uid;
-  const adminDoc = await admin.firestore().collection("users").doc(adminUid).get();
-  if (!adminDoc.exists || adminDoc.data()?.role !== "admin") {
+  if (!(await isPrivilegedAdmin(adminUid))) {
     throw new functions.https.HttpsError("permission-denied", "ليس لديك صلاحية");
   }
   const {uid, reason} = data;
   if (!uid) throw new functions.https.HttpsError("invalid-argument", "uid مطلوب");
-  await admin.auth().updateUser(uid, {disabled: true});
-  await admin.firestore().collection("users").doc(uid).update({
-    banned: true,
-    banReason: reason || "بدون سبب",
-    bannedAt: admin.firestore.FieldValue.serverTimestamp(),
+  const db = admin.firestore();
+  const authUser = await admin.auth().getUser(uid);
+  const userRef = db.collection("users").doc(uid);
+  const userSnapshot = await userRef.get();
+  const identifiers = collectBanIdentifiers(authUser, userSnapshot.data() || {});
+  const batch = db.batch();
+  const bannedAt = admin.firestore.FieldValue.serverTimestamp();
+
+  for (const [type, value] of Object.entries(identifiers)) {
+    batch.set(db.collection("banned_identifiers").doc(identifierKey(type, value)), {
+      type,
+      value,
+      uid,
+      active: true,
+      bannedAt,
+      reason: reason || "حظر إداري",
+    });
+  }
+  batch.set(db.collection("banned_accounts").doc(uid), {
+    uid,
+    identifiers,
+    active: true,
+    bannedAt,
+    reason: reason || "حظر إداري",
   });
-  return {success: true, message: "تم حظر المستخدم"};
+  batch.set(userRef, {
+    banned: true,
+    isBanned: true,
+    banReason: reason || "حظر إداري",
+    bannedAt,
+  }, {merge: true});
+  await batch.commit();
+  await admin.auth().updateUser(uid, {disabled: true});
+  return {success: true, message: "تم حظر الحساب ومعرّفات تسجيل الدخول المرتبطة"};
+});
+
+export const searchUserByRoyalId = functions.region("us-central1").https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول للبحث عن المستخدمين");
+  }
+
+  const query = typeof data?.query === "string" ? data.query.trim() : "";
+  if (!query || query.length > 128) {
+    throw new functions.https.HttpsError("invalid-argument", "المعرّف غير صالح");
+  }
+
+  const db = admin.firestore();
+  const directMatch = await db.collection("users").doc(query).get();
+  let match = directMatch.exists ? directMatch : null;
+
+  if (!match) {
+    const identifiers = new Set([query, query.toUpperCase(), query.toLowerCase()]);
+    for (const identifier of identifiers) {
+      const byRoyalId = await db.collection("users")
+        .where("royalId", "==", identifier)
+        .limit(1)
+        .get();
+      if (!byRoyalId.empty) {
+        match = byRoyalId.docs[0];
+        break;
+      }
+
+      const byShortId = await db.collection("users")
+        .where("shortId", "==", identifier)
+        .limit(1)
+        .get();
+      if (!byShortId.empty) {
+        match = byShortId.docs[0];
+        break;
+      }
+    }
+  }
+
+  if (!match) return null;
+  const user = match.data() || {};
+  if (user.isBanned === true || user.banned === true || user.isActive === false) return null;
+
+  const requesterSnapshot = await db.collection("users").doc(context.auth.uid).get();
+  const requester = requesterSnapshot.data() || {};
+  const requesterBlocked = Array.isArray(requester.blockedUsers) ? requester.blockedUsers : [];
+  const targetBlocked = Array.isArray(user.blockedUsers) ? user.blockedUsers : [];
+  if (requesterBlocked.includes(match.id) || targetBlocked.includes(context.auth.uid)) return null;
+
+  const isFriend = Array.isArray(user.friends) && user.friends.includes(context.auth.uid);
+  if (user.isPrivate === true && !isFriend) return null;
+
+  const publicFields = [
+    "name", "displayName", "royalId", "shortId", "profilePic", "photo",
+    "bio", "country", "gender", "zodiac", "userLevel", "accountLevel",
+    "points", "stars", "charm", "contribution", "nobleLevel", "voiceBioUrl",
+    "honoraryTitle", "isOwner", "isAgent", "isVerified", "isPrivate", "isActive",
+    "currentFrame", "entryEffect", "profileCover", "chatBubble", "familyId",
+    "familyRole", "verificationColor", "activeBadge", "activeTitleId",
+    "activeTitleName", "activeTitleImageUrl", "activeVehicleUrl", "activeVehicleType",
+  ];
+  const profile: Record<string, unknown> = {};
+  for (const field of publicFields) {
+    if (user[field] !== undefined) profile[field] = user[field];
+  }
+  if (isFriend) profile.isPrivate = false;
+
+  return {uid: match.id, profile};
+});
+
+export const getMyBlockedUsers = functions.region("us-central1").https.onCall(async (_data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول");
+  }
+
+  const db = admin.firestore();
+  const userRef = db.collection("users").doc(context.auth.uid);
+  const [userSnapshot, blockedDocs] = await Promise.all([
+    userRef.get(),
+    userRef.collection("blockedUsers").get(),
+  ]);
+  const blockedIds = new Set<string>(blockedDocs.docs.map((doc) => doc.id));
+  const legacyIds = userSnapshot.data()?.blockedUsers;
+  if (Array.isArray(legacyIds)) {
+    for (const id of legacyIds) {
+      if (typeof id === "string" && id.trim()) blockedIds.add(id.trim());
+    }
+  }
+
+  const users = await Promise.all(
+    [...blockedIds].slice(0, 500).map(async (uid) => {
+      const snapshot = await db.collection("users").doc(uid).get();
+      const data = snapshot.data() || {};
+      return {
+        uid,
+        name: data.name || data.displayName || "مستخدم محذوف",
+        royalId: data.royalId || data.shortId || uid.substring(0, 8),
+        profilePic: data.profilePic || data.photo || "",
+        exists: snapshot.exists,
+      };
+    }),
+  );
+
+  return users;
 });
 
 /* ================================
@@ -123,17 +990,23 @@ export const adminBanUser = functions.region("us-central1").https.onCall(async (
 export const adminUnbanUser = functions.region("us-central1").https.onCall(async (data, context) => {
   if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "المستخدم غير مسجل");
   const adminUid = context.auth.uid;
-  const adminDoc = await admin.firestore().collection("users").doc(adminUid).get();
-  if (!adminDoc.exists || adminDoc.data()?.role !== "admin") {
+  if (!(await isPrivilegedAdmin(adminUid))) {
     throw new functions.https.HttpsError("permission-denied", "ليس لديك صلاحية");
   }
   const {uid} = data;
   if (!uid) throw new functions.https.HttpsError("invalid-argument", "uid مطلوب");
+  const db = admin.firestore();
+  const banRef = db.collection("banned_accounts").doc(uid);
+  const banSnapshot = await banRef.get();
+  const batch = db.batch();
+  const identifiers = banSnapshot.data()?.identifiers || {};
+  for (const [type, value] of Object.entries(identifiers)) {
+    batch.delete(db.collection("banned_identifiers").doc(identifierKey(type, value as string)));
+  }
+  batch.set(banRef, {active: false, unbannedAt: admin.firestore.FieldValue.serverTimestamp()}, {merge: true});
+  batch.set(db.collection("users").doc(uid), {banned: false, isBanned: false, unbannedAt: admin.firestore.FieldValue.serverTimestamp()}, {merge: true});
+  await batch.commit();
   await admin.auth().updateUser(uid, {disabled: false});
-  await admin.firestore().collection("users").doc(uid).update({
-    banned: false,
-    unbannedAt: admin.firestore.FieldValue.serverTimestamp(),
-  });
   return {success: true, message: "تم فك الحظر"};
 });
 
@@ -143,683 +1016,32 @@ export const adminUnbanUser = functions.region("us-central1").https.onCall(async
 export const adminDeleteUser = functions.region("us-central1").https.onCall(async (data, context) => {
   if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "المستخدم غير مسجل");
   const adminUid = context.auth.uid;
-  const adminDoc = await admin.firestore().collection("users").doc(adminUid).get();
-  if (!adminDoc.exists || adminDoc.data()?.role !== "admin") {
+  if (!(await isPrivilegedAdmin(adminUid))) {
     throw new functions.https.HttpsError("permission-denied", "ليس لديك صلاحية");
   }
-  const {uid} = data;
+  const uid = typeof data?.uid === "string" ? data.uid.trim() : "";
   if (!uid) throw new functions.https.HttpsError("invalid-argument", "uid مطلوب");
+  if (uid === adminUid) {
+    throw new functions.https.HttpsError("failed-precondition", "لا يمكن حذف حسابك من هذه الشاشة");
+  }
   
   try {
-    // حذف المستخدم من Firebase Auth
-    await admin.auth().deleteUser(uid);
-    return {success: true, message: "تم حذف المستخدم من Firebase Auth"};
+    await purgeUser(uid);
   } catch (error: any) {
-    // إذا كان المستخدم غير موجود في Auth، نرجع رسالة ولكن لا نوقف العملية
-    if (error.code === 'auth/user-not-found') {
-      console.log(`User ${uid} not found in Auth, but continuing with Firestore deletion`);
-      return {success: true, message: "المستخدم غير موجود في Auth، يمكن حذفه من Firestore"};
-    }
-    throw error;
+    console.error("adminDeleteUser cleanup failed", {uid, error});
+    throw new functions.https.HttpsError(
+      "internal",
+      `فشل تنظيف بيانات المستخدم: ${error?.message || "خطأ غير معروف"}`,
+    );
   }
+  await admin.firestore().collection("admin_logs").add({
+    type: "permanent_deletion",
+    adminId: adminUid,
+    targetUserId: uid,
+    timestamp: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  return {success: true, message: "تم حذف الحساب وبياناته بالكامل"};
 });
 
 // تصدير وظائف الستوري
 export {onStoryDelete, onNotificationCreate} from "./storyFunctions";
-
-
-/* ================================
-   5️⃣ checkExpiredHarvests (Scheduled)
-   ================================ */
-export const checkExpiredHarvests = onSchedule(
-  { schedule: "every 1 hours", region: "us-central1" },
-  async () => {
-    const now = admin.firestore.Timestamp.now();
-    const db = admin.firestore();
-
-    // استعلام عن كل عمليات المكافآت النشطة التي انتهى وقتها
-    const querySnapshot = await db
-      .collectionGroup("active_harvests")
-      .where("status", "==", "active")
-      .where("endTime", "<=", now)
-      .get();
-
-    if (querySnapshot.empty) {
-      console.log("No expired harvests to process.");
-      return null;
-    }
-
-    const promises = querySnapshot.docs.map(async (doc) => {
-      const harvest = doc.data();
-      const userId = doc.ref.parent.parent?.id;
-
-      if (!userId) return;
-
-      // ١. تحديث حالة المكافآت إلى "جاهز للاستلام" لتجنب إرسال إشعارات متكررة
-      await doc.ref.update({status: "ready_to_claim"});
-
-      // ٢. إرسال إشعار للمستخدم
-      const userDoc = await db.collection("users").doc(userId).get();
-      const fcmToken = userDoc.data()?.fcmToken;
-
-      if (fcmToken) {
-        await admin.messaging().send({
-          token: fcmToken,
-          notification: {
-            title: "🌟 مكافآتك جاهزة للاستلام!",
-            body: `انتهت مدة حصادك في "${harvest.packageName}". اضغط هنا لاستلام مكافآتك.`,
-          },
-          data: {
-            type: "harvest_ready",
-            screen: "/harvest", // لتوجيه المستخدم للصفحة عند الضغط
-          },
-        });
-      }
-    });
-
-    await Promise.all(promises);
-    console.log(`Processed and sent notifications for ${querySnapshot.size} harvests.`);
-    return null;
-  }
-);
-
-/* ================================
-   7️⃣ activateDailyRewards (Scheduled)
-   ================================ */
-export const activateDailyRewards = onSchedule(
-  { schedule: "0 6 * * *", timeZone: "Asia/Baghdad", region: "us-central1" },
-  async () => {
-    const db = admin.firestore();
-    const now = admin.firestore.Timestamp.now();
-    console.log("Activating daily rewards for all users...");
-
-    try {
-      // جلب جميع المستخدمين الذين لديهم باقات نشطة
-      const activeRewardsSnapshot = await db
-        .collectionGroup("active_rewards")
-        .where("status", "==", "active")
-        .get();
-
-      if (activeRewardsSnapshot.empty) {
-        console.log("No active rewards found.");
-        return null;
-      }
-
-      console.log(`Found ${activeRewardsSnapshot.size} active rewards to process.`);
-
-      const promises = activeRewardsSnapshot.docs.map(async (doc) => {
-        const reward = doc.data();
-        const userId = doc.ref.parent.parent?.id;
-
-        if (!userId) {
-          console.log(`Skipping reward ${doc.id}: No userId found`);
-          return;
-        }
-
-        const lastRewardDate = reward.lastRewardDate ?
-          reward.lastRewardDate.toDate() : null;
-        const dailyReward = reward.dailyReward || 0;
-        const packageName = reward.packageName || "Unknown";
-
-        // التحقق من مرور 24 ساعة منذ آخر مكافأه
-        if (lastRewardDate) {
-          const nextAvailable = new Date(lastRewardDate.getTime() + 24 * 60 * 60 * 1000);
-          if (now.toDate() < nextAvailable) {
-            console.log(`Skipping reward ${doc.id} for user ${userId}: Not yet 24 hours since last harvest`);
-            return;
-          }
-        }
-
-        // تحديث وقت آخر مكافأه
-        await doc.ref.update({
-          lastRewardDate: now,
-          updated_at: now,
-        });
-
-        // إضافة الجواهر اليومية للمحفظة
-        const userRef = db.collection("users").doc(userId);
-        await userRef.update({
-          rewards_wallet_gems: admin.firestore.FieldValue.increment(dailyReward),
-          harvest_wallet: admin.firestore.FieldValue.increment(dailyReward),
-        });
-
-        // تسجيل العملية في السجل اليومي
-        const logRef = userRef.collection("harvest_daily_logs").doc();
-        await logRef.set({
-          id: logRef.id,
-          rewardId: doc.id,
-          packageName: packageName,
-          amount: dailyReward,
-          currency: "gems",
-          timestamp: now,
-          type: "daily_claim_auto",
-        });
-
-        console.log(`Auto-harvested ${dailyReward} gems for user ${userId} from package ${packageName}`);
-
-        // إرسال إشعار للمستخدم
-        const userDoc = await userRef.get();
-        const fcmToken = userDoc.data()?.fcmToken;
-
-        if (fcmToken) {
-          await admin.messaging().send({
-            token: fcmToken,
-            notification: {
-              title: "🎁 حصاد تلقائي!",
-              body: `تم حصاد ${dailyReward} جوهرة تلقائياً من باقة ${packageName}`,
-            },
-            data: {
-              type: "auto_harvest",
-              rewardId: doc.id,
-            },
-          });
-        }
-      });
-
-      await Promise.all(promises);
-      console.log(`Successfully processed ${activeRewardsSnapshot.size} rewards.`);
-      return null;
-    } catch (error) {
-      console.error("Error activating daily rewards:", error);
-      return null;
-    }
-  }
-);
-
-/* ================================
-   8️⃣ finalizeExpiredPackages (Scheduled)
-   ================================ */
-export const finalizeExpiredPackages = onSchedule(
-  { schedule: "0 7 * * *", timeZone: "Asia/Baghdad", region: "us-central1" },
-  async () => {
-    const db = admin.firestore();
-    const now = admin.firestore.Timestamp.now();
-    console.log("Finalizing expired packages after 31 days...");
-
-    try {
-      // جلب جميع الباقات النشطة التي مر عليها 31 يوم
-      const activeRewardsSnapshot = await db
-        .collectionGroup("active_rewards")
-        .where("status", "==", "active")
-        .get();
-
-      if (activeRewardsSnapshot.empty) {
-        console.log("No active rewards found.");
-        return null;
-      }
-
-      console.log(`Found ${activeRewardsSnapshot.size} active rewards to check for finalization.`);
-
-      const promises = activeRewardsSnapshot.docs.map(async (doc) => {
-        const reward = doc.data();
-        const userId = doc.ref.parent.parent?.id;
-
-        if (!userId) {
-          console.log(`Skipping reward ${doc.id}: No userId found`);
-          return;
-        }
-
-        const startTime = reward.startTime ? reward.startTime.toDate() : new Date();
-        const expiryThreshold = new Date(startTime.getTime() + 31 * 24 * 60 * 60 * 1000); // 31 days
-
-        if (now.toDate() < expiryThreshold) {
-          console.log(`Skipping reward ${doc.id}: Not yet 31 days since start`);
-          return;
-        }
-
-        // حساب النجوم المستحقة
-        let starsAmount = 0;
-        const packageSnapshot = await db
-          .collection("reward_packages")
-          .where("name", "==", reward.packageName)
-          .limit(1)
-          .get();
-
-        if (packageSnapshot.docs.length > 0) {
-          const pkg = packageSnapshot.docs[0].data();
-          starsAmount = pkg.conversion_stars || 0;
-        } else {
-          // نسبة افتراضية (رأس المال + 5% ربح)
-          const conversionRate = 105000 / 40400;
-          starsAmount = (reward.totalReward || 0) * conversionRate;
-        }
-
-        // تحديث المحفظة (إضافة النجوم)
-        const userRef = db.collection("users").doc(userId);
-        const userDoc = await userRef.get();
-        const userData = userDoc.data();
-
-        if (userData) {
-          const currentStars = userData.rewards_wallet_stars || userData.harvest_stars_wallet || 0;
-          await userRef.update({
-            rewards_wallet_stars: currentStars + starsAmount,
-            harvest_stars_wallet: currentStars + starsAmount,
-          });
-        }
-
-        // أرشفة الباقة
-        const completedRef = userRef.collection("completed_rewards").doc(doc.id);
-        await completedRef.set({
-          ...reward,
-          status: "finalized_and_converted",
-          finalStarsAwarded: starsAmount,
-          finalizedAt: now,
-        });
-
-        // حذف من النشط
-        await doc.ref.delete();
-
-        console.log(`Finalized package ${reward.packageName} for user ${userId}, awarded ${starsAmount} stars`);
-
-        // إرسال إشعار
-        const fcmToken = userData?.fcmToken;
-        if (fcmToken) {
-          await admin.messaging().send({
-            token: fcmToken,
-            notification: {
-              title: "👑 اكتمال دورة الباقة",
-              body: `تم تحويل باقة ${reward.packageName} بنجاح وإضافة ${starsAmount} نجمة لمحفظتك.`,
-            },
-            data: {
-              type: "package_finalized",
-              rewardId: doc.id,
-            },
-          });
-        }
-      });
-
-      await Promise.all(promises);
-      console.log("Successfully processed package finalization.");
-      return null;
-    } catch (error) {
-      console.error("Error finalizing expired packages:", error);
-      return null;
-    }
-  });
-/* ================================
-   9️⃣ sendHarvestReminders (Scheduled)
-   ================================ */
-export const sendHarvestReminders = onSchedule(
-  { schedule: "0 */4 * * *", timeZone: "Asia/Baghdad", region: "us-central1" },
-  async () => {
-    const db = admin.firestore();
-    const now = admin.firestore.Timestamp.now();
-    console.log("Sending harvest reminders...");
-
-    try {
-      // جلب جميع الباقات النشطة
-      const activeRewardsSnapshot = await db
-        .collectionGroup("active_rewards")
-        .where("status", "==", "active")
-        .get();
-
-      if (activeRewardsSnapshot.empty) {
-        console.log("No active rewards found.");
-        return null;
-      }
-
-      const promises = activeRewardsSnapshot.docs.map(async (doc) => {
-        const reward = doc.data();
-        const userId = doc.ref.parent.parent?.id;
-
-        if (!userId) return;
-
-        const lastRewardDate = reward.lastRewardDate ?
-          reward.lastRewardDate.toDate() : null;
-
-        if (!lastRewardDate) return; // لم يحصد بعد
-
-        const hoursSinceLastHarvest = (now.toDate().getTime() - lastRewardDate.getTime()) / (1000 * 60 * 60);
-
-        // إرسال تذكير إذا مرت 20 ساعة أو أكثر
-        if (hoursSinceLastHarvest >= 20 && hoursSinceLastHarvest < 24) {
-          const userDoc = await db.collection("users").doc(userId).get();
-          const fcmToken = userDoc.data()?.fcmToken;
-
-          if (fcmToken) {
-            await admin.messaging().send({
-              token: fcmToken,
-              notification: {
-                title: "⏰ مكافأتك جاهزة!",
-                body: `يمكنك حصاد مكافآتك من باقة ${reward.packageName} قريباً. لا تفوت فرصتك!`,
-              },
-              data: {
-                type: "harvest_reminder",
-                rewardId: doc.id,
-              },
-            });
-          }
-        }
-      });
-
-      await Promise.all(promises);
-      console.log("Harvest reminders sent successfully.");
-      return null;
-    } catch (error) {
-      console.error("Error sending harvest reminders:", error);
-      return null;
-    }
-  });
-
-/* ================================
-   
-10 sendPackageExpiryWarnings (Scheduled)
-   ================================ */
-export const sendPackageExpiryWarnings = functions.pubsub
-  .schedule("0 9 * * *") // يومياً الساعة 9 صباحاً
-  .timeZone("Asia/Baghdad")
-  .onRun(async () => {
-    const db = admin.firestore();
-    const now = admin.firestore.Timestamp.now();
-    console.log("Sending package expiry warnings...");
-
-    try {
-      // جلب جميع الباقات النشطة
-      const activeRewardsSnapshot = await db
-        .collectionGroup("active_rewards")
-        .where("status", "==", "active")
-        .get();
-
-      if (activeRewardsSnapshot.empty) {
-        console.log("No active rewards found.");
-        return null;
-      }
-
-      const promises = activeRewardsSnapshot.docs.map(async (doc) => {
-        const reward = doc.data();
-        const userId = doc.ref.parent.parent?.id;
-
-        if (!userId) return;
-
-        const endTime = reward.endTime ? reward.endTime.toDate() : new Date();
-        const daysUntilExpiry = Math.ceil((endTime.getTime() - now.toDate().getTime()) / (1000 * 60 * 60 * 24));
-
-        // إرسال تحذير إذا بقي 3 أيام أو أقل
-        if (daysUntilExpiry <= 3 && daysUntilExpiry > 0) {
-          const userDoc = await db.collection("users").doc(userId).get();
-          const fcmToken = userDoc.data()?.fcmToken;
-
-          if (fcmToken) {
-            await admin.messaging().send({
-              token: fcmToken,
-              notification: {
-                title: "⚠️ باقتك تنتهي قريباً!",
-                body: `باقة ${reward.packageName} ستنتهي خلال ${daysUntilExpiry} أيام. احصد مكافآتك الآن!`,
-              },
-              data: {
-                type: "package_expiry_warning",
-                rewardId: doc.id,
-                daysLeft: daysUntilExpiry.toString(),
-              },
-            });
-          }
-        }
-      });
-
-      await Promise.all(promises);
-      console.log("Package expiry warnings sent successfully.");
-      return null;
-    } catch (error) {
-      console.error("Error sending package expiry warnings:", error);
-      return null;
-    }
-  }
-);
-
-/* ================================
-   11 onHarvestListingCreated (Alert System)
-   ================================ */
-export const onHarvestListingCreated = functions.firestore
-  .document("harvest_listings/{listingId}")
-  .onCreate(async (snapshot, context) => {
-    const listing = snapshot.data();
-    if (!listing || listing.status !== "active") return null;
-
-    const db = admin.firestore();
-
-    // البحث عن التنبيهات المطابقة لنوع الباقة والسعر والعملة
-    const alertsSnapshot = await db.collection("harvest_market_alerts")
-      .where("packageName", "==", listing.packageName)
-      .where("currency", "==", listing.currency)
-      .where("maxPrice", ">=", listing.askingPrice)
-      .get();
-
-    if (alertsSnapshot.empty) return null;
-
-    const promises = alertsSnapshot.docs.map(async (alertDoc) => {
-      const alert = alertDoc.data();
-
-      // لا ترسل إشعاراً لصاحب العرض نفسه
-      if (alert.userId === listing.sellerId) return null;
-
-      const userDoc = await db.collection("users").doc(alert.userId).get();
-      const userData = userDoc.data();
-
-      if (!userData || !userData.fcmToken) return null;
-
-      const message: admin.messaging.Message = {
-        token: userData.fcmToken,
-        notification: {
-          title: "باقة متاحة تهمك! 🔔",
-          body: `توفرت باقة ${listing.packageType} بسعر ${listing.askingPrice} ${listing.currency}`,
-        },
-        data: {
-          type: "marketplace_alert",
-          listingId: context.params.listingId,
-        },
-      };
-
-      await admin.messaging().send(message);
-
-      // حذف التنبيه تلقائياً بعد إرسال أول إشعار مطابق لتقليل الإزعاج
-      return alertDoc.ref.delete();
-    });
-
-    return Promise.all(promises);
-  });
-
-/* ================================
-   12 endExpiredFamilyWars (Scheduled)
-   ================================ */
-export const endExpiredFamilyWars = functions.pubsub
-  .schedule("every 1 minutes")
-  .timeZone("Asia/Baghdad")
-  .onRun(async () => {
-    const db = admin.firestore();
-    const now = admin.firestore.Timestamp.now();
-    console.log("Checking for expired family wars...");
-
-    try {
-      // جلب جميع الحروب النشطة التي انتهى وقتها
-      const warsSnapshot = await db
-        .collection("family_wars")
-        .where("status", "==", "active")
-        .where("endTime", "<=", now)
-        .get();
-
-      if (warsSnapshot.empty) {
-        console.log("No expired wars found.");
-        return null;
-      }
-
-      console.log(`Found ${warsSnapshot.size} expired wars to process.`);
-
-      const promises = warsSnapshot.docs.map(async (doc) => {
-        const war = doc.data();
-        const warId = doc.id;
-
-        const challengerPoints = war.challengerPoints || 0;
-        const targetPoints = war.targetPoints || 0;
-        const challengerId = war.challengerId;
-        const targetId = war.targetId;
-        const rewards = war.rewards || {};
-
-        let winnerId: string | null = null;
-
-        // تحديد الفائز بناءً على النقاط
-        if (challengerPoints > targetPoints) {
-          winnerId = challengerId;
-        } else if (targetPoints > challengerPoints) {
-          winnerId = targetId;
-        }
-
-        await db.runTransaction(async (transaction) => {
-          if (winnerId) {
-            const loserId = winnerId === challengerId ? targetId : challengerId;
-
-            // توزيع المكافآت للفائز
-            const winnerRef = db.collection("families").doc(winnerId);
-            transaction.update(winnerRef, {
-              warWins: admin.firestore.FieldValue.increment(1),
-              warExp: admin.firestore.FieldValue.increment(100),
-              warPoints: admin.firestore.FieldValue.increment(100),
-              familyGems: admin.firestore.FieldValue.increment(rewards.winnerGems || 500),
-              familyCoins: admin.firestore.FieldValue.increment(rewards.winnerStars || 2500),
-              currentWarId: null,
-            });
-
-            // توزيع مكافآت الخاسر
-            const loserRef = db.collection("families").doc(loserId);
-            transaction.update(loserRef, {
-              warLosses: admin.firestore.FieldValue.increment(1),
-              familyGems: admin.firestore.FieldValue.increment(rewards.loserGems || 100),
-              familyCoins: admin.firestore.FieldValue.increment(rewards.loserStars || 500),
-              currentWarId: null,
-            });
-
-            // منح شارة الحرب للفائز
-            if (rewards.badge) {
-              transaction.set(
-                winnerRef.collection("badges").doc(rewards.badge),
-                {
-                  badgeId: rewards.badge,
-                  awardedAt: admin.firestore.FieldValue.serverTimestamp(),
-                  type: "war_reward",
-                  warId: warId,
-                }
-              );
-            }
-          } else {
-            // تعادل
-            transaction.update(db.collection("families").doc(challengerId), {
-              familyGems: admin.firestore.FieldValue.increment(200),
-              familyCoins: admin.firestore.FieldValue.increment(1000),
-              currentWarId: null,
-            });
-            transaction.update(db.collection("families").doc(targetId), {
-              familyGems: admin.firestore.FieldValue.increment(200),
-              familyCoins: admin.firestore.FieldValue.increment(1000),
-              currentWarId: null,
-            });
-          }
-
-          // تحديث حالة الحرب
-          transaction.update(doc.ref, {
-            status: "completed",
-            winnerId: winnerId,
-            completedAt: admin.firestore.FieldValue.serverTimestamp(),
-          });
-        });
-
-        console.log(`War ${warId} ended. Winner: ${winnerId || "Draw"}`);
-      });
-
-      await Promise.all(promises);
-      console.log(`Successfully processed ${warsSnapshot.size} expired wars.`);
-      return null;
-    } catch (error) {
-      console.error("Error ending expired family wars:", error);
-      return null;
-    }
-  }
-);
-
-/* ================================
-   13 updateMemberRanksDaily (Scheduled)
-   ================================ */
-export const updateMemberRanksDaily = functions.pubsub
-  .schedule("0 0 * * *") // يومياً منتصف الليل
-  .timeZone("Asia/Baghdad")
-  .onRun(async () => {
-    const db = admin.firestore();
-    console.log("Updating member ranks for all families...");
-
-    try {
-      // جلب جميع العائلات
-      const familiesSnapshot = await db.collection("families").get();
-
-      if (familiesSnapshot.empty) {
-        console.log("No families found.");
-        return null;
-      }
-
-      console.log(`Found ${familiesSnapshot.size} families to process.`);
-
-      // تعريف الرتب الافتراضية
-      const defaultRanks = [
-        {id: "bronze", requiredPoints: 0},
-        {id: "silver", requiredPoints: 500},
-        {id: "gold", requiredPoints: 1500},
-        {id: "platinum", requiredPoints: 3000},
-        {id: "diamond", requiredPoints: 5000},
-        {id: "royal", requiredPoints: 10000},
-      ];
-
-      const promises = familiesSnapshot.docs.map(async (familyDoc) => {
-        const familyId = familyDoc.id;
-        const familyName = familyDoc.data()?.name || "Unknown";
-
-        // جلب جميع أعضاء العائلة
-        const membersSnapshot = await db
-          .collection("families")
-          .doc(familyId)
-          .collection("members")
-          .get();
-
-        if (membersSnapshot.empty) return;
-
-        const memberPromises = membersSnapshot.docs.map(async (memberDoc) => {
-          const memberData = memberDoc.data();
-          const userId = memberDoc.id;
-          const contributionPoints = memberData.contributionPoints || 0;
-          const currentRankId = memberData.rankId || "bronze";
-
-          // تحديد الرتبة المناسبة بناءً على النقاط
-          let newRank = defaultRanks[0];
-          for (const rank of defaultRanks) {
-            if (contributionPoints >= rank.requiredPoints) {
-              newRank = rank;
-            } else {
-              break;
-            }
-          }
-
-          // تحديث الرتبة إذا تغيرت
-          if (newRank.id !== currentRankId) {
-            await db
-              .collection("families")
-              .doc(familyId)
-              .collection("members")
-              .doc(userId)
-              .update({
-                rankId: newRank.id,
-                rankLevel: defaultRanks.findIndex((r) => r.id === newRank.id) + 1,
-                rankUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-              });
-
-            console.log(`Updated rank for user ${userId} in family ${familyName}: ${currentRankId} -> ${newRank.id}`);
-          }
-        });
-
-        await Promise.all(memberPromises);
-      });
-
-      await Promise.all(promises);
-      console.log("Successfully updated member ranks for all families.");
-      return null;
-    } catch (error) {
-      console.error("Error updating member ranks:", error);
-      return null;
-    }
-  }
-);

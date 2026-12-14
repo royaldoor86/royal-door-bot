@@ -13,12 +13,15 @@ import '../core/constants/countries.dart';
 import '../core/constants/otp_error_codes.dart';
 import 'user_bootstrap_service.dart';
 import 'fcm_service.dart';
+import 'account_linking_service.dart';
+import 'ad_manager.dart';
 
 /// استثناء OTP محسّن مع دعم الدول
 class OTPException implements Exception {
   final String message;
   final String? code;
   final String? countryCode;
+  final String? details;
   final dynamic originalError;
   final StackTrace? stackTrace;
 
@@ -26,6 +29,7 @@ class OTPException implements Exception {
     this.message, {
     this.code,
     this.countryCode,
+    this.details,
     this.originalError,
     this.stackTrace,
   });
@@ -130,7 +134,7 @@ class AuthService {
   final FirestoreService _firestoreService = FirestoreService();
   final GoogleSignIn _googleSignIn = GoogleSignIn(
     clientId: kIsWeb 
-        ? '836724893984-vrm9mb2pkqjkeri25n5218vrss5dlste.apps.googleusercontent.com' 
+        ? '836724893984-2f36ur8vnm80b16b5gio6no3rtc3p756.apps.googleusercontent.com' 
         : null,
   );
   late FirebaseFunctions _functions;
@@ -140,6 +144,8 @@ class AuthService {
   int _remainingSeconds = 0;
   String? _currentCountryCode;
   String? _currentPhoneNumber;
+  String? _currentVerificationId;
+  int? _forceResendingToken;
   int _verifyAttempts = 0;
   int _maxVerifyAttempts = 5;
   DateTime? _lastOTPSendTime;
@@ -194,6 +200,8 @@ class AuthService {
       await _googleSignIn.signOut();
       await FacebookAuth.instance.logOut();
       await _auth.signOut();
+      // إعادة تعيين AdManager للمستخدم الجديد
+      AdManager().reset();
     } catch (e) {
       debugPrint("SignOut Error: $e");
     }
@@ -202,6 +210,34 @@ class AuthService {
   Future<User?> registerWithEmail(
       String email, String password, String name) async {
     try {
+      // التحقق من صحة البريد الإلكتروني
+      final isValid = await AccountLinkingService.validateAuthProvider(
+        providerType: 'email',
+        email: email,
+      );
+      
+      if (!isValid) {
+        debugPrint("❌ البريد الإلكتروني غير صالح");
+        return null;
+      }
+
+      // التحقق من وجود حساب وهمي
+      final isFake = await AccountLinkingService.isFakeAccount(email: email);
+      if (isFake) {
+        debugPrint("❌ الحساب محظور أو وهمي");
+        return null;
+      }
+
+      // التحقق من وجود حساب موحد بالبريد الإلكتروني
+      final existingAccountId = await AccountLinkingService.getUnifiedAccountId(
+        email: email,
+      );
+
+      if (existingAccountId != null) {
+        debugPrint("⚠️ البريد الإلكتروني مسجل مسبقاً في حساب موحد");
+        return null;
+      }
+
       final result = await _auth.createUserWithEmailAndPassword(
           email: email, password: password);
       final user = result.user;
@@ -211,6 +247,17 @@ class AuthService {
         final newUser = UserModel(
             uid: user.uid, royalId: randomRoyalId, name: name, email: email);
         await _firestoreService.saveUser(newUser);
+        
+        // معالجة توحيد الحسابات
+        await AccountLinkingService.handleSignInAndLinkAccounts(
+          email: email,
+          provider: 'email',
+          providerDetails: {
+            'displayName': name,
+            'providerId': 'password',
+          },
+        );
+        
         await UserBootstrapService.bootstrapUser();
         await FcmService.registerTokenForCurrentUser();
       }
@@ -233,101 +280,84 @@ class AuthService {
         final user = await _handleRedirectResult();
         if (user != null) {
           debugPrint("✅✅✅ Google Sign In successful from redirect: ${user.email}");
-          debugPrint("✅ User UID: ${user.uid}");
-          debugPrint("✅ User display name: ${user.displayName}");
+          
+          // معالجة توحيد الحسابات
+          await AccountLinkingService.handleSignInAndLinkAccounts(
+            email: user.email,
+            provider: 'google',
+            providerDetails: {
+              'displayName': user.displayName,
+              'photoURL': user.photoURL,
+              'providerId': 'google.com',
+            },
+          );
+          
           await UserBootstrapService.bootstrapUser();
           await FcmService.registerTokenForCurrentUser();
           return null;
         }
-        debugPrint('ℹ️ No redirect result found, attempting popup...');
         
-        // On web, use popup first (works better in most browsers)
         GoogleAuthProvider googleProvider = GoogleAuthProvider();
         googleProvider.addScope('email');
         googleProvider.addScope('profile');
         
-        debugPrint("🚀🚀🚀 Attempting Google Sign In with popup...");
-        debugPrint("🔍 Current URL: ${Uri.base}");
-        debugPrint("🔍 Firebase Auth current user: ${FirebaseAuth.instance.currentUser}");
-        debugPrint("🔍 Provider scopes: email, profile");
-        
         try {
-          debugPrint('⏳ Calling signInWithPopup...');
           final userCredential = await _auth.signInWithPopup(googleProvider);
-          debugPrint("✅✅✅ Google Sign In successful with popup: ${userCredential.user?.email}");
-          debugPrint("✅ User UID: ${userCredential.user?.uid}");
-          debugPrint("✅ User display name: ${userCredential.user?.displayName}");
-          debugPrint("✅ User photo URL: ${userCredential.user?.photoURL}");
-          debugPrint("✅ Credential provider: ${userCredential.credential?.providerId}");
-          debugPrint("✅ Credential sign-in method: ${userCredential.credential?.signInMethod}");
-          await UserBootstrapService.bootstrapUser();
-          await FcmService.registerTokenForCurrentUser();
-          debugPrint('✅✅✅ User bootstrap and FCM registration completed');
-          return null;
-        } catch (popupError) {
-          debugPrint("❌❌❌ Popup failed: $popupError");
-          debugPrint("❌ Popup error type: ${popupError.runtimeType}");
-          debugPrint("❌ Popup error code: ${popupError is FirebaseAuthException ? (popupError).code : 'N/A'}");
-          debugPrint("❌ Popup error message: ${popupError is FirebaseAuthException ? (popupError).message : popupError.toString()}");
-          
-          // Fallback to redirect if popup fails
-          try {
-            debugPrint("🔄🔄🔄 Trying redirect as fallback...");
-            debugPrint("⏳ Calling signInWithRedirect...");
-            await _auth.signInWithRedirect(googleProvider);
-            debugPrint("✅ Google Sign In redirect initiated - page will reload");
-            return null; // Page will redirect
-          } catch (redirectError) {
-            debugPrint("❌❌❌ Redirect also failed: $redirectError");
-            debugPrint("❌ Redirect error type: ${redirectError.runtimeType}");
-            debugPrint("❌ Redirect error code: ${redirectError is FirebaseAuthException ? (redirectError).code : 'N/A'}");
-            debugPrint("❌ Redirect error message: ${redirectError is FirebaseAuthException ? (redirectError).message : redirectError.toString()}");
-            return "فشل تسجيل الدخول بـ Google. تأكد من إضافة النطاق في Firebase Console.";
+          if (userCredential.user != null) {
+            await AccountLinkingService.handleSignInAndLinkAccounts(
+              email: userCredential.user?.email,
+              provider: 'google',
+              providerDetails: {
+                'displayName': userCredential.user?.displayName,
+                'photoURL': userCredential.user?.photoURL,
+                'providerId': 'google.com',
+              },
+            );
+            await UserBootstrapService.bootstrapUser();
+            await FcmService.registerTokenForCurrentUser();
+            return null;
           }
+          return "فشل تسجيل الدخول";
+        } catch (popupError) {
+          debugPrint("❌ Popup failed, trying redirect...");
+          await _auth.signInWithRedirect(googleProvider);
+          return null;
         }
       } else {
-        // On mobile, use the standard signIn method
         debugPrint("📱 Mobile platform detected");
-        debugPrint("🚀🚀🚀 Mobile Google Sign In");
-        debugPrint("🔄 Signing out from previous Google session...");
-        await _googleSignIn.signOut();
-        debugPrint("⏳ Calling GoogleSignIn.signIn()...");
+        // Fix: Don't hang on signOut if it fails
+        try {
+          await _googleSignIn.signOut();
+        } catch (_) {}
+
         final googleUser = await _googleSignIn.signIn();
-        debugPrint("📝 Google user: ${googleUser?.id}");
-        debugPrint("📝 Google user email: ${googleUser?.email}");
-        debugPrint("📝 Google user display name: ${googleUser?.displayName}");
-        if (googleUser == null) {
-          debugPrint("⚠️ Google user cancelled sign in");
-          return "CANCELLED";
-        }
-        debugPrint("⏳ Getting Google authentication tokens...");
+        if (googleUser == null) return "CANCELLED";
+
         final googleAuth = await googleUser.authentication;
-        debugPrint("📝 Google auth - accessToken: ${googleAuth.accessToken != null}, idToken: ${googleAuth.idToken != null}");
-        debugPrint("📝 Access token length: ${googleAuth.accessToken?.length}");
-        debugPrint("📝 ID token length: ${googleAuth.idToken?.length}");
-        debugPrint("⏳ Creating Firebase credential...");
         final credential = GoogleAuthProvider.credential(
             accessToken: googleAuth.accessToken, idToken: googleAuth.idToken);
-        debugPrint("⏳ Signing in with Firebase credential...");
+        
         await _auth.signInWithCredential(credential);
-        debugPrint("✅✅✅ Firebase sign in successful");
-        debugPrint("✅ Current user: ${FirebaseAuth.instance.currentUser?.email}");
-        debugPrint("✅ Current user UID: ${FirebaseAuth.instance.currentUser?.uid}");
+        
+        if (_auth.currentUser != null) {
+          await AccountLinkingService.handleSignInAndLinkAccounts(
+            email: _auth.currentUser?.email,
+            provider: 'google',
+            providerDetails: {
+              'displayName': _auth.currentUser?.displayName,
+              'photoURL': _auth.currentUser?.photoURL,
+              'providerId': 'google.com',
+            },
+          );
+        }
+        
         await UserBootstrapService.bootstrapUser();
         await FcmService.registerTokenForCurrentUser();
-        debugPrint('✅✅✅ User bootstrap and FCM registration completed');
         return null;
       }
     } catch (e) {
-      debugPrint("❌❌❌ Google Sign In Error: $e");
-      debugPrint("❌ Error type: ${e.runtimeType}");
-      debugPrint("❌ Error stack trace: ${StackTrace.current}");
-      if (e is FirebaseAuthException) {
-        debugPrint("❌ Firebase Auth error code: ${e.code}");
-        debugPrint("❌ Firebase Auth error message: ${e.message}");
-        debugPrint("❌ Firebase Auth error email: ${e.email}");
-      }
-      return e.toString();
+      debugPrint("❌ Google Sign In Error: $e");
+      return "فشل تسجيل الدخول بـ Google: ${e.toString()}";
     }
   }
 
@@ -346,19 +376,6 @@ class AuthService {
     }
   }
 
-  /// Check if running in Telegram Mini App
-  bool _isTelegramMiniApp() {
-    if (!kIsWeb) return false;
-    try {
-      final uri = Uri.base;
-      return uri.queryParameters.containsKey('tgWebAppData') || 
-             uri.queryParameters.containsKey('user') ||
-             uri.queryParameters.containsKey('query_id');
-    } catch (e) {
-      return false;
-    }
-  }
-
   Future<String?> loginWithFacebook() async {
     try {
       debugPrint('🚀 loginWithFacebook - Platform: ${kIsWeb ? "Web" : "Mobile"}');
@@ -368,6 +385,18 @@ class AuthService {
         final user = await _handleRedirectResult();
         if (user != null) {
           debugPrint("✅ Facebook Sign In successful from redirect: ${user.email}");
+          
+          // معالجة توحيد الحسابات
+          await AccountLinkingService.handleSignInAndLinkAccounts(
+            email: user.email,
+            provider: 'facebook',
+            providerDetails: {
+              'displayName': user.displayName,
+              'photoURL': user.photoURL,
+              'providerId': 'facebook.com',
+            },
+          );
+          
           await UserBootstrapService.bootstrapUser();
           await FcmService.registerTokenForCurrentUser();
           return null;
@@ -385,6 +414,18 @@ class AuthService {
           final userCredential = await _auth.signInWithPopup(facebookProvider);
           debugPrint("✅ Facebook Sign In successful with popup: ${userCredential.user?.email}");
           debugPrint("✅ User UID: ${userCredential.user?.uid}");
+          
+          // معالجة توحيد الحسابات
+          await AccountLinkingService.handleSignInAndLinkAccounts(
+            email: userCredential.user?.email,
+            provider: 'facebook',
+            providerDetails: {
+              'displayName': userCredential.user?.displayName,
+              'photoURL': userCredential.user?.photoURL,
+              'providerId': 'facebook.com',
+            },
+          );
+          
           await UserBootstrapService.bootstrapUser();
           await FcmService.registerTokenForCurrentUser();
           return null;
@@ -406,8 +447,10 @@ class AuthService {
       } else {
         // On mobile, use the standard Facebook Auth SDK
         debugPrint("🚀 Mobile Facebook Sign In");
+        
         final LoginResult result = await FacebookAuth.instance.login(
           permissions: ['public_profile', 'email'],
+          loginBehavior: kIsWeb ? LoginBehavior.webOnly : LoginBehavior.nativeWithFallback,
         );
         
         debugPrint("📱 Facebook login status: ${result.status}");
@@ -416,17 +459,37 @@ class AuthService {
         
         if (result.status == LoginStatus.failed) {
           debugPrint("❌ Facebook failed: ${result.message}");
-          return "فشل فيسبوك: ${result.message}\nملاحظة: يرجى التأكد من أن معرف التطبيق (1365126268889682) صالح في لوحة تحكم مطوري فيسبوك.";
+          return "فشل فيسبوك: ${result.message}\nملاحظة: يرجى التأكد من أن معرف التطبيق (2916705702010542) صالح في لوحة تحكم مطوري فيسبوك.";
         }
         
         if (result.accessToken == null) {
           return "فشل الحصول على رمز الوصول من فيسبوك";
         }
 
+        debugPrint("🔑 Facebook Access Token obtained: ${result.accessToken!.token.substring(0, 10)}...");
         final OAuthCredential credential =
             FacebookAuthProvider.credential(result.accessToken!.token);
+
+        debugPrint("🔐 Attempting Firebase sign in with Facebook credential...");
+        try {
+          await _auth.signInWithCredential(credential);
+          debugPrint("✅ Firebase sign in successful!");
+        } catch (firebaseError) {
+          debugPrint("❌ Firebase sign in error: $firebaseError");
+          rethrow;
+        }
         
-        await _auth.signInWithCredential(credential);
+        // معالجة توحيد الحسابات
+        await AccountLinkingService.handleSignInAndLinkAccounts(
+          email: _auth.currentUser?.email,
+          provider: 'facebook',
+          providerDetails: {
+            'displayName': _auth.currentUser?.displayName,
+            'photoURL': _auth.currentUser?.photoURL,
+            'providerId': 'facebook.com',
+          },
+        );
+        
         await UserBootstrapService.bootstrapUser();
         await FcmService.registerTokenForCurrentUser();
         
@@ -435,13 +498,36 @@ class AuthService {
       }
     } on FirebaseAuthException catch (e) {
       debugPrint("❌ خطأ Firebase في تسجيل دخول فيسبوك: ${e.code}");
+      debugPrint("❌ خطأ Firebase التفاصيل: ${e.message}");
+      debugPrint("❌ خطأ Firebase الكامل: $e");
       if (e.code == 'account-exists-with-different-credential') {
         return "هذا الحساب مسجل مسبقاً بطريقة دخول أخرى. يرجى تسجيل الدخول بنفس الطريقة السابقة لفتح نفس الحساب الموحد.";
+      } else if (e.code == 'invalid-credential') {
+        return "بيانات الاعتماد غير صالحة. يرجى المحاولة مرة أخرى.\nملاحظة: تأكد من إضافة Facebook App ID الجديد (2916705702010542) إلى Firebase Console.";
+      } else if (e.code == 'user-disabled') {
+        return "تم تعطيل هذا الحساب. يرجى التواصل مع الدعم الفني.";
+      } else if (e.code == 'operation-not-allowed') {
+        return "تسجيل الدخول بـ Facebook غير مفعل حالياً.";
       }
-      return "فشل تسجيل الدخول: ${e.message}";
+      return "فشل تسجيل الدخول: ${e.message ?? 'خطأ غير معروف'}";
     } catch (e) {
       debugPrint("🔥 خطأ استثنائي في فيسبوك: $e");
-      return "خطأ غير متوقع: $e";
+      debugPrint("🔥 Error type: ${e.runtimeType}");
+      
+      // تحسين رسائل الخطأ بناءً على نوع الخطأ
+      String errorMessage = "خطأ غير متوقع";
+      
+      if (e.toString().contains('network') || e.toString().contains('اتصال')) {
+        errorMessage = "فشل الاتصال بالخادم. يرجى التحقق من اتصال الإنترنت.";
+      } else if (e.toString().contains('timeout') || e.toString().contains('انتهاء')) {
+        errorMessage = "انتهت مهلة الاتصال. يرجى المحاولة مرة أخرى.";
+      } else if (e.toString().contains('cancelled') || e.toString().contains('إلغاء')) {
+        return "CANCELLED";
+      } else {
+        errorMessage = "خطأ غير متوقع: ${e.toString()}";
+      }
+      
+      return errorMessage;
     }
   }
 
@@ -484,13 +570,48 @@ class AuthService {
     );
   }
 
-  Future<User?> signInWithPhone(String verificationId, String smsCode) async {
+  Future<User?> signInWithPhone(String verificationId, String smsCode, String phoneNumber) async {
     try {
+      // التحقق من صحة رقم الهاتف
+      final isValid = await AccountLinkingService.validateAuthProvider(
+        providerType: 'phone',
+        phoneNumber: phoneNumber,
+      );
+      
+      if (!isValid) {
+        debugPrint("❌ رقم الهاتف غير صالح");
+        return null;
+      }
+
+      // التحقق من وجود حساب وهمي
+      final isFake = await AccountLinkingService.isFakeAccount(phoneNumber: phoneNumber);
+      if (isFake) {
+        debugPrint("❌ رقم الهاتف محظور أو وهمي");
+        return null;
+      }
+
       final credential = PhoneAuthProvider.credential(
           verificationId: verificationId, smsCode: smsCode);
       final result = await _auth.signInWithCredential(credential);
+      
+      if (result.user != null) {
+        // معالجة توحيد الحسابات
+        await AccountLinkingService.handleSignInAndLinkAccounts(
+          phoneNumber: phoneNumber,
+          provider: 'phone',
+          providerDetails: {
+            'phoneNumber': phoneNumber,
+            'providerId': 'phone',
+          },
+        );
+        
+        await UserBootstrapService.bootstrapUser();
+        await FcmService.registerTokenForCurrentUser();
+      }
+      
       return result.user;
     } catch (e) {
+      debugPrint("Phone Sign In Error: $e");
       return null;
     }
   }
@@ -565,45 +686,74 @@ class AuthService {
       // فحص التحديث الزمني (مكافحة الرسائل المتكررة)
       _checkRateLimit();
 
-      // استدعاء الدالة السحابية
-      final callable = _functions.httpsCallable('sendOTP');
-      final result = await callable.call({
-        'phoneNumber': formattedPhone,
-        'countryCode': countryCode,
-        'provider': country.defaultProvider,
-      });
+      // استخدام Firebase Auth Phone مباشرة بدلاً من الدالة السحابية
+      await _auth.verifyPhoneNumber(
+        phoneNumber: formattedPhone,
+        verificationCompleted: (PhoneAuthCredential credential) async {
+          // يتم استدعاؤها تلقائياً على Android عند التحقق التلقائي
+          debugPrint("✅ التحقق التلقائي من رقم الهاتف");
+        },
+        verificationFailed: (FirebaseAuthException e) {
+          debugPrint("❌ فشل التحقق من رقم الهاتف: ${e.code}");
 
-      final responseData = result.data as Map<String, dynamic>;
-      final expiresIn = responseData['expiresIn'] as int? ?? 300;
+          throw OTPException(
+            _getPhoneAuthErrorMessage(e.code),
+            code: OTPErrorCode.providerError,
+            details: e.message,
+          );
+        },
+        codeSent: (String verificationId, int? forceResendingToken) {
+          debugPrint("✅ تم إرسال رمز التحقق");
+          _currentVerificationId = verificationId;
+          _forceResendingToken = forceResendingToken;
+        },
+        codeAutoRetrievalTimeout: (String verificationId) {
+          debugPrint("⏰ انتهت مهلة الاسترجاع التلقائي");
+          _currentVerificationId = verificationId;
+        },
+        timeout: const Duration(seconds: 60),
+      );
 
       // تحديث الحالة
       _currentCountryCode = countryCode;
       _currentPhoneNumber = formattedPhone;
       _verifyAttempts = 0;
-      _maxVerifyAttempts = responseData['maxAttempts'] as int? ?? 5;
+      _maxVerifyAttempts = 5;
       _lastOTPSendTime = DateTime.now();
-      _otpExpiresAt = DateTime.now().add(Duration(seconds: expiresIn));
+      _otpExpiresAt = DateTime.now().add(const Duration(seconds: 300));
 
       // بدء مراقبة الوقت
-      _startTimerMonitoring(expiresIn);
+      _startTimerMonitoring(300);
 
-      return expiresIn;
-    } on FirebaseFunctionsException catch (e) {
+      return 300; // 5 دقائق افتراضياً
+    } on OTPException {
+      rethrow;
+    } catch (e) {
       throw OTPException(
-        e.message ?? OTPErrorMessages.getMessage(OTPErrorCode.providerError),
-        code: _mapFirebaseErrorCode(e.code),
-        countryCode: countryCode,
-        originalError: e,
-      );
-    } catch (e, stackTrace) {
-      if (e is OTPException) rethrow;
-      throw OTPException(
-        'فشل في إرسال OTP: ${e.toString()}',
+        OTPErrorMessages.getMessage(OTPErrorCode.unknownError),
         code: OTPErrorCode.unknownError,
-        countryCode: countryCode,
-        originalError: e,
-        stackTrace: stackTrace,
+        details: e.toString(),
       );
+    }
+  }
+
+  /// الحصول على رسالة خطأ مناسبة لرمز خطأ Phone Auth
+  String _getPhoneAuthErrorMessage(String code) {
+    switch (code) {
+      case 'invalid-phone-number':
+        return 'رقم الهاتف غير صحيح';
+      case 'credential-already-in-use':
+        return 'رقم الهاتف مرتبط مسبقاً بحساب آخر. لم يتم إنشاء حساب جديد أو نقل بيانات الحساب.';
+      case 'provider-already-linked':
+        return 'رقم الهاتف مرتبط بهذا الحساب مسبقاً';
+      case 'too-many-requests':
+        return 'تم تجاوز الحد الأقصى للمحاولات. يرجى المحاولة لاحقاً';
+      case 'quota-exceeded':
+        return 'تجاوزت الحد المسموح للرسائل';
+      case 'user-disabled':
+        return 'تم تعطيل هذا الحساب';
+      default:
+        return 'فشل إرسال رمز التحقق: $code';
     }
   }
 
@@ -643,42 +793,81 @@ class AuthService {
         );
       }
 
-      // استدعاء الدالة السحابية
-      final callable = _functions.httpsCallable('verifyOTP');
-      final result = await callable.call({
-        'otp': otp,
-        'phoneNumber': _currentPhoneNumber,
-        'countryCode': _currentCountryCode,
-      });
+      // استخدام Firebase Auth Phone مباشرة للتحقق من الرمز
+      if (_currentVerificationId == null) {
+        throw OTPException(
+          'لم يتم إرسال رمز التحقق بعد',
+          code: OTPErrorCode.otpNotSent,
+        );
+      }
 
-      final responseData = result.data as Map<String, dynamic>;
-      final verified = responseData['verified'] as bool? ?? false;
-      final customToken = responseData['customToken'] as String? ?? responseData['token'] as String?;
+      final credential = PhoneAuthProvider.credential(
+        verificationId: _currentVerificationId!,
+        smsCode: otp,
+      );
 
-      if (verified) {
+      try {
+        final currentUser = _auth.currentUser;
+        final shouldLinkToCurrentUser = !allowAnonymous && currentUser != null;
+        final User? verifiedUser;
+
+        if (shouldLinkToCurrentUser) {
+          final result = await currentUser.linkWithCredential(credential);
+          verifiedUser = result.user;
+
+          // Keep the app's account-linking metadata in sync with Firebase Auth.
+          await AccountLinkingService.linkAuthProvider(
+            primaryUid: verifiedUser!.uid,
+            providerType: 'phone',
+            phoneNumber: _currentPhoneNumber,
+            providerId: 'phone',
+            additionalDetails: {
+              'phoneNumber': _currentPhoneNumber,
+              'countryCode': _currentCountryCode,
+              'providerId': 'phone',
+            },
+          );
+          await updateVerifiedPhoneNumber(_currentPhoneNumber!);
+        } else {
+          final result = await _auth.signInWithCredential(credential);
+          verifiedUser = result.user;
+
+          if (verifiedUser != null) {
+            await AccountLinkingService.handleSignInAndLinkAccounts(
+              phoneNumber: _currentPhoneNumber,
+              provider: 'phone',
+              providerDetails: {
+                'phoneNumber': _currentPhoneNumber,
+                'countryCode': _currentCountryCode,
+                'providerId': 'phone',
+              },
+            );
+          }
+        }
+
         _stopTimerMonitoring();
         _verifyAttempts = 0;
-        
-        // إذا كان هناك رمز دخول مخصص، قم بتسجيل الدخول فوراً
-        if (customToken != null && customToken.isNotEmpty) {
-          debugPrint("🔑 Received custom token, signing in...");
-          await _auth.signInWithCustomToken(customToken);
+
+        if (!shouldLinkToCurrentUser && verifiedUser != null) {
           await UserBootstrapService.bootstrapUser();
           await FcmService.registerTokenForCurrentUser();
         }
-      } else {
-        _verifyAttempts++;
+        
+        return true;
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'invalid-verification-code' ||
+            e.code == 'session-expired') {
+          _verifyAttempts++;
+        }
+        throw OTPException(
+          _getPhoneAuthErrorMessage(e.code),
+          code: e.code,
+          countryCode: _currentCountryCode,
+          details: e.message,
+        );
       }
-
-      return verified;
-    } on FirebaseFunctionsException catch (e) {
-      _verifyAttempts++;
-      throw OTPException(
-        e.message ?? OTPErrorMessages.getMessage(OTPErrorCode.invalidOTP),
-        code: _mapFirebaseErrorCode(e.code),
-        countryCode: _currentCountryCode,
-        originalError: e,
-      );
+    } on OTPException {
+      rethrow;
     } catch (e, stackTrace) {
       if (e is OTPException) rethrow;
       throw OTPException(
@@ -716,7 +905,7 @@ class AuthService {
     } on FirebaseFunctionsException catch (e) {
       throw OTPException(
         e.message ?? 'خطأ في الحصول على الحالة',
-        code: e.code,
+        code: _mapFirebaseErrorCode(e.code),
         countryCode: _currentCountryCode,
         originalError: e,
       );
@@ -749,29 +938,42 @@ class AuthService {
       // فحص التحديث الزمني
       _checkRateLimitForResend();
 
-      final callable = _functions.httpsCallable('resendOTP');
-      final result = await callable.call({
-        'phoneNumber': _currentPhoneNumber,
-        'countryCode': _currentCountryCode,
-      });
-
-      final responseData = result.data as Map<String, dynamic>;
-      final expiresIn = responseData['expiresIn'] as int? ?? 300;
+      // استخدام Firebase Auth Phone مباشرة لإعادة الإرسال
+      await _auth.verifyPhoneNumber(
+        phoneNumber: _currentPhoneNumber!,
+        forceResendingToken: _forceResendingToken,
+        verificationCompleted: (PhoneAuthCredential credential) async {
+          debugPrint("✅ التحقق التلقائي من رقم الهاتف");
+        },
+        verificationFailed: (FirebaseAuthException e) {
+          debugPrint("❌ فشل إعادة إرسال رمز التحقق: ${e.code}");
+          throw OTPException(
+            _getPhoneAuthErrorMessage(e.code),
+            code: OTPErrorCode.providerError,
+            details: e.message,
+          );
+        },
+        codeSent: (String verificationId, int? forceResendingToken) {
+          debugPrint("✅ تم إعادة إرسال رمز التحقق");
+          _currentVerificationId = verificationId;
+          _forceResendingToken = forceResendingToken;
+        },
+        codeAutoRetrievalTimeout: (String verificationId) {
+          debugPrint("⏰ انتهت مهلة الاسترجاع التلقائي");
+          _currentVerificationId = verificationId;
+        },
+        timeout: const Duration(seconds: 60),
+      );
 
       _verifyAttempts = 0;
       _lastOTPSendTime = DateTime.now();
-      _otpExpiresAt = DateTime.now().add(Duration(seconds: expiresIn));
+      _otpExpiresAt = DateTime.now().add(const Duration(seconds: 300));
 
-      _startTimerMonitoring(expiresIn);
+      _startTimerMonitoring(300);
 
-      return expiresIn;
-    } on FirebaseFunctionsException catch (e) {
-      throw OTPException(
-        e.message ?? OTPErrorMessages.getMessage(OTPErrorCode.providerError),
-        code: _mapFirebaseErrorCode(e.code),
-        countryCode: _currentCountryCode,
-        originalError: e,
-      );
+      return 300; // 5 دقائق افتراضياً
+    } on OTPException {
+      rethrow;
     } catch (e, stackTrace) {
       if (e is OTPException) rethrow;
       throw OTPException(

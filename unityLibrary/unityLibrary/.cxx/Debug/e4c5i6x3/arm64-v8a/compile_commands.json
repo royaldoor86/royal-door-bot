@@ -1,0 +1,7 @@
+[
+{
+  "directory": "D:/royaldoor/unityLibrary/unityLibrary/.cxx/Debug/e4c5i6x3/arm64-v8a",
+  "command": "C:\\PROGRA~1\\Unity\\Hub\\Editor\\20232~1.22F\\Editor\\Data\\PLAYBA~1\\ANDROI~1\\NDK\\TOOLCH~1\\llvm\\prebuilt\\WINDOW~1\\bin\\CLANG_~1.EXE --target=aarch64-none-linux-android24 --sysroot=\"C:/Program Files/Unity/Hub/Editor/2023.2.22f1/Editor/Data/PlaybackEngines/AndroidPlayer/NDK/toolchains/llvm/prebuilt/windows-x86_64/sysroot\" -DEXTERNAL_FRAME_PACING_CODE -Dswappywrapper_EXPORTS -ID:/royaldoor/unityLibrary/unityLibrary/src/main/cpp/FramePacing -isystem C:/Users/door8/.gradle/caches/8.14.5/transforms/3c8d1a90190049329e16fa5cb2309cc5/transformed/jetified-games-frame-pacing-1.10.0/prefab/modules/swappy_static/include -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security -fexceptions -frtti -stdlib=libc++ -Wall -Wextra -pedantic -Werror -g  -fno-limit-debug-info -fPIC -o FramePacing\\CMakeFiles\\swappywrapper.dir\\UnitySwappyWrapper.cpp.o -c D:\\royaldoor\\unityLibrary\\unityLibrary\\src\\main\\cpp\\FramePacing\\UnitySwappyWrapper.cpp",
+  "file": "D:\\royaldoor\\unityLibrary\\unityLibrary\\src\\main\\cpp\\FramePacing\\UnitySwappyWrapper.cpp"
+}
+]

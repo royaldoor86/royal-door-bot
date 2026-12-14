@@ -86,8 +86,8 @@ class _ResultScreenState extends State<ResultScreen> {
                       gameProvider.state.status == GameStatus.winner;
                   final winnings = gameProvider.state.currentWinnings;
                   final currencyIcon =
-                      gameProvider.state.selectedCurrency == CurrencyType.gems
-                          ? '💎'
+                      gameProvider.state.selectedCurrency == CurrencyType.points
+                          ? '🍎'
                           : '🪙';
 
                   return Padding(
@@ -164,7 +164,7 @@ class _ResultScreenState extends State<ResultScreen> {
       child: Column(
         children: [
           Text(
-            'المجموع',
+            'هدية الفوز',
             style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                   color: AppTheme.silverAccent,
                 ),

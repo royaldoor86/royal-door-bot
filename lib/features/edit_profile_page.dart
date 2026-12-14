@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:async';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -12,6 +14,7 @@ import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/foundation.dart';
 import '../services/firestore_service.dart';
+import '../services/cloud_functions_service.dart';
 import '../app_theme.dart';
 import '../theme/design_tokens.dart';
 import '../theme/reusable_widgets.dart';
@@ -27,6 +30,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   final FirestoreService _firestoreService = FirestoreService();
   final AudioPlayer _player = AudioPlayer();
   late final AudioRecorder _recorder;
+  Timer? _recordingTimer;
 
   late TextEditingController _nameController;
   late TextEditingController _bioController;
@@ -42,6 +46,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
   String? _voiceBioUrl;
   bool _isRecording = false;
   String? _currentProfilePicUrl;
+  String? _currentProfileCoverUrl;
+  dynamic _coverFile;
 
   final List<String> _zodiacs = [
     'الحمل',
@@ -90,7 +96,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     '#جمال 💄',
     '#صحة 🍏',
     '#بزنس 💼',
-    '#حصاد 💰',
+    '#حصاد ⭐',
     '#نجاح 🚀',
     '#طموح 🔝',
     '#إيجابية 🌟'
@@ -120,6 +126,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         _selectedZodiac = doc.zodiac.isNotEmpty ? doc.zodiac : 'الحمل';
         _voiceBioUrl = doc.voiceBioUrl;
         _currentProfilePicUrl = doc.profilePic;
+        _currentProfileCoverUrl = doc.profileCover;
         _userTags = List<String>.from(doc.tags);
       });
     }
@@ -150,10 +157,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
       final duration = await _player.setFilePath(file.path);
       if (duration == null) return;
 
-      if (duration.inSeconds > 21) {
+      if (duration.inSeconds > 61) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('يجب أن تكون مدة الصوت 20 ثانية كحد أقصى 🎤 ⚠️'),
+              content: Text('يجب أن تكون مدة الصوت دقيقة كحد أقصى 🎤 ⚠️'),
               backgroundColor: Colors.redAccent));
         }
         return;
@@ -240,16 +247,28 @@ class _EditProfilePageState extends State<EditProfilePage> {
         }
         return;
       }
-      
+
       final hasPermission = await _recorder.hasPermission();
       if (hasPermission) {
         final dir = (await getTemporaryDirectory()).path;
         final user = FirebaseAuth.instance.currentUser;
         final filePath =
             '$dir/voice_${user?.uid ?? 'anon'}_${DateTime.now().millisecondsSinceEpoch}.m4a';
-        await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc),
-            path: filePath);
+        await _recorder.start(
+          const RecordConfig(
+            encoder: AudioEncoder.aacLc,
+          ),
+          path: filePath,
+        );
         setState(() => _isRecording = true);
+
+        // إضافة مؤقت تلقائي لإيقاف التسجيل بعد دقيقة
+        _recordingTimer?.cancel();
+        _recordingTimer = Timer(const Duration(seconds: 60), () async {
+          if (_isRecording) {
+            await _stopRecordingAndUpload();
+          }
+        });
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -292,6 +311,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     if (user != null) {
       try {
         String? finalImageUrl = _currentProfilePicUrl;
+        String? finalCoverUrl = _currentProfileCoverUrl;
         if (_imageFile != null) {
           final String fileName =
               '${user.uid}_${DateTime.now().millisecondsSinceEpoch}.jpg';
@@ -299,17 +319,35 @@ class _EditProfilePageState extends State<EditProfilePage> {
               .ref()
               .child('profile_pics')
               .child(fileName);
-          
+
           if (kIsWeb && _imageFile is XFile) {
             // Web: Use XFile
             final bytes = await (_imageFile as XFile).readAsBytes();
-            await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
+            await ref.putData(
+                bytes, SettableMetadata(contentType: 'image/jpeg'));
             finalImageUrl = await ref.getDownloadURL();
           } else {
             // Mobile: Use File
             await ref.putFile(_imageFile as File);
             finalImageUrl = await ref.getDownloadURL();
           }
+        }
+        if (_coverFile != null) {
+          final String fileName =
+              '${user.uid}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+          final ref = FirebaseStorage.instance
+              .ref()
+              .child('profile_covers')
+              .child(fileName);
+          if (kIsWeb && _coverFile is XFile) {
+            await ref.putData(
+              await (_coverFile as XFile).readAsBytes(),
+              SettableMetadata(contentType: 'image/jpeg'),
+            );
+          } else {
+            await ref.putFile(_coverFile as File);
+          }
+          finalCoverUrl = await ref.getDownloadURL();
         }
         await FirebaseFirestore.instance
             .collection('users')
@@ -322,8 +360,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
           'zodiac': _selectedZodiac,
           'phoneNumber': _phoneController.text,
           'profilePic': finalImageUrl,
+          'profileCover': finalCoverUrl,
           'tags': _userTags,
         });
+        FirestoreService.earnProfileCompleteXP();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('تم تحديث الملف الشخصي بنجاح ✅')));
@@ -342,12 +382,60 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Future<void> _pickImage() async {
     final pickedFile = await ImagePicker()
         .pickImage(source: ImageSource.gallery, imageQuality: 60);
-    if (pickedFile != null) {
+    if (pickedFile == null) return;
+    final croppedFile = await _cropImage(pickedFile);
+    if (croppedFile == null) return;
+    if (mounted) setState(() => _imageFile = croppedFile);
+  }
+
+  Future<void> _pickCoverImage() async {
+    final pickedFile = await ImagePicker()
+        .pickImage(source: ImageSource.gallery, imageQuality: 75);
+    if (pickedFile == null) return;
+    final coverFile = kIsWeb ? pickedFile : File(pickedFile.path);
+    if (mounted) setState(() => _coverFile = coverFile);
+  }
+
+  Future<dynamic> _cropImage(XFile pickedFile) async {
+    try {
+      final cropped = await ImageCropper().cropImage(
+        sourcePath: pickedFile.path,
+        aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
+        compressFormat: ImageCompressFormat.jpg,
+        compressQuality: 90,
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: 'قص الصورة الشخصية',
+            toolbarColor: const Color(0xFF111827),
+            toolbarWidgetColor: Colors.white,
+            activeControlsWidgetColor: const Color(0xFFFFD400),
+            lockAspectRatio: true,
+            cropStyle: CropStyle.circle,
+          ),
+          IOSUiSettings(
+            title: 'قص الصورة الشخصية',
+            aspectRatioLockEnabled: true,
+            cropStyle: CropStyle.circle,
+          ),
+          WebUiSettings(
+            context: context,
+          ),
+        ],
+      );
+      if (cropped == null) return null;
       if (kIsWeb) {
-        setState(() => _imageFile = pickedFile); // XFile on web
-      } else {
-        setState(() => _imageFile = File(pickedFile.path)); // File on mobile
+        return XFile.fromData(await cropped.readAsBytes(),
+            name: 'profile_${DateTime.now().millisecondsSinceEpoch}.jpg',
+            mimeType: 'image/jpeg');
       }
+      return File(cropped.path);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر قص الصورة: $e')),
+        );
+      }
+      return null;
     }
   }
 
@@ -442,6 +530,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _countryController.dispose();
     _phoneController.dispose();
     _player.dispose();
+    _recordingTimer?.cancel();
     super.dispose();
   }
 
@@ -528,6 +617,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 18),
+                  _buildCoverPicker(),
                   const SizedBox(height: 30),
                   _buildSectionTitle('الاهتمامات والوسوم الملكية (اختر 5)'),
                   GestureDetector(
@@ -604,8 +695,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                                       ? 'لديك بصمة صوتية مسجلة ✅'
                                       : 'لم تضف بصمة صوتية بعد',
                                   fontSize: 13),
-                              const BodyText(
-                                  'مدة الصوت المسموحة: 20 ثانية كاملة',
+                              const BodyText('مدة الصوت المسموحة: دقيقة كاملة',
                                   fontSize: 11),
                             ],
                           ),
@@ -642,7 +732,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   const SizedBox(height: 15),
                   _buildTextField(
                       _bioController, 'التوقيع (Bio)', Icons.edit_note,
-                      maxLines: 2),
+                      maxLines: 2, maxLength: 80),
                   const SizedBox(height: 15),
                   _buildTextField(
                       _countryController, 'الدولة', Icons.location_on_outlined),
@@ -675,6 +765,93 @@ class _EditProfilePageState extends State<EditProfilePage> {
         ),
       ),
     );
+  }
+
+  Widget _buildCoverPicker() {
+    ImageProvider? coverImage;
+    if (_coverFile != null && !kIsWeb) {
+      coverImage = FileImage(_coverFile as File);
+    } else if (_currentProfileCoverUrl != null &&
+        _currentProfileCoverUrl!.isNotEmpty) {
+      coverImage = NetworkImage(_currentProfileCoverUrl!);
+    }
+
+    return GestureDetector(
+      onTap: _pickCoverImage,
+      child: Container(
+        height: 118,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          color: const Color(0xFF101B2B),
+          image: coverImage == null
+              ? null
+              : DecorationImage(image: coverImage, fit: BoxFit.cover),
+          border: Border.all(
+              color: DesignTokens.primaryGold.withValues(alpha: 0.35)),
+          boxShadow: [
+            BoxShadow(
+              color: DesignTokens.primaryGold.withValues(alpha: 0.12),
+              blurRadius: 18,
+            ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  gradient: LinearGradient(
+                    colors: [
+                      Colors.black.withValues(alpha: 0.58),
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.62),
+                    ],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                ),
+              ),
+            ),
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.wallpaper_rounded,
+                      color: DesignTokens.primaryGold, size: 30),
+                  const SizedBox(height: 6),
+                  Text(
+                    coverImage == null
+                        ? 'إضافة خلفية للبروفايل'
+                        : 'تغيير خلفية البروفايل',
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 3),
+                  const Text('اختر صورة مستقلة من الاستوديو',
+                      style: TextStyle(color: Colors.white60, fontSize: 11)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String? _normalizePhoneNumber(String value) {
+    var phone = value.replaceAll(RegExp(r'[\s\-\(\)]'), '');
+    if (phone.startsWith('00')) {
+      phone = '+${phone.substring(2)}';
+    } else if (phone.startsWith('0')) {
+      phone = '+964${phone.substring(1)}';
+    } else if (!phone.startsWith('+')) {
+      phone = '+964$phone';
+    }
+
+    if (!RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(phone)) return null;
+    return phone;
   }
 
   Widget _buildPhoneField() {
@@ -772,11 +949,20 @@ class _EditProfilePageState extends State<EditProfilePage> {
                             if (verificationId == null)
                               ElevatedButton(
                                 onPressed: () async {
-                                  if (phoneController.text.isEmpty) return;
+                                  final normalizedPhone =
+                                      _normalizePhoneNumber(phoneController.text);
+                                  if (normalizedPhone == null) {
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
+                                      const SnackBar(
+                                          content: Text(
+                                              'أدخل رقم الهاتف بصيغة صحيحة، مثال: +9647800000000')),
+                                    );
+                                    return;
+                                  }
                                   try {
                                     await FirebaseAuth.instance
                                         .verifyPhoneNumber(
-                                      phoneNumber: phoneController.text,
+                                      phoneNumber: normalizedPhone,
                                       verificationCompleted:
                                           (PhoneAuthCredential
                                               credential) async {
@@ -788,15 +974,17 @@ class _EditProfilePageState extends State<EditProfilePage> {
                                               .linkWithCredential(credential);
                                           setState(() {
                                             _phoneController.text =
-                                                phoneController.text;
+                                            normalizedPhone;
                                           });
                                           await FirebaseFirestore.instance
                                               .collection('users')
                                               .doc(user.uid)
                                               .update({
-                                            'phoneNumber': phoneController.text,
+                                            'phoneNumber': normalizedPhone,
                                             'phoneVerified': true,
                                           });
+                                          await CloudFunctionsService()
+                                              .claimVerificationReward('phone');
                                           if (mounted) {
                                             ScaffoldMessenger.of(context)
                                                 .showSnackBar(const SnackBar(
@@ -842,7 +1030,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
                                     Navigator.pop(ctx);
                                     setState(() {
                                       _phoneController.text =
-                                          phoneController.text;
+                                        _normalizePhoneNumber(
+                                          phoneController.text) ??
+                                        phoneController.text;
                                     });
                                     final user =
                                         FirebaseAuth.instance.currentUser;
@@ -851,9 +1041,14 @@ class _EditProfilePageState extends State<EditProfilePage> {
                                           .collection('users')
                                           .doc(user.uid)
                                           .update({
-                                        'phoneNumber': phoneController.text,
+                                        'phoneNumber':
+                                          _normalizePhoneNumber(
+                                            phoneController.text) ??
+                                          phoneController.text,
                                         'phoneVerified': true,
                                       });
+                                      await CloudFunctionsService()
+                                          .claimVerificationReward('phone');
                                       if (mounted) {
                                         ScaffoldMessenger.of(context)
                                             .showSnackBar(const SnackBar(
@@ -906,12 +1101,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   Widget _buildTextField(
       TextEditingController ctrl, String label, IconData icon,
-      {int maxLines = 1, bool isNumber = false}) {
+      {int maxLines = 1, int? maxLength, bool isNumber = false}) {
     return RoyalTextField(
       controller: ctrl,
       labelText: label,
       prefixIcon: icon,
       maxLines: maxLines,
+      maxLength: maxLength,
       keyboardType: isNumber ? TextInputType.phone : TextInputType.text,
     );
   }

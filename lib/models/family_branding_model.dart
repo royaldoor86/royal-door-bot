@@ -6,8 +6,8 @@ class FamilyBrandingModel {
   final String? secondaryColor;
   final String? backgroundUrl;
   final String? musicUrl;
-  final int backgroundCost; // 1000 gems
-  final int musicCost; // 5000 gems
+  final int backgroundCost; // 1000 points
+  final int musicCost; // 5000 points
   final bool hasCustomBackground;
   final bool hasCustomMusic;
   final Timestamp? backgroundPurchasedAt;

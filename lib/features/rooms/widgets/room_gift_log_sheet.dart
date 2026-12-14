@@ -97,7 +97,7 @@ class _RoomGiftLogSheetState extends State<RoomGiftLogSheet> {
                                   TextSpan(text: receiver, style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 13)),
                                 ])),
                                 const SizedBox(height: 4),
-                                Text('$giftName x$count ($price 💎)', 
+                                Text('$giftName x$count ($price 🍎)', 
                                   style: const TextStyle(color: Colors.white38, fontSize: 11)),
                               ],
                             ),

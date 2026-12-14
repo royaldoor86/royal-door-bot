@@ -1,9 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
+import 'package:firebase_core/firebase_core.dart';
 import '../../app_theme.dart';
 import '../../services/user_bootstrap_service.dart';
-import '../../services/telegram_web_app_service.dart';
 
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
@@ -20,46 +20,20 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 
   Future<void> _handleStartUp() async {
-    // زيادة وقت الانتظار إلى 5 ثواني بناءً على طلب المستخدم
-    await Future.delayed(const Duration(seconds: 5));
-    
-    if (!mounted) return;
-
-    // Check for Telegram Web App login if on web
-    if (kIsWeb) {
-      try {
-        debugPrint('🔍 WelcomeScreen: Checking Telegram Web App...');
-        await TelegramWebAppService.init();
-        
-        if (TelegramWebAppService.isTelegramWebApp()) {
-          debugPrint('🚀 WelcomeScreen: Running in Telegram, attempting login...');
-          final loginResult = await TelegramWebAppService.loginWithTelegram();
-          
-          if (loginResult == null) {
-            debugPrint('✅ WelcomeScreen: Telegram login successful');
-          } else {
-            debugPrint('⚠️ WelcomeScreen: Telegram login failed: $loginResult');
-            // If telegram login fails, we'll fall back to standard auth check
-          }
-        }
-      } catch (e) {
-        debugPrint('❌ WelcomeScreen: Telegram initialization error: $e');
-      }
+    try {
+      await Firebase.initializeApp();
+    } catch (_) {
+      if (!mounted) return;
+      Navigator.pushReplacementNamed(context, '/login');
+      return;
     }
 
+    if (!mounted) return;
+
     final user = FirebaseAuth.instance.currentUser;
-    
     if (user != null) {
-      try {
-        await UserBootstrapService.bootstrapUser();
-        if (mounted) {
-          Navigator.pushReplacementNamed(context, '/home');
-        }
-      } catch (e) {
-        if (mounted) {
-          Navigator.pushReplacementNamed(context, '/login');
-        }
-      }
+      unawaited(UserBootstrapService.bootstrapUser());
+      Navigator.pushReplacementNamed(context, '/home');
     } else {
       Navigator.pushReplacementNamed(context, '/login');
     }
@@ -74,9 +48,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
           children: [
             AppTheme.background(
               child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                     Container(
                       width: 180, height: 180,
                       decoration: BoxDecoration(
@@ -106,6 +81,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     const SizedBox(height: 60),
                     const CircularProgressIndicator(valueColor: AlwaysStoppedAnimation<Color>(AppTheme.royalGold)),
                   ],
+                ),
                 ),
               ),
             ),

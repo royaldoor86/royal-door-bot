@@ -9,13 +9,18 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../../services/firestore_service.dart';
 import '../../services/storage_service.dart';
+import '../../services/ad_manager.dart';
 import '../../models/post_model.dart';
 import '../../models/privacy_model.dart';
 import '../../widgets/privacy_selector.dart';
 import '../../app_theme.dart';
+import '../../widgets/feature_lock_wrapper.dart';
+import '../../widgets/web_banner_ad.dart';
 
 class CreatePostPage extends StatefulWidget {
-  const CreatePostPage({super.key});
+  final bool startWithVideoPicker;
+
+  const CreatePostPage({super.key, this.startWithVideoPicker = false});
 
   @override
   State<CreatePostPage> createState() => _CreatePostPageState();
@@ -36,6 +41,16 @@ class _CreatePostPageState extends State<CreatePostPage> {
   int _recordDuration = 0;
 
   final FirestoreService _firestoreService = FirestoreService();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.startWithVideoPicker) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pickVideo();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -120,6 +135,30 @@ class _CreatePostPageState extends State<CreatePostPage> {
       }
       return;
     }
+
+    // عرض إعلان قبل النشر
+    final adManager = AdManager();
+    bool adCompleted = false;
+
+    if (kIsWeb) {
+      // على الويب، نعرض AdSense Banner بدلاً من Rewarded Ad
+      await showWebBannerAdDialog(context);
+      adCompleted = true;
+    } else {
+      adManager.showRewardedAd(
+        onUserEarnedReward: (reward) {
+          adCompleted = true;
+        },
+        onAdFailed: () {
+          // إذا فشل الإعلان، نسمح بالنشر بدون إعلان
+          adCompleted = true;
+        },
+      );
+
+      // انتظار الإعلان لمدة 3 ثواني كحد أقصى
+      await Future.delayed(const Duration(seconds: 3));
+    }
+
     setState(() => _isLoading = true);
     try {
       final user = FirebaseAuth.instance.currentUser;
@@ -169,6 +208,14 @@ class _CreatePostPageState extends State<CreatePostPage> {
 
       await _firestoreService.addPost(newPost);
       if (mounted) Navigator.pop(context);
+
+      // Show Web Banner Ad on web after posting
+      if (kIsWeb && mounted) {
+        await Future.delayed(const Duration(seconds: 1));
+        if (mounted) {
+          showWebBannerAdDialog(context);
+        }
+      }
     } catch (e) {
       debugPrint("Post Error: $e");
     } finally {
@@ -178,9 +225,11 @@ class _CreatePostPageState extends State<CreatePostPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
+    return FeatureLockWrapper(
+      lockField: 'isMomentsLocked',
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
         backgroundColor: const Color(0xFF121212),
         appBar: AppBar(
           backgroundColor: Colors.transparent,
@@ -253,6 +302,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
             // Fixed Tools at bottom, but flexible layout
             _buildBottomBar(),
           ],
+        ),
         ),
       ),
     );

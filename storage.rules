@@ -12,8 +12,41 @@ service firebase.storage {
     
     function isAdmin() {
       return isSignedIn() &&
-             firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true ||
-             firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('role', 'user') in ['admin', 'owner', 'developer', 'manager'];
+             (
+               firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true ||
+               firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('isOwner', false) == true ||
+               firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('role', 'user') in ['admin', 'owner', 'developer', 'manager', 'super_admin'] ||
+               request.auth.token.email in ['royaldoor86@gmail.com', 'doorty86@gmail.com', 'amjidhadi96@gmail.com', 'shahadhadi.h@gmail.com']
+             );
+    }
+
+    function isRoomParticipant(roomId) {
+      return isSignedIn() && firestore.exists(/databases/(default)/documents/chatRooms/$(roomId)) &&
+        (
+          firestore.get(/databases/(default)/documents/chatRooms/$(roomId)).data.get('ownerId', '') == request.auth.uid ||
+          request.auth.uid in firestore.get(/databases/(default)/documents/chatRooms/$(roomId)).data.get('participantIds', []) ||
+          request.auth.uid in firestore.get(/databases/(default)/documents/chatRooms/$(roomId)).data.get('participants', [])
+        );
+    }
+
+      function isVoiceRoomMember(roomId) {
+        return isSignedIn() && firestore.exists(/databases/(default)/documents/rooms/$(roomId)) &&
+          (
+            firestore.get(/databases/(default)/documents/rooms/$(roomId)).data.get('ownerId', '') == request.auth.uid ||
+            request.auth.uid in firestore.get(/databases/(default)/documents/rooms/$(roomId)).data.get('admins', []) ||
+            request.auth.uid in firestore.get(/databases/(default)/documents/rooms/$(roomId)).data.get('moderators', []) ||
+            firestore.exists(/databases/(default)/documents/rooms/$(roomId)/members/$(request.auth.uid)) ||
+            isAdmin()
+          );
+      }
+
+    function isFamilyMember(familyId) {
+      return isSignedIn() && (
+        firestore.exists(/databases/(default)/documents/families/$(familyId)/members/$(request.auth.uid)) ||
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('familyId', '') == familyId ||
+        firestore.get(/databases/(default)/documents/families/$(familyId)).data.get('creatorId', '') == request.auth.uid ||
+        isAdmin()
+      );
     }
 
     // --- الملفات العامة (الصور الرمزية، الإطارات، الفقاعات، إلخ) ---
@@ -31,19 +64,191 @@ service firebase.storage {
     // --- ملفات الغرف الصوتية ---
     match /rooms/{roomId}/{allPaths=**} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn(); // يمكن تقييدها بالمالكين والمشرفين لاحقاً
+      allow write: if isAdmin();
     }
 
     // --- ملفات المنشورات ---
     match /posts/{postId}/{allPaths=**} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn(); // يمكن تقييدها بصاحب المنشور
+      allow write: if isAdmin();
     }
 
     // --- ملفات الرسائل ---
     match /messages/{messageId}/{allPaths=**} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // --- المسارات الفعلية التي يستخدمها التطبيق ---
+    match /rooms_images/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+          request.resource.size < 10 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
+    }
+    match /room_themes/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() &&
+          request.resource.size < 20 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
+    }
+    match /tournaments/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /challenge_images/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+          request.resource.size < 10 * 1024 * 1024 &&
+          request.resource.contentType == 'image/jpeg';
+    }
+    match /avatar_frames/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /gifts/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+          request.resource.size < 50 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*|video/.*');
+    }
+    match /gifts/thumbnails/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+          request.resource.size < 10 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
+    }
+    match /vehicles/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+          request.resource.size < 100 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*|video/.*');
+    }
+    match /entry_effects/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+          request.resource.size < 50 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*|video/.*|application/json');
+    }
+    match /badges/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() && request.resource.size < 20 * 1024 * 1024;
+    }
+    match /titles/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+          request.resource.size < 20 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
+    }
+    match /covers/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() && request.resource.size < 20 * 1024 * 1024;
+    }
+    match /bubbles/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() && request.resource.size < 20 * 1024 * 1024;
+    }
+    match /daily_posts/{userId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if (isOwner(userId) || isAdmin()) &&
+          request.resource.size < 50 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*|video/.*|audio/.*');
+    }
+    match /stories/{userId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if (isOwner(userId) || isAdmin()) &&
+          request.resource.size < 50 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*|video/.*|audio/.*');
+    }
+    match /reels/{userId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if (isOwner(userId) || isAdmin()) &&
+          request.resource.size < 100 * 1024 * 1024 &&
+          request.resource.contentType.matches('video/.*');
+    }
+    match /profile_pics/{userId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if (isOwner(userId) || isAdmin()) &&
+          request.resource.size < 10 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
+    }
+    match /profile_pics/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+          fileName.matches(request.auth.uid + '_.*') &&
+          request.resource.size < 10 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
+    }
+    match /profile_covers/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+          fileName.matches(request.auth.uid + '_.*') &&
+          request.resource.size < 10 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
+    }
+    match /chats/{chatId}/{userId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if (isOwner(userId) || isAdmin()) &&
+          request.resource.size < 50 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*|video/.*|audio/.*|application/pdf');
+    }
+    match /chat_media/{roomId}/{allPaths=**} {
+      allow read: if isRoomParticipant(roomId);
+      allow write: if isRoomParticipant(roomId) &&
+          request.resource.size < 50 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*|video/.*|audio/.*|application/pdf');
+    }
+    match /group_pics/{roomId}/{allPaths=**} {
+      allow read: if isVoiceRoomMember(roomId);
+      allow write: if (
+          (isSignedIn() &&
+           firestore.get(/databases/(default)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid) ||
+          isAdmin()
+        ) &&
+          request.resource.size < 10 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
+    }
+    match /wallpapers/{roomId}/{allPaths=**} {
+      allow read: if isRoomParticipant(roomId);
+      allow write: if isRoomParticipant(roomId) &&
+          request.resource.size < 10 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
+    }
+    match /group_wallpapers/{roomId}/{allPaths=**} {
+      allow read: if isVoiceRoomMember(roomId);
+      allow write: if isAdmin() ||
+          isVoiceRoomMember(roomId) &&
+          request.resource.size < 10 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
+    }
+    match /voice_bios/{fileName} {
+      allow read: if isAdmin() ||
+          (isSignedIn() && fileName.matches('voice_' + request.auth.uid + '_.*'));
+      allow write: if isSignedIn() && fileName.matches('voice_' + request.auth.uid + '_.*') &&
+          request.resource.size < 20 * 1024 * 1024 &&
+          request.resource.contentType.matches('audio/.*');
+    }
+    match /families/{familyId}/{allPaths=**} {
+      allow read: if isFamilyMember(familyId);
+      allow write: if isFamilyMember(familyId) &&
+          request.resource.size < 20 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*|video/.*|audio/.*');
+    }
+    match /family_badges/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /special_ids/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+          request.resource.size < 20 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
+    }
+    match /id_covers/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+          request.resource.size < 20 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
     }
 
     // --- ملفات الإدارة ---
@@ -51,10 +256,13 @@ service firebase.storage {
       allow read, write: if isAdmin();
     }
 
-    // --- قاعدة عامة ---
-    match /{allPaths=**} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+    match /loyalty_packages/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+          request.resource.size < 10 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*');
     }
+
+    // لا توجد قاعدة عامة للكتابة؛ المسارات الجديدة يجب تعريفها صراحةً.
   }
 }

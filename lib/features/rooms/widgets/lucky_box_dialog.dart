@@ -5,13 +5,14 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import '../../../../theme/design_tokens.dart';
+import '../../../theme/design_tokens.dart';
 
 class LuckyBoxDialog extends StatefulWidget {
   final String roomId;
   final int userGems;
   final int userStars;
-  final Function(String type, String currency, int cost, Map<String, dynamic> gift) onPurchase;
+  /// يفتح الصندوق في السيرفر ويعيد الهدية الفائزة (أو null عند الفشل)
+  final Future<Map<String, dynamic>?> Function(String type) onPurchase;
 
   const LuckyBoxDialog({
     super.key,
@@ -42,7 +43,7 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
     {
       'type': 'صندوق برونزي',
       'cost': 100,
-      'currency': 'stars',
+      'currency': 'points',
       'color': const Color(0xFFCD7F32),
       'image': 'assets/images/box_bronze.png',
       'icon': Icons.inventory_2_outlined,
@@ -51,7 +52,7 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
     {
       'type': 'صندوق فضي',
       'cost': 500,
-      'currency': 'stars',
+      'currency': 'points',
       'color': const Color(0xFFC0C0C0),
       'image': 'assets/images/box_silver.png',
       'icon': Icons.inventory_2_rounded,
@@ -60,7 +61,7 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
     {
       'type': 'صندوق ذهبي',
       'cost': 1000,
-      'currency': 'stars',
+      'currency': 'points',
       'color': const Color(0xFFFFD700),
       'image': 'assets/images/box_gold.png',
       'icon': Icons.auto_awesome,
@@ -114,19 +115,16 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
   }
 
   void _confirmPurchase(Map<String, dynamic> box) async {
-    final int cost = box['cost'];
     final String currency = box['currency'];
 
-    if (currency == 'gems' && widget.userGems < cost) {
-      _showError('رصيد الجواهر غير كافٍ 💎');
-      return;
-    } else if (currency == 'stars' && widget.userStars < cost) {
-      _showError('رصيد الكوينز غير كافٍ ⭐');
+    if (currency == 'points' && widget.userGems < box['cost']) {
+      _showError('رصيد النقاط غير كافٍ 🍎');
       return;
     }
 
     HapticFeedback.heavyImpact();
-    _wonGift = await _pickRandomGift(box['cost']);
+    // الهدية تُختار وتُخصم في السيرفر — يمنع التلاعب بالنتيجة
+    _wonGift = await widget.onPurchase(box['type']);
     if (_wonGift == null) {
       _showError('حدث خطأ في السحب، حاول لاحقاً');
       return;
@@ -157,8 +155,6 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
       setState(() => _isRevealed = true);
       HapticFeedback.vibrate();
     }
-
-    widget.onPurchase(box['type'], box['currency'], box['cost'], _wonGift!);
 
     await Future.delayed(const Duration(seconds: 4));
     if (mounted) Navigator.pop(context);
@@ -200,9 +196,11 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
                 spreadRadius: 5)
           ],
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
             Stack(
               alignment: Alignment.center,
               children: [
@@ -251,10 +249,12 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
             _buildActionButtons(),
             const SizedBox(height: 20),
             const Text(
-              'افتح الصندوق واكتشف الهدايا الملكية النادرة 🎁✨',
+              'كل هدية مؤهلة لها فرصة متساوية داخل الصندوق. النقاط افتراضية مجانية ولا قيمة نقدية لها 🎁✨',
+              textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white24, fontSize: 10, fontFamily: DesignTokens.primaryFont),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -271,9 +271,7 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _balanceItem(widget.userStars, Icons.stars_rounded, DesignTokens.primaryGold),
-          Container(width: 1, height: 15, color: Colors.white10, margin: const EdgeInsets.symmetric(horizontal: 12)),
-          _balanceItem(widget.userGems, Icons.diamond, Colors.cyanAccent),
+          _balanceItem(widget.userGems, Icons.circle, Colors.cyanAccent),
         ],
       ),
     );
@@ -370,8 +368,8 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
                       Text('${box['cost']}',
                           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
                       const SizedBox(width: 6),
-                      Icon(box['currency'] == 'gems' ? Icons.diamond : Icons.stars_rounded,
-                          color: box['currency'] == 'gems' ? Colors.cyanAccent : DesignTokens.primaryGold, size: 14),
+                      Icon(box['currency'] == 'points' ? Icons.circle : Icons.stars_rounded,
+                          color: box['currency'] == 'points' ? Colors.cyanAccent : DesignTokens.primaryGold, size: 14),
                     ],
                   ),
                 ),

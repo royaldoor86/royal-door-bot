@@ -20,126 +20,15 @@ class ChallengesService {
     final user = _auth.currentUser;
     if (user == null) return;
 
-    final today = DateTime.now();
-    final dateId = "${today.year}-${today.month}-${today.day}";
-    final progressRef = _firestore
-        .collection('users')
-        .doc(user.uid)
-        .collection('daily_challenges_progress')
-        .doc(dateId);
-
     try {
-      await _firestore.runTransaction((transaction) async {
-        final snap = await transaction.get(progressRef);
-        int current = 0;
-        Map<String, dynamic> data = {};
-
-        if (snap.exists) {
-          data = Map<String, dynamic>.from(snap.data()!);
-          current = (data[type] ?? 0).toInt();
-        }
-
-        int newProgress = current + increment;
-        data[type] = newProgress;
-        data['last_updated'] = FieldValue.serverTimestamp();
-
-        transaction.set(progressRef, data, SetOptions(merge: true));
-
-        // التحقق من اكتمال التحدي ومنح الجوائز
-        await _checkAndReward(user.uid, type, newProgress, transaction);
-      });
+      final callable = _functions.httpsCallable(
+          'claimDailyChallengeProgress');
+      await callable.call({'type': type, 'increment': increment});
     } catch (e) {
       print("Error updating challenge progress: $e");
     }
   }
 
-  static Future<void> _checkAndReward(
-      String uid, String type, int newProgress, Transaction transaction) async {
-    // إعدادات أهداف التحديات
-    final thresholds = {
-      typeChat: {
-        'goal': 50,
-        'reward': 20,
-        'reward_type': 'stars',
-        'title': 'متحدث لبق 🎙️'
-      },
-      typeGift: {
-        'goal': 3,
-        'reward': 100,
-        'reward_type': 'stars',
-        'title': 'كريم النفس 🎁'
-      },
-      typeRoomTime: {
-        'goal': 30,
-        'reward': 50,
-        'reward_type': 'xp',
-        'title': 'مواطن وفي 🛡️'
-      }, // 30 دقيقة
-      typeFollow: {
-        'goal': 5,
-        'reward': 15,
-        'reward_type': 'stars',
-        'title': 'اجتماعي نشط 👥'
-      },
-      typeLike: {
-        'goal': 10,
-        'reward': 10,
-        'reward_type': 'stars',
-        'title': 'ناشر السعادة ❤️'
-      },
-    };
-
-    final config = thresholds[type];
-    if (config == null) return;
-
-    int goal = (config['goal'] as num).toInt();
-
-    // نمنح الجائزة فقط لحظة الوصول للهدف بالضبط لمنع التكرار في نفس اليوم
-    if (newProgress == goal) {
-      final userRef = _firestore.collection('users').doc(uid);
-      final reward = (config['reward'] as num).toInt();
-      final rewardType = config['reward_type'] as String;
-
-      if (rewardType == 'stars') {
-        transaction.update(userRef, {
-          'coins': FieldValue.increment(reward),
-          'stars': FieldValue.increment(reward), // Keep in sync
-        });
-      } else if (rewardType == 'xp') {
-        transaction.update(userRef, {'royalXP': FieldValue.increment(reward)});
-      }
-
-      // إضافة إشعار في قائمة إشعارات المستخدم
-      final notifRef = _firestore
-          .collection('notifications')
-          .doc(uid)
-          .collection('items')
-          .doc();
-      final rewardName = rewardType == 'coins' ? 'كوينز 🪙' : 'نقطة خبرة';
-      transaction.set(notifRef, {
-        'title': 'تحدي مكتمل! 🏆',
-        'body':
-            'لقد أكملت تحدي "${config['title']}" وحصلت على $reward $rewardName',
-        'type': 'challenge_complete',
-        'timestamp': FieldValue.serverTimestamp(),
-        'isRead': false,
-      });
-
-      // تسجيل في سجل الجوائز اليومية لمنع المطالبة المتكررة
-      final dateId =
-          "${DateTime.now().year}-${DateTime.now().month}-${DateTime.now().day}";
-      final claimRef = _firestore
-          .collection('daily_rewards_claims')
-          .doc("${uid}_${type}_$dateId");
-      transaction.set(claimRef, {
-        'userId': uid,
-        'type': type,
-        'reward': reward,
-        'rewardType': rewardType,
-        'claimedAt': FieldValue.serverTimestamp(),
-      });
-    }
-  }
 
   /// الاستماع للتحديات العامة (من الإدارة)
   static Stream<QuerySnapshot<Map<String, dynamic>>> challengesStream() {
@@ -170,7 +59,7 @@ class ChallengesService {
     final result = await callable.call({
       'uid': uid,
       'stars': stars,
-      'coins': stars, // Legacy sync
+      'stars': stars, // Legacy sync
       'xp': xp,
       'level': level,
     });

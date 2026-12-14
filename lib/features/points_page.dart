@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/firestore_service.dart';
 import '../models/user_model.dart';
@@ -154,7 +155,7 @@ class _PointsPageState extends State<PointsPage> {
                   ],
                 ),
                 const SizedBox(height: 15),
-                const Text('رصيد مكافأة الصداقة 💎',
+                const Text('نجوم مكافأة الصداقة ⭐',
                     style: TextStyle(
                         color: Colors.white70,
                         fontSize: 13,
@@ -319,7 +320,7 @@ class _PointsPageState extends State<PointsPage> {
             children: [
               Icon(Icons.stars_rounded, color: Colors.amber, size: 18),
               SizedBox(width: 8),
-              Text('دليل مكافأة الصداقة 💎',
+              Text('دليل مكافأة الصداقة 🍎',
                   style: TextStyle(
                       color: Colors.white,
                       fontSize: 15,
@@ -329,13 +330,13 @@ class _PointsPageState extends State<PointsPage> {
           const SizedBox(height: 15),
           _buildRewardInfoRow(
               Icons.card_giftcard, "كل 20 مكافأة ملكية", "1 XP"),
-          _buildRewardInfoRow(Icons.favorite, "كل 50 تفاعل ملكي", "10 كوينز"),
+          _buildRewardInfoRow(Icons.favorite, "كل 50 تفاعل ملكي", "10 نجوم"),
           _buildRewardInfoRow(
-              Icons.person_add, "كل 5 إضافات أصدقاء", "10 كوينز"),
-          _buildRewardInfoRow(Icons.room, "كل 10 متابعة للغرف", "10 كوينز"),
+              Icons.person_add, "كل 5 إضافات أصدقاء", "10 نجوم"),
+          _buildRewardInfoRow(Icons.room, "كل 10 متابعة للغرف", "10 نجوم"),
           const Divider(color: Colors.white10, height: 30),
           Text(
-            'استخدم "تحويل الود" لتحويل الكوينزات إلى محفظتك الشخصية. XP تتحول تلقائياً إلى المستوى الملكي.',
+            'استخدم "تحويل الود" لتحويل النجومات إلى محفظتك الشخصية. XP تتحول تلقائياً إلى المستوى الملكي.',
             style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.4),
                 fontSize: 11,
@@ -480,37 +481,34 @@ class _PointsPageState extends State<PointsPage> {
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           ),
-          child: const Text('تحويل الود إلى كوينزات ملكية 💎',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          child: const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.stars_rounded, color: Colors.white),
+              SizedBox(width: 8),
+              Text('تحويل الود إلى نجوم ملكية',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  void _exchangePoints(int points, String uid) async {
-    // تحويل النقاط إلى كوينزات (كل نقطة = 1 كوينز)
-    int coinsToReceive = points;
-
-    // حساب XP من النقاط (كل 20 نقطة = 1 XP)
-    int xpToReceive = (points / 20).floor();
-
-    await _db.runTransaction((tx) async {
-      final userRef = _db.collection('users').doc(uid);
-
-      // تحويل الكوينزات إلى المحفظة الشخصية
-      tx.update(userRef, {
-        'stars': FieldValue.increment(coinsToReceive),
-        'coins': FieldValue.increment(coinsToReceive),
-        'royalXP': FieldValue.increment(xpToReceive),
-        'agentData.friendlyCoins': 0,
-      });
-    });
-
-    if (mounted) {
+  Future<void> _exchangePoints(int points, String uid) async {
+    try {
+      final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('convertFriendshipReward')
+          .call();
+      final data = Map<String, dynamic>.from(result.data as Map);
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(
-              'مبروك! تم تحويل رصيدك إلى $coinsToReceive كوينز 💎 و $xpToReceive XP للترقية'),
+          content: Text('مبروك تم تحويل نجومك إلى ${data['starsToReceive']} نجمة ⭐'),
           backgroundColor: Colors.amber));
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message ?? 'تعذر تحويل نجومك')));
     }
   }
 }

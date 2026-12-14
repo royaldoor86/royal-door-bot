@@ -101,7 +101,7 @@ class MemberRankModel {
         chatColor: '#CD7F32',
         specialFeatures: ['basic_access'],
         customRewards: {
-          'daily_gems': 10,
+          'daily_points': 10,
           'daily_stars': 20,
         },
       ),
@@ -128,7 +128,7 @@ class MemberRankModel {
         chatColor: '#C0C0C0',
         specialFeatures: ['basic_access', 'invite_members'],
         customRewards: {
-          'daily_gems': 25,
+          'daily_points': 25,
           'daily_stars': 50,
           'weekly_bonus': 100,
         },
@@ -161,7 +161,7 @@ class MemberRankModel {
           'view_logs'
         ],
         customRewards: {
-          'daily_gems': 50,
+          'daily_points': 50,
           'daily_stars': 100,
           'weekly_bonus': 250,
           'monthly_bonus': 500,
@@ -173,7 +173,7 @@ class MemberRankModel {
         nameAr: 'بلاتيني',
         level: 4,
         requiredPoints: 3000,
-        icon: '💎',
+        icon: '🍎',
         color: '#E5E4E2',
         perks: [
           'member_chat',
@@ -203,7 +203,7 @@ class MemberRankModel {
           'promote_members'
         ],
         customRewards: {
-          'daily_gems': 100,
+          'daily_points': 100,
           'daily_stars': 200,
           'weekly_bonus': 500,
           'monthly_bonus': 1000,
@@ -249,7 +249,7 @@ class MemberRankModel {
           'vip_chat'
         ],
         customRewards: {
-          'daily_gems': 200,
+          'daily_points': 200,
           'daily_stars': 400,
           'weekly_bonus': 1000,
           'monthly_bonus': 2000,
@@ -300,7 +300,7 @@ class MemberRankModel {
           'royal_perks'
         ],
         customRewards: {
-          'daily_gems': 500,
+          'daily_points': 500,
           'daily_stars': 1000,
           'weekly_bonus': 2500,
           'monthly_bonus': 5000,

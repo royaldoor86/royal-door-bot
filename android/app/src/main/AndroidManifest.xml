@@ -5,7 +5,6 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -14,33 +13,34 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!-- Required for an active voice/mixing session while the room is minimized. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
-    <uses-permission android:name="android.permission.BLUETOOTH" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
-    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
 
     <!-- Merger rules to remove problematic permissions from libraries -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" tools:node="remove" />
 
+    <!-- Make hardware features optional to support more devices -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
     <application
         android:label="Royal Door"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="false"
         android:enableOnBackInvokedCallback="true"
-        tools:replace="android:enableOnBackInvokedCallback">
+        android:extractNativeLibs="false"
+        tools:replace="android:enableOnBackInvokedCallback,android:extractNativeLibs">
 
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3609643361862120~8724157345" />
+            android:value="ca-app-pub-1646604112484796~1042635809" />
 
         <!-- Facebook Config -->
         <meta-data android:name="com.facebook.sdk.ApplicationId" android:value="@string/facebook_app_id"/>
@@ -71,8 +71,7 @@
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true"
             android:showWhenLocked="true"
-            android:turnScreenOn="true"
-            android:screenOrientation="fullSensor">
+            android:turnScreenOn="true">
 
             <meta-data
             android:name="io.flutter.embedding.android.NormalTheme"
@@ -88,15 +87,54 @@
             </intent-filter>
         </activity>
 
+        <!-- Keep Unity in Flutter's Activity task so closing Unity returns to Flutter. -->
+        <activity
+            android:name="com.unity3d.player.UnityPlayerActivity"
+            android:exported="false"
+            android:launchMode="standard"
+            tools:replace="android:exported,android:launchMode">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+
+        <activity
+            android:name="com.yalantis.ucrop.UCropActivity"
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar"
+            android:exported="false"
+            android:configChanges="orientation|screenSize"
+            tools:ignore="DeprecatedApi" />
+
+        <!-- Unity activities disabled - Unity library temporarily disabled
+        <activity
+            android:name="com.unity3d.player.UnityPlayerActivity"
+            android:label="@string/app_name"
+            android:theme="@style/UnityThemeSelector"
+            android:launchMode="singleTask"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
+            android:resizeableActivity="true"
+            android:hardwareAccelerated="true"
+            android:exported="false"
+            tools:replace="android:exported,android:hardwareAccelerated,android:resizeableActivity">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+
+        <activity
+            android:name="com.unity3d.player.UnityPlayerGameActivity"
+            android:label="@string/app_name"
+            android:theme="@style/BaseUnityGameActivityTheme"
+            android:launchMode="singleTask"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
+            android:resizeableActivity="true"
+            android:hardwareAccelerated="true"
+            android:exported="false"
+            tools:replace="android:exported,android:hardwareAccelerated,android:resizeableActivity,android:theme">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        -->
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
 
-        <!-- Service for pravera/flutter_foreground_task -->
-        <service
-            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
-            android:foregroundServiceType="mediaPlayback|microphone"
-            android:exported="false" />
     </application>
 
     <queries>

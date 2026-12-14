@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'admin_special_ids_page.dart';
-import 'admin_recharge_packages_page.dart';
 import 'admin_rewards_wallet_mgmt_page.dart';
-import 'admin_rewards_mgmt_page.dart';
+import 'admin_loyalty_packages_page.dart';
 import '../../admin_gifts_page.dart';
 
 class AdminEconomyGrid extends StatelessWidget {
@@ -47,28 +46,22 @@ class AdminEconomyGrid extends StatelessWidget {
               children: [
                 _buildEconomyCard(
                     context,
-                    'شحن وتعديل الأرصدة الملكية',
+                    'محفظة الولاء الملكي',
                     Icons.account_balance_wallet_rounded,
                     Colors.green,
                     const AdminHarvestWalletMgmtPage()),
                 _buildEconomyCard(
                     context,
-                    'باقات المكافآت الملكية',
+                    'الولاء',
                     Icons.workspace_premium_rounded,
-                    Colors.amberAccent,
-                    const AdminRewardsMgmtPage(type: 'harvest')),
+                    Colors.amber,
+                    const AdminLoyaltyPackagesPage()),
                 _buildEconomyCard(
                     context,
                     'مصنع الهدايا',
                     Icons.card_giftcard_rounded,
                     Colors.pinkAccent,
                     const AdminGiftsPage(initialPlacement: 'chat')),
-                _buildEconomyCard(
-                    context,
-                    'باقات الشحن',
-                    Icons.shopping_bag_rounded,
-                    Colors.blueAccent,
-                    const AdminRechargePackagesPage(initialType: 'gems')),
                 _buildEconomyCard(context, 'الآيدي المميز', Icons.badge_rounded,
                     Colors.orangeAccent, const AdminSpecialIdsPage()),
               ],

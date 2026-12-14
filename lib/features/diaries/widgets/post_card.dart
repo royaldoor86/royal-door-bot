@@ -84,7 +84,10 @@ class _PostCardState extends State<PostCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildHashtagContent(widget.post.content),
+                    GestureDetector(
+                      onLongPress: () => _copyPostContent(widget.post.content),
+                      child: _buildHashtagContent(widget.post.content),
+                    ),
                     if (widget.post.content.length > 100 || '\n'.allMatches(widget.post.content).length >= 3)
                       GestureDetector(
                         onTap: () => setState(() => _isExpanded = !_isExpanded),
@@ -144,6 +147,14 @@ class _PostCardState extends State<PostCard> {
           ],
         ),
       ),
+    );
+  }
+
+  Future<void> _copyPostContent(String content) async {
+    await Clipboard.setData(ClipboardData(text: content));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('تم نسخ نص المنشور')),
     );
   }
 

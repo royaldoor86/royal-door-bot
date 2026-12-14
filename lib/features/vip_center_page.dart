@@ -233,7 +233,7 @@ class _VipCenterPageState extends State<VipCenterPage> {
                             Text(
                               isVip
                                   ? 'أهلاً بك يا ${userData.name}! جميع امتيازاتك الملكية مفعلة وتعمل الآن. استمتع بمكانتك في رويال دور.'
-                                  : 'اشترك الآن لتصبح جزءاً من النخبة الملكية وتحصل على حماية كاملة ومميزات حصرية.',
+                                  : 'فعّل عضويتك الملكية باستخدام العملات الافتراضية المجانية المكتسبة من نشاطك داخل التطبيق. لا يوجد دفع مالي.',
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                   color: Colors.white70, fontSize: 14),
@@ -364,7 +364,7 @@ class _VipCenterPageState extends State<VipCenterPage> {
   }
 
   Widget _buildPerksGrid(UserModel user, bool isVip) {
-    final bool isIncognito = user.agentData?['isIncognito'] ?? false;
+    final bool isIncognito = user.vipIncognito;
 
     final List<Map<String, dynamic>> perks = [
       {

@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="facebook_app_id">1365126268889682</string>
-    <string name="fb_login_protocol_scheme">fb1365126268889682</string>
-    <string name="facebook_client_token">1b73434fa58d12a5963699231f19c27b</string>
+    <string name="app_name">Royal Door</string>
+    <string name="facebook_app_id">2916705702010542</string>
+    <string name="fb_login_protocol_scheme">fb2916705702010542</string>
+    <string name="facebook_client_token">36cbc836519e72aaec132879bbe17182</string>
+    <!-- Unity strings -->
+    <string name="unity_activity_name">Royal Snake</string>
+    <string name="game_view_content_description">Game view</string>
 </resources>

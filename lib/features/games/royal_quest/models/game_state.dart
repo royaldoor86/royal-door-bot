@@ -1,8 +1,8 @@
 import 'question.dart';
 
 enum CurrencyType {
-  gems,
-  coins,
+  points,
+  stars,
 }
 
 enum GameStatus {
@@ -21,21 +21,21 @@ enum LifelineType {
 }
 
 class PlayerBalance {
-  final int gems;
-  final int coins;
+  final int points;
+  final int stars;
 
   PlayerBalance({
-    this.gems = 1000,
-    this.coins = 2500,
+    this.points = 1000,
+    this.stars = 2500,
   });
 
   PlayerBalance copyWith({
-    int? gems,
-    int? coins,
+    int? points,
+    int? stars,
   }) {
     return PlayerBalance(
-      gems: gems ?? this.gems,
-      coins: coins ?? this.coins,
+      points: points ?? this.points,
+      stars: stars ?? this.stars,
     );
   }
 }
@@ -64,8 +64,9 @@ class GameState {
 
   static const int questionsPerStage = 10;
   static const int totalStages = 100;
-  static const int questionTime = 10;
-  static const int lifelineCost = 50;
+  static const int questionTime = 15;
+  static const int lifelinePointsCost = 50;
+  static const int lifelineStarsCost = 100;
   static const int stageRewardGems = 200;
   static const int stageRewardCoins = 500;
   static const int entryFeeGems = 100;
@@ -153,23 +154,30 @@ class GameState {
   }
 
   bool get canAffordLifeline {
-    if (selectedCurrency == CurrencyType.gems) {
-      return playerBalance.gems >= lifelineCost;
+    if (selectedCurrency == CurrencyType.points) {
+      return playerBalance.points >= lifelineCost;
     } else {
-      return playerBalance.coins >= lifelineCost;
+      return playerBalance.stars >= lifelineCost;
     }
   }
 
+  int get lifelineCost {
+    return selectedCurrency == CurrencyType.points
+        ? lifelinePointsCost
+        : lifelineStarsCost;
+  }
+
   bool get canAffordEntry {
-    if (selectedCurrency == CurrencyType.gems) {
-      return playerBalance.gems >= entryFeeGems;
+    if (selectedCurrency == null) return false;
+    if (selectedCurrency == CurrencyType.points) {
+      return playerBalance.points >= entryFeeGems;
     } else {
-      return playerBalance.coins >= entryFeeCoins;
+      return playerBalance.stars >= entryFeeCoins;
     }
   }
 
   int get entryFee {
-    if (selectedCurrency == CurrencyType.gems) {
+    if (selectedCurrency == CurrencyType.points) {
       return entryFeeGems;
     } else {
       return entryFeeCoins;

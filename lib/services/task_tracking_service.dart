@@ -1,9 +1,9 @@
-import 'ad_manager.dart';
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'presence_service.dart';
+import 'session_management_service.dart';
 
 class TaskTrackingService with WidgetsBindingObserver {
   static final TaskTrackingService _instance = TaskTrackingService._internal();
@@ -17,10 +17,10 @@ class TaskTrackingService with WidgetsBindingObserver {
 
   void startTracking() {
     WidgetsBinding.instance.addObserver(this);
-    
+
     // بدء تتبع التواجد الحقيقي
     _presenceService.startTracking();
-    
+
     _auth.authStateChanges().listen((user) {
       if (user != null) {
         _updateOnlineStatus(true);
@@ -61,10 +61,8 @@ class TaskTrackingService with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _updateOnlineStatus(true);
-      _presenceService.startTracking(); // إعادة تشغيل التواجد الحقيقي
+      _presenceService.startTracking();
       _startSession();
-      // إظهار إعلان فتح التطبيق عند العودة من الخلفية
-      AdManager().showAppOpenAdIfAvailable();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached ||
         state == AppLifecycleState.inactive) {
@@ -114,40 +112,6 @@ class TaskTrackingService with WidgetsBindingObserver {
     await _db.collection('users').doc(user.uid).update(updates);
   }
 
-  Future<void> recordActivity(String userId,
-      {String? rewardType, int? rewardAmount}) async {
-    final userDoc = await _db.collection('users').doc(userId).get();
-    final data = userDoc.data() ?? {};
-    int newCount = (data['total_activity_count'] ?? 0) + 1;
-    int vaultProgress = (data['vault_progress'] ?? 0) + 1;
-
-    Map<String, dynamic> updates = {
-      'total_activity_count': FieldValue.increment(1),
-      'vault_progress': FieldValue.increment(1),
-    };
-
-    // إضافة المكافأة المحددة إن وجدت
-    if (rewardType != null && rewardAmount != null) {
-      updates[rewardType] = FieldValue.increment(rewardAmount);
-    }
-
-    // بنك العملات (Savings Vault): كل 50 إعلان يحصل على 5 نقاط و 5 نجوم
-    if (vaultProgress >= 50) {
-      updates['points'] = FieldValue.increment(5);
-      updates['stars'] = FieldValue.increment(5);
-      updates['vault_progress'] = 0; // تصفير العداد
-    }
-
-    // كل 5 نشاطات (إعلان أو مقال) يحصل على خبرة XP
-    if (newCount % 5 == 0) {
-      updates['royalXP'] = FieldValue.increment(500);
-
-      // إظهار إعلان ملء الشاشة عند تحقيق إنجاز نشاط
-      AdManager().showInterstitialAd();
-    }
-
-    await _db.collection('users').doc(userId).update(updates);
-  }
 
   bool _isGoldenHour() {
     final now = DateTime.now();
@@ -167,20 +131,22 @@ class TaskTrackingService with WidgetsBindingObserver {
     return diff.inSeconds < 30; // منع النشاط الذي يتم في أقل من 30 ثانية
   }
 
-  Future<void> completeArticleRead() async {
-    final user = _auth.currentUser;
-    if (user == null) return;
-
-    final settings =
-        await _db.collection('admin_settings').doc('task_rewards').get();
-    final int reward = settings.data()?['article_read_reward'] ??
-        2; // المكافأة الافتراضية 2 كما في مركز المهام
-
-    // تسجيل النشاط وإضافة نجوم المكافأة
-    await recordActivity(user.uid, rewardType: 'stars', rewardAmount: reward);
-
-    await _db.collection('users').doc(user.uid).update({
-      'read_articles': FieldValue.increment(1),
-    });
+  Future<Map<String, dynamic>> completeArticleRead({
+    String taskType = 'article',
+    String? articleId,
+  }) async {
+    return SessionManagementService.executeWithSessionRetry<
+        Map<String, dynamic>>(
+      'completeRoyalCenterTaskV2',
+      {
+        'taskType': taskType,
+        if (articleId != null) 'articleId': articleId,
+      },
+      timeout: const Duration(seconds: 30),
+    );
   }
 }
+
+// App Open Ads intentionally disabled: they create a separate AdActivity
+// that can cover MainActivity and leave a black/blank screen after Unity exit.
+// Banner, rewarded, native and interstitial ads remain available through AdManager.

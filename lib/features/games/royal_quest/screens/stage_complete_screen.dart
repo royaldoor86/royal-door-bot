@@ -83,7 +83,7 @@ class _StageCompleteScreenState extends State<StageCompleteScreen> {
               builder: (context, gameProvider, child) {
                 final state = gameProvider.state;
                 final currencyIcon =
-                    state.selectedCurrency == CurrencyType.gems ? '💎' : '🪙';
+                    state.selectedCurrency == CurrencyType.points ? '🍎' : '🪙';
 
                 return SingleChildScrollView(
                   child: Padding(
@@ -220,7 +220,7 @@ class _StageCompleteScreenState extends State<StageCompleteScreen> {
       children: [
         ElevatedButton(
           onPressed: () async {
-            await gameProvider.withdrawWinnings();
+            await gameProvider.claimWinnings();
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(

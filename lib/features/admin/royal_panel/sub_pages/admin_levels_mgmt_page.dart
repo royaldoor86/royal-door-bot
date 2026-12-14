@@ -12,6 +12,37 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final Color primaryDark = const Color(0xFF0A1F1C);
   final Color accentGold = const Color(0xFFC5A059);
+  final List<int> _levelXpThresholds = const [
+    0,
+    1000,
+    3000,
+    7000,
+    15000,
+    40000,
+    100000,
+    250000,
+    500000,
+    1000000,
+    2000000,
+    4000000,
+    8000000,
+    15000000,
+    30000000,
+    50000000,
+    80000000,
+    120000000,
+    200000000,
+    350000000,
+    500000000,
+    750000000,
+    1000000000,
+    1500000000,
+    2000000000,
+    3000000000,
+    5000000000,
+    7500000000,
+    10000000000,
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -29,14 +60,19 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
           stream: _db
               .collection('users')
               .orderBy('userLevel', descending: true)
-              .limit(50)
               .snapshots(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(
                   child: CircularProgressIndicator(color: Colors.amber));
             }
+            if (snapshot.hasError) {
+              return Center(
+                  child: Text('خطأ: ${snapshot.error}',
+                      style: const TextStyle(color: Colors.red)));
+            }
             final docs = snapshot.data?.docs ?? [];
+            debugPrint('عدد المستخدمين المعروضين: ${docs.length}');
 
             return ListView.builder(
               padding: const EdgeInsets.all(16),
@@ -44,6 +80,7 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
               itemBuilder: (context, index) {
                 final data = docs[index].data() as Map<String, dynamic>;
                 final uid = docs[index].id;
+                debugPrint('المستخدم ${index + 1}: ${data['name']} (UID: $uid, Level: ${data['userLevel']}, isAdmin: ${data['isAdmin']}, isOwner: ${data['isOwner']})');
                 return _buildUserLevelCard(uid, data);
               },
             );
@@ -54,7 +91,10 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
   }
 
   Widget _buildUserLevelCard(String uid, Map<String, dynamic> data) {
-    int currentLevel = (data['userLevel'] ?? 1).toInt();
+    final currentLevel = ((data['userLevel'] ?? 1) as num)
+      .toInt()
+      .clamp(1, 30)
+      .toInt();
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -105,9 +145,26 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
   }
 
   Future<void> _updateUserLevel(String uid, int newLevel) async {
-    await _db.collection('users').doc(uid).update({'userLevel': newLevel});
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم تحديث الرتبة الملكية بنجاح ✅')));
+    try {
+      final level = newLevel.clamp(1, 20).toInt();
+      final xp = _levelXpThresholds[level - 1];
+      debugPrint('تحديث المستوى للمستخدم $uid إلى المستوى $level');
+      await _db.collection('users').doc(uid).update({
+        'userLevel': level,
+        'level': level,
+        'royalXP': xp,
+        'xp': xp,
+        'lastAdminLevelUpdateAt': FieldValue.serverTimestamp(),
+      });
+      debugPrint('تم تحديث المستوى بنجاح');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم تحديث الرتبة الملكية بنجاح ✅')));
+    } catch (e) {
+      debugPrint('خطأ في تحديث المستوى: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('فشل تحديث الرتبة: $e')));
+    }
   }
 }

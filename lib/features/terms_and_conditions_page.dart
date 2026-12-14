@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:ui' as ui;
 import '../theme/design_tokens.dart';
 import '../theme/reusable_widgets.dart';
@@ -22,10 +24,27 @@ class _TermsAndConditionsPageState extends State<TermsAndConditionsPage> {
 يلتزم المستخدم باستخدام التطبيق وفقاً للقوانين والأنظمة المعمول بها.
 
 2. سياسة المحتوى
-يُحظر نشر أي محتوى ينتهك حقوق الملكية الفكرية أو يحتوي على إساءة.
+يُحظر نشر أي محتوى جنسي أو استغلالي أو عنيف أو يحرض على الكراهية أو يخالف القانون أو حقوق الملكية الفكرية أو يعرّض الأطفال للخطر.
 
-3. المسؤولية
+3. المحتوى الذي ينشئه المستخدمون
+يمكن للمستخدمين إرسال رسائل وصور وفيديو وصوت ومنشورات. تتوفر أدوات الإبلاغ والحظر، وتراجع الإدارة البلاغات وتتخذ إجراءات الإزالة أو التقييد عند الحاجة. يمنع التحايل على الحظر أو إعادة نشر المحتوى المحذوف.
+
+4. البلاغات والسلامة
+يجب استخدام البلاغات بصدق. يمكن للمستخدم الإبلاغ عن الحساب أو الغرفة أو المنشور أو الرسالة، ويمكن للإدارة التحذير أو الكتم أو الحظر أو إزالة المحتوى المخالف.
+
+5. المسؤولية
 التطبيق غير مسؤول عن أي خسائر ناتجة عن سوء استخدام الحساب.
+
+6. العناصر والعضويات الرقمية
+النقاط والنجوم والهدايا والعضويات الملكية عناصر افتراضية داخل التطبيق، ولا تمثل نقوداً ولا يجوز بيعها أو تحويلها خارج القنوات المعتمدة.
+
+7. الخصوصية والأمان
+تُستخدم بيانات الحساب لتشغيل الخدمات والحماية وتحسين التجربة. يحق للمستخدم طلب الوصول إلى بياناته أو تصحيحها أو حذف حسابه وفق الإجراءات المتاحة داخل التطبيق.
+
+8. الإيقاف والتعديلات
+يجوز للإدارة تقييد أو إيقاف الحساب أو إزالة المحتوى المخالف، كما يجوز تحديث هذه الشروط عند نشر نسخة جديدة منها داخل التطبيق.
+
+آخر تحديث: 21 أغسطس 2026.
 ''';
 
   final String _privacyPolicy = '''
@@ -158,7 +177,15 @@ class _TermsAndConditionsPageState extends State<TermsAndConditionsPage> {
     );
   }
 
-  void _acceptTerms() {
+  Future<void> _acceptTerms() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'termsAccepted': true,
+        'privacyAccepted': true,
+        'termsAcceptedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const BodyText('تم قبول الشروط والأحكام بنجاح', color: Colors.white),

@@ -47,6 +47,14 @@
           }
         },
         {
+          "client_id": "836724893984-qubm07cu77qbjqttap9nri1jum0ke6u7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.royaldoor.live",
+            "certificate_hash": "39d917f6742566f3697b61d2e85c1ad068a75b23"
+          }
+        },
+        {
           "client_id": "836724893984-2f36ur8vnm80b16b5gio6no3rtc3p756.apps.googleusercontent.com",
           "client_type": 3
         }

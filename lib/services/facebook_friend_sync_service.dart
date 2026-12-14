@@ -126,12 +126,14 @@ class FacebookFriendSyncService {
         .toSet()
         .toList();
 
+    // البحث الأول: مطابقة بناءً على facebookId
     for (var i = 0; i < uniqueIds.length; i += 10) {
       final batch = uniqueIds.sublist(
           i, i + 10 > uniqueIds.length ? uniqueIds.length : i + 10);
       final snapshot = await _firestore
           .collection('users')
           .where('facebookId', whereIn: batch)
+          .where('authProvider', isEqualTo: 'facebook')
           .get();
       results.addAll(snapshot.docs
           .map((doc) => {
@@ -139,6 +141,26 @@ class FacebookFriendSyncService {
                 ...doc.data(),
               })
           .toList());
+    }
+
+    // البحث الثاني: مطابقة بناءً على authProviderDetails.facebookId
+    for (var i = 0; i < uniqueIds.length; i += 10) {
+      final batch = uniqueIds.sublist(
+          i, i + 10 > uniqueIds.length ? uniqueIds.length : i + 10);
+      final snapshot = await _firestore
+          .collection('users')
+          .where('authProviderDetails.facebookId', whereIn: batch)
+          .where('authProvider', isEqualTo: 'facebook')
+          .get();
+      for (var doc in snapshot.docs) {
+        final uid = doc.id;
+        if (!results.any((r) => r['uid'] == uid)) {
+          results.add({
+            'uid': uid,
+            ...doc.data(),
+          });
+        }
+      }
     }
 
     return results;

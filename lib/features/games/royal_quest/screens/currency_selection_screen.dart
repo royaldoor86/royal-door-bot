@@ -3,7 +3,6 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 import '../providers/game_provider.dart';
 import '../models/game_state.dart';
-import '../theme/app_theme.dart';
 import '../services/sound_service.dart';
 import 'category_selection_screen.dart';
 
@@ -32,7 +31,7 @@ class CurrencySelectionScreen extends StatelessWidget {
                     children: [
                       const SizedBox(height: 200),
                       Text(
-                        'اختر العملة',
+                        'اختر نقاط الدخول',
                         style: Theme.of(context)
                             .textTheme
                             .headlineMedium
@@ -51,10 +50,10 @@ class CurrencySelectionScreen extends StatelessWidget {
                             child: _buildCurrencyCard(
                               context,
                               gameProvider,
-                              CurrencyType.gems,
-                              '💎',
-                              'الجواهر',
-                              gameProvider.state.playerBalance.gems,
+                              CurrencyType.points,
+                              '🍎',
+                              'النقاط',
+                              gameProvider.state.playerBalance.points,
                               GameState.entryFeeGems,
                               Colors.cyan,
                             ).animate().fadeIn(delay: 200.ms, duration: 600.ms),
@@ -66,10 +65,10 @@ class CurrencySelectionScreen extends StatelessWidget {
                             child: _buildCurrencyCard(
                               context,
                               gameProvider,
-                              CurrencyType.coins,
+                              CurrencyType.stars,
                               '🪙',
-                              'الكوينز',
-                              gameProvider.state.playerBalance.coins,
+                              'النجوم',
+                              gameProvider.state.playerBalance.stars,
                               GameState.entryFeeCoins,
                               const Color(0xFFFFD700),
                             ).animate().fadeIn(delay: 400.ms, duration: 600.ms),
@@ -101,18 +100,24 @@ class CurrencySelectionScreen extends StatelessWidget {
 
     return GestureDetector(
       onTap: canAfford
-          ? () {
+          ? () async {
               SoundService.playCoinSound();
-              gameProvider.selectCurrency(currency);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ChangeNotifierProvider.value(
-                    value: gameProvider,
-                    child: const CategorySelectionScreen(),
+              // Create new provider and set currency
+              final newProvider = GameProvider();
+              await newProvider.refreshWalletBalance();
+              newProvider.selectCurrency(currency);
+              debugPrint('Currency selected: $currency');
+              if (context.mounted) {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ChangeNotifierProvider.value(
+                      value: newProvider,
+                      child: const CategorySelectionScreen(),
+                    ),
                   ),
-                ),
-              );
+                );
+              }
             }
           : null,
       child: Container(
@@ -128,9 +133,12 @@ class CurrencySelectionScreen extends StatelessWidget {
           ),
         ),
         child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
               Text(
                 icon,
                 style: const TextStyle(fontSize: 24),
@@ -154,14 +162,15 @@ class CurrencySelectionScreen extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                'التكلفة: $entryFee',
+                'نقاط الدخول: $entryFee',
                 style: const TextStyle(
                   color: Colors.black,
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

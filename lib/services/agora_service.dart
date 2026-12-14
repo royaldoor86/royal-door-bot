@@ -236,9 +236,10 @@ class AgoraService {
     _isJoining = true;
     final token = await _fetchToken(channelId);
 
-    // If token is mandatory and we failed to get it, handle appropriately
-    if (token == null) {
-      debugPrint("⚠️ Failed to fetch token, attempt to join without it (might fail if app is in production mode)");
+    if (token == null || token.isEmpty) {
+      debugPrint("❌ Agora join cancelled: no valid token was returned");
+      _isJoining = false;
+      return;
     }
 
     _joinCompleter = Completer<void>();
@@ -257,7 +258,7 @@ class AgoraService {
           "🔊 Joining Agora channel: $channelId, uid: $numericUid, token: ${token != null ? 'provided' : 'null'}");
 
       await _engine!.joinChannel(
-          token: token ?? "", 
+          token: token,
           channelId: channelId,
           uid: numericUid,
           options: ChannelMediaOptions(
@@ -279,7 +280,7 @@ class AgoraService {
         // We don't set _joined = true here, but we don't throw to allow background join
       }
 
-      if (!_isSpeakerMuted) {
+      if (_joined && !_isSpeakerMuted) {
         await _engine!.setEnableSpeakerphone(true);
       }
       
@@ -290,9 +291,7 @@ class AgoraService {
     } catch (e) {
       debugPrint("❌ Agora Join Error: $e");
       _joined = false;
-      try {
-        await _engine!.setEnableSpeakerphone(true);
-      } catch (_) {}
+      // The engine may not have joined, so avoid issuing audio-route calls here.
     } finally {
       _isJoining = false;
     }
@@ -306,7 +305,7 @@ class AgoraService {
     }
 
     if (_engine == null || !_joined) {
-      debugPrint("⚠️ Cannot update role: Engine null or not joined");
+      debugPrint("ℹ️ Skipping role update until Agora joins the channel");
       return;
     }
 
@@ -330,7 +329,7 @@ class AgoraService {
         await _engine!.muteLocalAudioStream(true);
       }
 
-      if (!_isSpeakerMuted) {
+      if (_joined && !_isSpeakerMuted) {
         await _engine!.setEnableSpeakerphone(true);
       }
     } catch (e) {
@@ -358,6 +357,8 @@ class AgoraService {
         debugPrint("⚠️ User not authenticated, skipping token fetch");
         return null;
       }
+
+      await auth.currentUser!.getIdToken();
 
       // زيادة مهلة الانتظار لـ Cloud Functions لتجنب DEADLINE_EXCEEDED
       final HttpsCallable callable = FirebaseFunctions.instance.httpsCallable(
@@ -568,13 +569,21 @@ class AgoraService {
 
   /// كتم السبيكر (speakerphone)
   Future<void> muteSpeaker(bool muted) async {
-    if (_engine == null) return;
+    if (_engine == null || !_joined) {
+      _isSpeakerMuted = muted;
+      debugPrint('ℹ️ Speaker state saved until Agora joins the channel');
+      return;
+    }
     try {
       _isSpeakerMuted = muted;
       await _engine?.setEnableSpeakerphone(!muted);
       debugPrint('✅ Speaker ${muted ? "muted" : "unmuted"}');
     } catch (e) {
-      debugPrint('❌ Error muting speaker: $e');
+      if (e.toString().contains('(-3')) {
+        debugPrint('ℹ️ Speaker route is unavailable on the current audio session');
+      } else {
+        debugPrint('❌ Error muting speaker: $e');
+      }
     }
   }
 

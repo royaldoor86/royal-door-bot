@@ -255,6 +255,11 @@ class UserSettingsService {
         final allowFromFriendsOnly = data['allowMessagesFromFriendsOnly'] ?? false;
         final allowFromNoOne = data['allowMessagesFromNoOne'] ?? false;
 
+        if ((data['blockedUsers'] as List?)?.contains(currentUserId) == true ||
+            await isUserBlocked(targetUserId)) {
+          return false;
+        }
+
         if (allowFromNoOne) return false;
         if (allowFromEveryone) return true;
         if (allowFromFriendsOnly) {
@@ -303,6 +308,10 @@ class UserSettingsService {
       final doc = await _firestore.collection('users').doc(targetUserId).get();
       if (doc.exists) {
         final data = doc.data() as Map<String, dynamic>;
+        if ((data['blockedUsers'] as List?)?.contains(currentUserId) == true ||
+            await isUserBlocked(targetUserId)) {
+          return false;
+        }
         return data['allowFriendRequests'] ?? true;
       }
     } catch (e) {
@@ -317,6 +326,11 @@ class UserSettingsService {
     if (currentUserId == null) return false;
 
     try {
+      final userDoc = await _firestore.collection('users').doc(currentUserId).get();
+      final blockedUsers = List<String>.from(
+          (userDoc.data() as Map<String, dynamic>?)?['blockedUsers'] ?? const []);
+      if (blockedUsers.contains(userId)) return true;
+
       final doc = await _firestore
           .collection('users')
           .doc(currentUserId)
@@ -337,12 +351,13 @@ class UserSettingsService {
     if (currentUserId == null) return;
 
     try {
-      await _firestore
-          .collection('users')
-          .doc(currentUserId)
-          .collection('blockedUsers')
-          .doc(userId)
-          .set({'blockedAt': FieldValue.serverTimestamp()});
+      final userRef = _firestore.collection('users').doc(currentUserId);
+      await userRef.update({
+        'blockedUsers': FieldValue.arrayUnion([userId]),
+      });
+      await userRef.collection('blockedUsers').doc(userId).set({
+        'blockedAt': FieldValue.serverTimestamp(),
+      });
     } catch (e) {
       debugPrint('Error blocking user: $e');
     }
@@ -354,12 +369,11 @@ class UserSettingsService {
     if (currentUserId == null) return;
 
     try {
-      await _firestore
-          .collection('users')
-          .doc(currentUserId)
-          .collection('blockedUsers')
-          .doc(userId)
-          .delete();
+      final userRef = _firestore.collection('users').doc(currentUserId);
+      await userRef.update({
+        'blockedUsers': FieldValue.arrayRemove([userId]),
+      });
+      await userRef.collection('blockedUsers').doc(userId).delete();
     } catch (e) {
       debugPrint('Error unblocking user: $e');
     }

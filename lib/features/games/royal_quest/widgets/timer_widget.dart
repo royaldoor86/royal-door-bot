@@ -28,72 +28,86 @@ class TimerWidget extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      height: 24,
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            AppTheme.secondaryNavy.withValues(alpha: 0.4),
-            AppTheme.secondaryNavy.withValues(alpha: 0.2),
+            AppTheme.primaryDark.withValues(alpha: 0.8),
+            AppTheme.primaryDark.withValues(alpha: 0.6),
           ],
         ),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: timerColor,
-          width: 2,
-        ),
         boxShadow: [
           BoxShadow(
-            color: timerColor.withValues(alpha: 0.3),
-            blurRadius: 15,
+            color: Colors.black.withValues(alpha: 0.5),
+            blurRadius: 8,
             spreadRadius: 2,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Icon(
-                Icons.access_time,
-                color: timerColor,
-                size: 24,
-                shadows: [
-                  Shadow(
-                    color: timerColor,
-                    blurRadius: 8,
-                  ),
-                ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Stack(
+          children: [
+            // Background timer bar with gradient
+            Container(
+              width: double.infinity,
+              height: double.infinity,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    timerColor.withValues(alpha: 0.3),
+                    timerColor.withValues(alpha: 0.1),
+                  ],
+                ),
               ),
-              Text(
-                '$remainingTime ثانية',
-                style: TextStyle(
-                  color: timerColor,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  shadows: [
-                    Shadow(
-                      color: timerColor,
-                      blurRadius: 8,
+            ),
+            // Progress bar
+            FractionallySizedBox(
+              widthFactor: progress.clamp(0.0, 1.0),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      timerColor,
+                      timerColor.withValues(alpha: 0.7),
+                    ],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: timerColor.withValues(alpha: 0.5),
+                      blurRadius: 10,
+                      spreadRadius: 2,
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: progress,
-              backgroundColor: AppTheme.primaryDark,
-              valueColor: AlwaysStoppedAnimation<Color>(timerColor),
-              minHeight: 8,
             ),
-          ),
-        ],
+            // Timer text overlay
+            Positioned.fill(
+              child: Center(
+                child: Text(
+                  '$remainingTime ثانية',
+                  style: TextStyle(
+                    color: timerColor,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    shadows: const [
+                      Shadow(
+                        color: Colors.black,
+                        blurRadius: 6,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     ).animate().fadeIn(duration: 300.ms);
   }

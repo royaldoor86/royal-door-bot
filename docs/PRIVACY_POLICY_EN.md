@@ -1,77 +1,81 @@
 # Privacy Policy - Royal Door
 
-## Privacy Commitment
+**Last updated: August 21, 2026**
 
-Royal Door app respects your privacy and operates under Google Play requirements regarding transparency, data protection, and compliance with international laws, including GDPR.
+This policy explains how Royal Door processes data when you use your account, chat, voice rooms, audio/video calls, games, and user-generated content features.
 
----
+## Data We Process
 
-## 1. Data We Collect
+- **Account and sign-in data:** name, email address, phone number when used, profile photo, and sign-in provider identifiers when you choose Google, Facebook, or Apple.
+- **User content:** messages, photos, videos, audio, files, posts, stories, room data, and reports you submit.
+- **Device and diagnostics:** device type, operating system, language, app version, session identifiers, and performance information.
+- **Usage data:** interactions with rooms, games, features, notifications, and ads for operation, security, and service improvement.
+- **Advertising data:** advertising ID and interaction data for Google AdMob, subject to applicable device settings and consent.
+- **Safety and support data:** block and report records, fraud-prevention records, and support requests.
 
-- **Account Information**: Name, email, profile picture, and phone number upon verification.
-- **User Content**: Messages, photos, videos, audio, and posts within the app.
-- **Device Data**: Device type, operating system, language, app version.
-- **Usage Data**: Your interaction with rooms, messages, games, features, and app performance.
-- **Tracking and Analytics Data**: Ad ID, interaction with ads, and app performance measurement.
-- **Transaction Data**: Recharge request information (transaction number, amount, date) - **saved for security and verification purposes only.**
+We request camera, microphone, photo, or video access only when you use a feature that needs it. We do not require precise location or contacts for core features.
 
----
+## How We Use Data
 
-## 2. How We Use Data
+We use data to:
 
-- To operate the app and core services like voice rooms, calls, and chat.
-- For account management and authentication.
-- To send notifications and offers.
-- To improve app quality and develop features.
-- To protect users and handle abusive or fraudulent behavior.
-- **To verify the validity of recharge and payment requests and prevent fraud.**
-- **To maintain a secure historical record of financial transactions.**
+1. Operate accounts, authentication, chat, voice rooms, and audio/video calls.
+2. Store and synchronize content and files and send notifications.
+3. Operate games and social features and provide the app experience.
+4. Display and measure ads according to applicable consent choices.
+5. Diagnose crashes and improve performance and security.
+6. Process reports, apply blocks, and prevent abuse and fraud.
+7. Process account deletion and data requests and meet legal requirements.
 
----
+## Service Providers and Third Parties
 
-## 3. Third Parties
+Data may be processed by:
 
-The app uses Firebase, Google AdMob, and other essential service providers to run analytics, notifications, and storage. Data is used with them only to support app functions, and we do not sell user data.
+- **Google Firebase:** authentication, Firestore, Storage, Realtime Database, Cloud Functions, Cloud Messaging, and App Check.
+- **Agora:** audio and video in rooms and calls, including the room/user identifiers and connection state needed to provide the service.
+- **Google Sign-In, Facebook Login, and Apple Sign-In:** authentication when you choose the relevant sign-in method.
+- **Google AdMob:** ad delivery, measurement, and advertising ID processing according to Google settings and consent.
+- **WebView and external content providers:** some games or external links and content selected by the user.
 
-**Note**: We do not share financial transaction data with any third party unless required by law.
+These providers may process data on servers outside your country under their own policies. We do not sell personal data or use it for purposes outside this policy.
 
----
+## Permissions
 
-## 4. Permissions
+- **Camera:** video calls and taking photos when selected by you.
+- **Microphone and Bluetooth:** calls, voice rooms, and external audio devices.
+- **Photos, video, and files:** selecting and uploading content you choose.
+- **Notifications:** messages, alerts, and account updates.
+- **Internet:** operating the app and connecting to services.
 
-- **Camera and Microphone**: To run voice and video calls within the app.
-- **Photos and Video**: To upload and display content within the account.
-- **Notifications**: To receive alerts and offers.
-- **Internet**: To run the app and communicate with the server.
+You can deny or revoke permissions in device settings; only the related feature may stop working.
 
----
+## Advertising and Consent
 
-## 5. Security and Financial Data ⚠️
+The app uses Google AdMob. Ads may vary based on device settings, location, and consent. You can manage personalized advertising in Google settings or through the consent screen when shown. Do not click your own ads or interact with ads artificially.
 
-### 5.1 Financial Data Protection
-- All recharge requests and transaction data are **encrypted with the highest security standards.**
-- We use **end-to-end encryption** for sensitive data.
-- **We do not save real card or wallet data.** We only save the transaction number, date, and amount for administrative verification.
+## User-Generated Content
 
-### 5.2 Fraud Protection
-- We apply limits on the number of recharge attempts to prevent abuse.
-- We detect suspicious patterns.
-- We may block suspicious accounts **temporarily or permanently.**
+Users may send messages, images, video, audio, and posts. We provide reporting, blocking, and removal tools, review reports, and remove violating content or restrict accounts when necessary. Sexual or exploitative content, illegal or violent content, and content that infringes intellectual-property rights are prohibited.
 
----
+## Virtual Currencies and Features
 
-## 6. Children
+Points, stars, and virtual items are completely free, are not money, and cannot be purchased, redeemed for cash, or converted into real currency. The app has no paid subscriptions, in-app purchases, or external payment system.
 
-- The app is not intended for children under 13 years of age.
-- We do not accept any payment transactions from children's accounts.
-- If you are a parent and believe a child's data has been collected without your consent, contact us immediately to delete it.
+## Retention and Deletion
 
----
+We retain data while it is needed for the account, service, safety, and legal purposes, then delete or anonymize it when no longer necessary. Limited records may remain for legal compliance or fraud prevention. You can request account deletion from the security settings in the app. Account deletion removes the account and associated data; backups and legally required records may take additional limited time to expire.
 
-## 7. Contact Us
+## Children
 
-- **Email**: support@royaldoor.live
-- **Website**: www.royaldoor.live
+The app is not directed to children under 13. Age verification is used before chat and voice-room access. A parent or guardian may contact us to request review and deletion of a child account.
 
-**Last Update**: April 2024  
-**All Rights Reserved © 2024 Royal Door**
+## Your Rights
+
+Depending on applicable law, you may request access, correction, deletion, or restriction of your data. Contact us below; we may verify your identity to protect the account.
+
+## Contact
+
+- Email: [support@royaldoor.live](mailto:support@royaldoor.live)
+- Public policy: https://royaldoor86-e6489.web.app/privacy-policy.html
+
+We may update this policy when services or requirements change. The update date above will be changed accordingly.

@@ -9,7 +9,7 @@ class AgencyModel {
   final String name;
   final String logoUrl;
   final AgencyType type;
-  final int balance; // For reseller agents (Gems)
+  final int balance; // For reseller agents (Points)
   final int agencyStars; // New field
   final int agencyCoins; // Legacy field
   final int memberCount;

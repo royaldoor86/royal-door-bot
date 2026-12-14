@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'dart:io';
 
 class AdminSpecialIdsPage extends StatefulWidget {
   const AdminSpecialIdsPage({super.key});
@@ -12,6 +16,9 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final FirebaseFunctions _functions = FirebaseFunctions.instanceFor(region: 'us-central1');
+  final FirebaseStorage _storage = FirebaseStorage.instance;
+  final ImagePicker _picker = ImagePicker();
 
   final Color bgColor = const Color(0xFF0A1F1C);
   final Color goldColor = const Color(0xFFD4AF37);
@@ -24,10 +31,14 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
   bool _isSearching = false;
   bool _isGranting = false;
 
+  // Verification State
+  final Map<String, Map<String, dynamic>> _verificationResults = {};
+  final Set<String> _verifyingUsers = {};
+
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
   }
 
   @override
@@ -57,6 +68,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
             tabs: const [
               Tab(text: 'سوق المعرفات'),
               Tab(text: 'منح يدوي'),
+              Tab(text: 'فحص الآيدي'),
             ],
           ),
         ),
@@ -65,6 +77,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
           children: [
             _buildStoreManagement(),
             _buildManualGrant(),
+            _buildVerificationTab(),
           ],
         ),
       ),
@@ -145,10 +158,10 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
   }
 
   Widget _buildIdItem(String id, Map<String, dynamic> data) {
-    final currencyIcon = (data['currencyType'] ?? 'coins') == 'gems'
-        ? Icons.diamond
+    final currencyIcon = (data['currencyType'] ?? 'stars') == 'points'
+        ? Icons.circle
         : Icons.stars;
-    final currencyColor = (data['currencyType'] ?? 'coins') == 'gems'
+    final currencyColor = (data['currencyType'] ?? 'stars') == 'points'
         ? Colors.cyanAccent
         : Colors.amber;
     final royalId = data['royalId'] ?? data['value'] ?? '---';
@@ -181,19 +194,28 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
             ],
           ),
         ),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete_forever, color: Colors.redAccent),
-          onPressed: () => _db.collection('special_ids').doc(id).delete(),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              icon: const Icon(Icons.edit, color: Colors.blueAccent),
+              onPressed: () => _editSpecialId(id, data),
+            ),
+            IconButton(
+              icon: const Icon(Icons.delete_forever, color: Colors.redAccent),
+              onPressed: () => _db.collection('special_ids').doc(id).delete(),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  void _showAddIdDialog() {
-    final idController = TextEditingController();
-    final priceController = TextEditingController();
-    String category = 'ملكي';
-    String currencyType = 'coins';
+  void _editSpecialId(String id, Map<String, dynamic> data) {
+    final priceController = TextEditingController(text: data['price']?.toString() ?? '');
+    String category = data['category'] ?? 'ملكي';
+    String currencyType = data['currencyType'] ?? 'stars';
+    String imageUrl = data['imageUrl'] ?? '';
 
     showDialog(
       context: context,
@@ -202,30 +224,83 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
           backgroundColor: const Color(0xFF1A1A2E),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text('إضافة معرف مميز جديد',
+          title: Text('تعديل المعرف المميز',
               style: TextStyle(color: goldColor, fontWeight: FontWeight.bold)),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildLabel('الايدي المميز'),
-                TextField(
-                    controller: idController,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: _inputDeco('مثال: 777 أو KING')),
+                _buildLabel('صورة المعرف المميز (GIF)'),
+                Container(
+                  width: double.infinity,
+                  height: 150,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: goldColor.withValues(alpha: 0.3)),
+                  ),
+                  child: imageUrl.isNotEmpty
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.network(imageUrl, fit: BoxFit.contain),
+                        )
+                      : Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.image_outlined,
+                                  size: 50, color: goldColor.withValues(alpha: 0.5)),
+                              const SizedBox(height: 8),
+                              Text('لم يتم اختيار صورة',
+                                  style: TextStyle(color: Colors.white38)),
+                            ],
+                          ),
+                        ),
+                ),
+                const SizedBox(height: 15),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final pickedFile = await _picker.pickImage(source: ImageSource.gallery);
+                    if (pickedFile != null) {
+                      try {
+                        final file = File(pickedFile.path);
+                        final fileName = 'special_id_${DateTime.now().millisecondsSinceEpoch}.gif';
+                        final ref = _storage.ref().child('special_ids').child(fileName);
+                        final uploadTask = await ref.putFile(file);
+                        final uploadedUrl = await uploadTask.ref.getDownloadURL();
+                        if (mounted) {
+                          setModalState(() {
+                            imageUrl = uploadedUrl;
+                          });
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('خطأ في الرفع: $e'), backgroundColor: Colors.red),
+                          );
+                        }
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.upload_file, color: Colors.black),
+                  label: const Text('تغيير الصورة'),
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: goldColor,
+                      foregroundColor: Colors.black),
+                ),
                 const SizedBox(height: 15),
                 _buildLabel('نوع العملة للسعر'),
                 Row(
                   children: [
                     Expanded(
-                        child: _buildChoiceChip('كوينز', 'coins', currencyType,
+                        child: _buildChoiceChip('نجوم', 'stars', currencyType,
                             (val) => setModalState(() => currencyType = val))),
                     const SizedBox(width: 10),
                     Expanded(
                         child: _buildChoiceChip(
-                            'جواهر 💎',
-                            'gems',
+                            'نقاط 🍎',
+                            'points',
                             currencyType,
                             (val) => setModalState(() => currencyType = val))),
                   ],
@@ -276,20 +351,194 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                     style: TextStyle(color: Colors.white38))),
             ElevatedButton(
               onPressed: () async {
-                if (idController.text.isNotEmpty &&
-                    priceController.text.isNotEmpty) {
-                  await _db.collection('special_ids').add({
-                    'royalId': idController.text.trim(),
+                if (imageUrl.isNotEmpty && priceController.text.isNotEmpty) {
+                  await _db.collection('special_ids').doc(id).update({
+                    'imageUrl': imageUrl,
                     'price': int.parse(priceController.text),
                     'currencyType': currencyType,
                     'category': category,
-                    'createdAt': FieldValue.serverTimestamp(),
-                    'showInStore': true,
-                    'isSold': false,
                   });
                   if (ctx.mounted) {
                     Navigator.pop(ctx);
                   }
+                } else {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                      content: Text('يرجى اختيار صورة وإدخال السعر'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(backgroundColor: goldColor),
+              child: const Text('حفظ التعديلات',
+                  style: TextStyle(
+                      color: Colors.black, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showAddIdDialog() {
+    final priceController = TextEditingController();
+    String category = 'ملكي';
+    String currencyType = 'stars';
+    String? imageUrl;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          backgroundColor: const Color(0xFF1A1A2E),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Text('إضافة معرف مميز جديد',
+              style: TextStyle(color: goldColor, fontWeight: FontWeight.bold)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildLabel('صورة المعرف المميز (GIF)'),
+                Container(
+                  width: double.infinity,
+                  height: 150,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: goldColor.withValues(alpha: 0.3)),
+                  ),
+                  child: imageUrl != null
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.network(imageUrl!, fit: BoxFit.contain),
+                        )
+                      : Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.image_outlined,
+                                  size: 50, color: goldColor.withValues(alpha: 0.5)),
+                              const SizedBox(height: 8),
+                              Text('لم يتم اختيار صورة',
+                                  style: TextStyle(color: Colors.white38)),
+                            ],
+                          ),
+                        ),
+                ),
+                const SizedBox(height: 15),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final pickedFile = await _picker.pickImage(source: ImageSource.gallery);
+                    if (pickedFile != null) {
+                      try {
+                        final file = File(pickedFile.path);
+                        final fileName = 'special_id_${DateTime.now().millisecondsSinceEpoch}.gif';
+                        final ref = _storage.ref().child('special_ids').child(fileName);
+                        final uploadTask = await ref.putFile(file);
+                        final uploadedUrl = await uploadTask.ref.getDownloadURL();
+                        if (mounted) {
+                          setModalState(() {
+                            imageUrl = uploadedUrl;
+                          });
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('خطأ في الرفع: $e'), backgroundColor: Colors.red),
+                          );
+                        }
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.upload_file, color: Colors.black),
+                  label: const Text('رفع صورة GIF'),
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: goldColor,
+                      foregroundColor: Colors.black),
+                ),
+                const SizedBox(height: 15),
+                _buildLabel('نوع العملة للسعر'),
+                Row(
+                  children: [
+                    Expanded(
+                        child: _buildChoiceChip('نجوم', 'stars', currencyType,
+                            (val) => setModalState(() => currencyType = val))),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: _buildChoiceChip(
+                            'نقاط 🍎',
+                            'points',
+                            currencyType,
+                            (val) => setModalState(() => currencyType = val))),
+                  ],
+                ),
+                const SizedBox(height: 15),
+                _buildLabel('السعر المطللوب'),
+                TextField(
+                    controller: priceController,
+                    keyboardType: TextInputType.number,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: _inputDeco('أدخل القيمة الرقمية')),
+                const SizedBox(height: 15),
+                _buildLabel('الفئة الملكية'),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(12)),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: category,
+                      dropdownColor: const Color(0xFF1A1A2E),
+                      isExpanded: true,
+                      items: [
+                        'مقترح',
+                        'الأفضل',
+                        'ملحمي',
+                        'نادر',
+                        'شائع',
+                        'ملكي'
+                      ]
+                          .map((e) => DropdownMenuItem(
+                              value: e,
+                              child: Text(e,
+                                  style: const TextStyle(color: Colors.white))))
+                          .toList(),
+                      onChanged: (v) => setModalState(() => category = v!),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء',
+                    style: TextStyle(color: Colors.white38))),
+            ElevatedButton(
+              onPressed: () async {
+                if (imageUrl != null && priceController.text.isNotEmpty) {
+                  await _db.collection('special_ids').add({
+                    'imageUrl': imageUrl,
+                    'price': int.parse(priceController.text),
+                    'currencyType': currencyType,
+                    'category': category,
+                    'createdAt': FieldValue.serverTimestamp(),
+                  });
+                  if (ctx.mounted) {
+                    Navigator.pop(ctx);
+                  }
+                } else {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                      content: Text('يرجى اختيار صورة وإدخال السعر'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
                 }
               },
               style: ElevatedButton.styleFrom(backgroundColor: goldColor),
@@ -509,7 +758,17 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
 
     setState(() => _isGranting = true);
     try {
-      // التحقق من أن المعرف الجديد غير مستخدم
+      // Check if the new ID exists in special_ids store
+      final existingStoreId = await _db
+          .collection('special_ids')
+          .where('royalId', isEqualTo: newId)
+          .get();
+
+      if (existingStoreId.docs.isNotEmpty) {
+        throw 'هذا المعرف موجود في متجر الآيديات المميزة ⚠️';
+      }
+
+      // Check if the new ID is already used by another user
       final existingIdCheck = await _db
           .collection('users')
           .where('royalId', isEqualTo: newId)
@@ -519,7 +778,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
         throw 'هذا المعرف مستخدم بالفعل من قبل مستخدم آخر ⚠️';
       }
 
-      // تحديث المعرف مباشرة في Firestore
+      // Update the ID directly in Firestore
       await _db.collection('users').doc(_foundUserId).update({
         'royalId': newId,
         'shortId': newId,
@@ -554,7 +813,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
     await _db.collection('special_ids').add({
       'royalId': '777',
       'price': 5000,
-      'currencyType': 'coins',
+      'currencyType': 'stars',
       'category': 'شائع',
       'showInStore': true,
       'createdAt': FieldValue.serverTimestamp()
@@ -562,10 +821,185 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
     await _db.collection('special_ids').add({
       'royalId': 'ROYAL',
       'price': 20000,
-      'currencyType': 'gems',
+      'currencyType': 'points',
       'category': 'ملكي',
       'showInStore': true,
       'createdAt': FieldValue.serverTimestamp()
     });
+  }
+
+  Widget _buildVerificationTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: ElevatedButton.icon(
+            onPressed: () => _verifyAllUsers(),
+            icon: const Icon(Icons.verified_user, color: Colors.black),
+            label: const Text('فحص جميع المستخدمين',
+                style: TextStyle(
+                    color: Colors.black,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: goldColor,
+              padding: const EdgeInsets.symmetric(vertical: 15),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15)),
+            ),
+          ),
+        ),
+        Expanded(
+          child: StreamBuilder<QuerySnapshot>(
+            stream: _db
+                .collection('users')
+                .where('royalIdAssignmentSource', isGreaterThanOrEqualTo: 'special_ids/')
+                .where('royalIdAssignmentSource', isLessThanOrEqualTo: 'special_ids/\uf8ff')
+                .orderBy('royalIdAssignedAt', descending: true)
+                .limit(50)
+                .snapshots(),
+            builder: (context, snapshot) {
+              if (!snapshot.hasData) {
+                return Center(child: CircularProgressIndicator(color: goldColor));
+              }
+
+              final users = snapshot.data!.docs;
+
+              if (users.isEmpty) {
+                return const Center(
+                  child: Text('لا يوجد مستخدمين لديهم أرقام مميزة',
+                      style: TextStyle(color: Colors.white38)),
+                );
+              }
+
+              return ListView.builder(
+                itemCount: users.length,
+                itemBuilder: (context, index) {
+                  final userDoc = users[index];
+                  final userId = userDoc.id;
+                  final userData = userDoc.data() as Map<String, dynamic>;
+                  final royalId = userData['royalId']?.toString() ?? '---';
+                  final name = userData['name']?.toString() ?? 'مستخدم';
+                  final isVerifying = _verifyingUsers.contains(userId);
+                  final verificationResult = _verificationResults[userId];
+
+                  return Card(
+                    margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    color: const Color(0xFF1A1A2E),
+                    child: ListTile(
+                      tileColor: Colors.transparent,
+                      leading: CircleAvatar(
+                        backgroundColor: goldColor.withValues(alpha: 0.2),
+                        child: Text(
+                          royalId.substring(0, 1),
+                          style: TextStyle(color: goldColor, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      title: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('ID: $royalId', style: const TextStyle(color: Colors.white38, fontSize: 12)),
+                          if (verificationResult != null)
+                            Text(
+                              verificationResult['status'] == 'ok'
+                                  ? '✅ سليم'
+                                  : '❌ ${verificationResult['issue'] ?? 'مشكلة'}',
+                              style: TextStyle(
+                                color: verificationResult['status'] == 'ok' ? Colors.green : Colors.red,
+                                fontSize: 11,
+                              ),
+                            ),
+                        ],
+                      ),
+                      trailing: isVerifying
+                          ? SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: goldColor),
+                            )
+                          : ElevatedButton(
+                              onPressed: () => _verifyUser(userId),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: goldColor,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              ),
+                              child: const Text('افحص',
+                                  style: TextStyle(color: Colors.black, fontSize: 12)),
+                            ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _verifyUser(String userId) async {
+    setState(() {
+      _verifyingUsers.add(userId);
+    });
+
+    try {
+      final callable = _functions.httpsCallable('verifyRoyalIdPersistence');
+      final result = await callable.call({'targetUserId': userId});
+
+      setState(() {
+        _verificationResults[userId] = result.data as Map<String, dynamic>;
+      });
+
+      if (mounted) {
+        final data = result.data as Map<String, dynamic>;
+        if (data['status'] == 'error') {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('❌ ${data['issue']}\n${data['recommendation']}'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
+          ));
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('✅ المستخدم ${data['royalId']} سليم'),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 2),
+          ));
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('خطأ في الفحص: $e'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
+        ));
+      }
+    } finally {
+      setState(() {
+        _verifyingUsers.remove(userId);
+      });
+    }
+  }
+
+  Future<void> _verifyAllUsers() async {
+    final snapshot = await _db
+        .collection('users')
+        .where('royalIdAssignmentSource', isGreaterThanOrEqualTo: 'special_ids/')
+        .where('royalIdAssignmentSource', isLessThanOrEqualTo: 'special_ids/\uf8ff')
+        .get();
+
+    for (final doc in snapshot.docs) {
+      await _verifyUser(doc.id);
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('تم فحص ${snapshot.docs.length} مستخدم'),
+        backgroundColor: goldColor,
+        duration: const Duration(seconds: 2),
+      ));
+    }
   }
 }

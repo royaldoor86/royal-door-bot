@@ -5,6 +5,7 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../services/daily_tasks_service.dart';
 import '../../services/ad_manager.dart';
+import '../../services/session_management_service.dart';
 
 class DailyTasksPage extends StatefulWidget {
   const DailyTasksPage({super.key});
@@ -30,8 +31,6 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
     try {
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
-        // فحص التصفير فقط
-        await DailyTasksService.checkAndResetTasks(user.uid);
         _listenUserTasks();
       }
       await _loadTasks();
@@ -45,52 +44,84 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
     }
   }
 
-  void _showAdAndComplete(String taskId) {
-    if (!AdManager().isLoaded) {
-      AdManager().loadRewardedAd();
-      Fluttertoast.showToast(msg: "جارٍ محاولة جلب إعلان.. يرجى الانتظار");
-      setState(() => _loadingTaskId = taskId);
+  Future<void> _showAdAndComplete(String taskId) async {
+    if (_loadingTaskId != null) return;
+    setState(() => _loadingTaskId = taskId);
+
+    try {
+      await SessionManagementService.refreshAuthenticatedUser();
+    } catch (e) {
+      if (mounted) setState(() => _loadingTaskId = null);
+      Fluttertoast.showToast(msg: e.toString());
       return;
     }
 
-    AdManager().showRewardedAd(
-      onUserEarnedReward: (RewardItem? reward) async {
-        try {
-          await DailyTasksService.completeTask(taskId);
-          Fluttertoast.showToast(msg: "مبروك! تم استلام الجائزة 🎉", backgroundColor: Colors.green);
-          if (mounted) setState(() => _loadingTaskId = null);
-        } catch (e) {
-          Fluttertoast.showToast(msg: e.toString());
-        }
-      },
-      onAdFailed: () {
+    if (!AdManager().isLoaded) {
+      debugPrint('Ad not loaded, attempting to load now...');
+      AdManager().loadRewardedAd();
+      Fluttertoast.showToast(msg: "جاري تجهيز الإعلان.. يرجى الانتظار ثواني");
+      
+      // Wait a bit to see if ad loads
+      int attempts = 0;
+      while (attempts < 10 && !AdManager().isLoaded && mounted) {
+        await Future.delayed(const Duration(milliseconds: 800));
+        attempts++;
+      }
+
+      if (!AdManager().isLoaded) {
         if (mounted) setState(() => _loadingTaskId = null);
-        Fluttertoast.showToast(msg: "حدث خطأ في عرض الإعلان");
-      },
-    );
+        Fluttertoast.showToast(msg: "الإعلان غير جاهز حالياً، حاول مرة أخرى بعد قليل");
+        return;
+      }
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || !mounted) {
+      if (mounted) setState(() => _loadingTaskId = null);
+      return;
+    }
+
+    try {
+      final sessionId = await DailyTasksService.createTaskAdSession(taskId);
+      if (!mounted) return;
+      await AdManager().showRewardedAd(
+        ssvUserId: user.uid,
+        ssvCustomData: sessionId,
+        onUserEarnedReward: (RewardItem? reward) async {
+          if (reward == null) {
+            if (mounted) setState(() => _loadingTaskId = null);
+            Fluttertoast.showToast(msg: 'لم يكتمل الإعلان، لم تُمنح المكافأة');
+            return;
+          }
+          if (mounted) setState(() => _loadingTaskId = null);
+          Fluttertoast.showToast(
+            msg: 'تم تسجيل الإعلان، جارٍ التحقق من المكافأة',
+            backgroundColor: Colors.green,
+          );
+        },
+        onAdFailed: () {
+          if (mounted) setState(() => _loadingTaskId = null);
+          Fluttertoast.showToast(msg: "حدث خطأ في عرض الإعلان");
+        },
+      );
+    } catch (e) {
+      if (mounted) setState(() => _loadingTaskId = null);
+      Fluttertoast.showToast(msg: 'تعذر تجهيز مكافأة المهمة: $e');
+    }
   }
 
   Future<void> _loadTasks() async {
     try {
-      // إضافة مهلة زمنية للجلب لتجنب التعليق اللانهائي
-      final tasksFuture = DailyTasksService.fetchTasksTemplate(lang: 'ar');
-      final tasks = await tasksFuture.timeout(const Duration(seconds: 10), onTimeout: () {
-        debugPrint("DailyTasks: Fetching tasks timed out.");
-        return [];
-      });
+      final tasks = await DailyTasksService.fetchTasksTemplate(lang: 'ar')
+          .timeout(const Duration(seconds: 10), onTimeout: () => []);
 
       if (mounted) {
         setState(() {
-          if (tasks.isEmpty) {
-            _tasks = _getDefaultTasks();
-          } else {
-            _tasks = tasks;
-          }
+          _tasks = tasks.isEmpty ? _getDefaultTasks() : tasks;
           _loading = false;
         });
       }
     } catch (e) {
-      debugPrint("Error loading tasks list: $e");
       if (mounted) {
         setState(() {
           _tasks = _getDefaultTasks();
@@ -104,36 +135,27 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
     return [
       {
         'category': 'المهام الملكية اليومية',
-        'tasks': [
-          {'id': 'ad_task_1', 'title': 'المهمة 1: دعم المملكة', 'desc': '5 نجوم ⭐ ملكية', 'type': 'coin', 'reward': 5, 'order': 1},
-          {'id': 'ad_task_2', 'title': 'المهمة 2: كنز الياقوت', 'desc': '5 مجوهرات زرقاء', 'type': 'gem', 'reward': 5, 'order': 2},
-          {'id': 'ad_task_3', 'title': 'المهمة 3: هدية الملوك', 'desc': '7 نجوم ⭐ ملكية', 'type': 'coin', 'reward': 7, 'order': 3},
-          {'id': 'ad_task_4', 'title': 'المهمة 4: جوهرة التاج', 'desc': '7 مجوهرات زرقاء', 'type': 'gem', 'reward': 7, 'order': 4},
-          {'id': 'ad_task_5', 'title': 'المهمة 5: وسام الاستحقاق', 'desc': '10 نجوم ⭐ ملكية', 'type': 'coin', 'reward': 10, 'order': 5},
-          {'id': 'ad_task_6', 'title': 'المهمة 6: الياقوت النادر', 'desc': '10 مجوهرات زرقاء', 'type': 'gem', 'reward': 10, 'order': 6},
-          {'id': 'ad_task_7', 'title': 'المهمة 7: ثروة القصر', 'desc': '12 نجمة ⭐ ملكية', 'type': 'coin', 'reward': 12, 'order': 7},
-          {'id': 'ad_task_8', 'title': 'المهمة 8: ماسة الامبراطور', 'desc': '12 مجوهرة زرقاء', 'type': 'gem', 'reward': 12, 'order': 8},
-          {'id': 'ad_task_9', 'title': 'المهمة 9: خبرة ملكية', 'desc': '15 خبرة XP', 'type': 'xp', 'reward': 15, 'order': 9},
-          {'id': 'ad_task_10', 'title': 'المهمة 10: الجائزة الكبرى', 'desc': '20 خبرة XP', 'type': 'xp', 'reward': 20, 'order': 10},
-        ]
+        'tasks': List.generate(10, (i) => {
+          'id': 'ad_task_${i + 1}',
+          'title': 'المهمة ${i + 1}: دعم المملكة',
+          'desc': '${[5, 5, 7, 7, 10, 10, 12, 12, 15, 20][i]} ${i % 2 == 0 ? "نجمة ⭐" : "نقطة 🍎"}',
+          'type': i % 2 == 0 ? 'star' : 'point',
+          'reward': [5, 5, 7, 7, 10, 10, 12, 12, 15, 20][i],
+          'order': i + 1
+        })
       }
     ];
   }
 
   void _listenUserTasks() {
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) return;
-      DailyTasksService.dailyTasksStream(user.uid).listen((snap) {
-        if (snap.exists && mounted) {
-          setState(() => _userTasks = snap.data() ?? {});
-        }
-      }, onError: (e) {
-        debugPrint("Error listening to user tasks: $e");
-      });
-    } catch (e) {
-      debugPrint("Error setting up tasks listener: $e");
-    }
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    DailyTasksService.dailyTasksStream(user.uid).listen((snap) {
+      if (mounted) {
+        // Fix: If snapshot doesn't exist (doc deleted for reset), clear the tasks
+        setState(() => _userTasks = snap.exists ? (snap.data() ?? {}) : {});
+      }
+    }, onError: (e) => debugPrint("Error listening to user tasks: $e"));
   }
 
   bool _isTaskLocked(Map<String, dynamic> task) {
@@ -154,11 +176,10 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: const Color(0xFF14081F), 
+        backgroundColor: const Color(0xFF14081F),
         body: CustomScrollView(
           physics: const BouncingScrollPhysics(),
           slivers: [
@@ -178,8 +199,12 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
                 title: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text('المهمات الملكية اليومية', 
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18, fontFamily: 'Cairo')),
+                    const Text('المهمات الملكية اليومية',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 18,
+                            fontFamily: 'Cairo')),
                     const SizedBox(height: 8),
                     _buildHeaderBalance(user),
                   ],
@@ -195,7 +220,8 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
                   child: const Center(
                     child: Opacity(
                       opacity: 0.1,
-                      child: Icon(Icons.stars_rounded, size: 200, color: Colors.white),
+                      child: Icon(Icons.stars_rounded,
+                          size: 200, color: Colors.white),
                     ),
                   ),
                 ),
@@ -203,7 +229,9 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
             ),
             if (_loading)
               const SliverFillRemaining(
-                child: Center(child: CircularProgressIndicator(color: Colors.purpleAccent)),
+                child: Center(
+                    child:
+                        CircularProgressIndicator(color: Colors.purpleAccent)),
               )
             else
               SliverToBoxAdapter(
@@ -213,12 +241,16 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
                     ListView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 10),
                       itemCount: _tasks.length,
                       itemBuilder: (context, index) {
                         final List tasksList = _tasks[index]['tasks'] ?? [];
                         return Column(
-                          children: tasksList.map<Widget>((task) => _buildTaskCard(Map<String, dynamic>.from(task))).toList(),
+                          children: tasksList
+                              .map<Widget>((task) => _buildTaskCard(
+                                  Map<String, dynamic>.from(task)))
+                              .toList(),
                         );
                       },
                     ),
@@ -235,22 +267,33 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
   Widget _buildHeaderBalance(User? user) {
     if (user == null) return const SizedBox();
     return StreamBuilder<DocumentSnapshot>(
-      stream: FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) return const SizedBox();
         final userData = snapshot.data!.data() as Map<String, dynamic>?;
-        final stars = userData?['stars'] ?? userData?['coins'] ?? 0;
-        final gems = userData?['gems'] ?? 0;
+        final stars = userData?['stars'] ?? 0;
+        final points = userData?['points'] ?? 0;
         return Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text('${stars.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+            Text('${stars.toInt()}',
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold)),
             const SizedBox(width: 4),
             const Icon(Icons.stars_rounded, color: Colors.amber, size: 16),
             const SizedBox(width: 15),
-            Text('${gems.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+            Text('${points.toInt()}',
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold)),
             const SizedBox(width: 4),
-            const Icon(Icons.diamond, color: Colors.blueAccent, size: 16),
+            const Icon(Icons.circle, color: Colors.blueAccent, size: 16),
           ],
         );
       },
@@ -258,8 +301,7 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
   }
 
   Widget _buildOverallProgressSection() {
-    int total = 0;
-    int done = 0;
+    int total = 0, done = 0;
     for (final category in _tasks) {
       final List tasksList = category['tasks'] ?? [];
       for (final task in tasksList) {
@@ -272,37 +314,52 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
       margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(25),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-        boxShadow: const [
-          BoxShadow(color: Colors.black26, blurRadius: 10, offset: Offset(0, 5))
-        ]
-      ),
+          color: Colors.white.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(25),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+          boxShadow: const [
+            BoxShadow(
+                color: Colors.black26, blurRadius: 10, offset: Offset(0, 5))
+          ]),
       child: Column(
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('إنجاز المهام الحقيقي', 
-                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold, fontFamily: 'Cairo')),
-              Text('${(percent * 100).toInt()}%', 
-                style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.w900, fontSize: 22)),
+              const Text('إنجاز المهام اليومي',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: 'Cairo')),
+              Text('${(percent * 100).toInt()}%',
+                  style: const TextStyle(
+                      color: Colors.amber,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 22)),
             ],
           ),
           const SizedBox(height: 15),
           Stack(
             children: [
-              Container(height: 12, decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(10))),
+              Container(
+                  height: 12,
+                  decoration: BoxDecoration(
+                      color: Colors.white10,
+                      borderRadius: BorderRadius.circular(10))),
               AnimatedContainer(
                 duration: const Duration(milliseconds: 800),
                 height: 12,
                 width: (MediaQuery.of(context).size.width - 80) * percent,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFF9C27B0), Color(0xFF2196F3)]),
+                  gradient: const LinearGradient(
+                      colors: [Color(0xFF9C27B0), Color(0xFF2196F3)]),
                   borderRadius: BorderRadius.circular(10),
                   boxShadow: [
-                    BoxShadow(color: Colors.purpleAccent.withValues(alpha: 0.5), blurRadius: 10, spreadRadius: 1)
+                    BoxShadow(
+                        color: Colors.purpleAccent.withValues(alpha: 0.5),
+                        blurRadius: 10,
+                        spreadRadius: 1)
                   ],
                 ),
               ),
@@ -317,7 +374,9 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
     String taskId = task['id'] ?? '';
     bool isDone = _userTasks[taskId] == true;
     bool isLocked = _isTaskLocked(task);
-    Color rewardColor = task['type'] == 'gem' ? Colors.blueAccent : (task['type'] == 'xp' ? Colors.purpleAccent : Colors.amber);
+    Color rewardColor = task['type'] == 'point'
+        ? Colors.blueAccent
+        : (task['type'] == 'xp' ? Colors.purpleAccent : Colors.amber);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 15),
@@ -326,83 +385,100 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
         color: Colors.white.withValues(alpha: isLocked ? 0.02 : 0.05),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: isDone ? Colors.green.withValues(alpha: 0.5) : (isLocked ? Colors.white.withValues(alpha: 0.05) : Colors.white.withValues(alpha: 0.1)), 
-          width: isDone ? 2 : 1
-        ),
+            color: isDone
+                ? Colors.green.withValues(alpha: 0.5)
+                : (isLocked
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : Colors.white.withValues(alpha: 0.1)),
+            width: isDone ? 2 : 1),
       ),
       child: Row(
         children: [
-          // Icon Section
           Stack(
             alignment: Alignment.center,
             children: [
               Container(
-                width: 50, height: 50,
+                width: 50,
+                height: 50,
                 decoration: BoxDecoration(
-                  color: (isLocked ? Colors.grey : rewardColor).withValues(alpha: 0.1),
+                  color: (isLocked ? Colors.grey : rewardColor)
+                      .withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
-                  isLocked ? Icons.lock : (task['type'] == 'gem' ? Icons.diamond : (task['type'] == 'xp' ? Icons.auto_awesome : Icons.stars_rounded)), 
-                  color: isLocked ? Colors.white24 : rewardColor, 
-                  size: 28
-                ),
+                    isLocked
+                        ? Icons.lock
+                        : (task['type'] == 'point'
+                            ? Icons.circle
+                            : (task['type'] == 'xp'
+                                ? Icons.auto_awesome
+                                : Icons.stars_rounded)),
+                    color: isLocked ? Colors.white24 : rewardColor,
+                    size: 28),
               ),
               if (isDone)
                 Positioned(
-                  bottom: 0, right: 0,
+                  bottom: 0,
+                  right: 0,
                   child: Container(
-                    decoration: BoxDecoration(color: Colors.green, shape: BoxShape.circle, border: Border.all(color: Colors.black, width: 2)),
-                    child: const Icon(Icons.check, color: Colors.white, size: 12),
+                    decoration: BoxDecoration(
+                        color: Colors.green,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.black, width: 2)),
+                    child:
+                        const Icon(Icons.check, color: Colors.white, size: 12),
                   ),
                 ),
             ],
           ),
           const SizedBox(width: 15),
-          // Text Section
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start, 
-              children: [
-                Text(task['title'] ?? '', 
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(task['title'] ?? '',
                   style: TextStyle(
-                    color: isLocked ? Colors.white38 : Colors.white, 
-                    fontWeight: FontWeight.bold, 
-                    fontSize: 15,
-                    fontFamily: 'Cairo'
-                  )
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Text("الجائزة: ", style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 11)),
-                    Text(task['desc'] ?? '', 
-                      style: TextStyle(color: isLocked ? Colors.white24 : rewardColor, fontSize: 12, fontWeight: FontWeight.bold)),
-                  ],
-                ),
-              ]
-            ),
+                      color: isLocked ? Colors.white38 : Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      fontFamily: 'Cairo')),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Text("الجائزة: ",
+                      style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.4),
+                          fontSize: 11)),
+                  Text(task['desc'] ?? '',
+                      style: TextStyle(
+                          color: isLocked ? Colors.white24 : rewardColor,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold)),
+                ],
+              ),
+            ]),
           ),
-          // Action Button Section
           _buildActionButton(task, isDone, isLocked),
         ],
       ),
     );
   }
 
-  Widget _buildActionButton(Map<String, dynamic> task, bool isDone, bool isLocked) {
+  Widget _buildActionButton(
+      Map<String, dynamic> task, bool isDone, bool isLocked) {
     String taskId = task['id'] ?? '';
-    
     if (isDone) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: Colors.green.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.green.withValues(alpha: 0.3))
-        ),
-        child: const Text('مكتمل', 
-          style: TextStyle(color: Colors.green, fontSize: 13, fontWeight: FontWeight.bold, fontFamily: 'Cairo')),
+            color: Colors.green.withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.green.withValues(alpha: 0.3))),
+        child: const Text('مكتمل',
+            style: TextStyle(
+                color: Colors.green,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                fontFamily: 'Cairo')),
       );
     }
 
@@ -423,25 +499,35 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
         return SizedBox(
           height: 45,
           child: ElevatedButton(
-            onPressed: (isAdReady && _loadingTaskId == null) ? () => _showAdAndComplete(taskId) : null,
+            // Fix: Button is now clickable even if ad is not ready, to trigger load attempt
+            onPressed: (_loadingTaskId == null)
+                ? () => _showAdAndComplete(taskId)
+                : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: isAdReady ? Colors.amber : Colors.white10,
-              foregroundColor: Colors.black,
-              elevation: isAdReady ? 5 : 0,
+              foregroundColor: isAdReady ? Colors.black : Colors.white38,
               padding: const EdgeInsets.symmetric(horizontal: 18),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
             ),
             child: (thisTaskLoading || (isAdLoading && !isAdReady))
-              ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.play_circle_fill, size: 18),
-                    const SizedBox(width: 8),
-                    Text(isAdReady ? 'شاهد' : 'تجهيز..', 
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, fontFamily: 'Cairo')),
-                  ],
-                ),
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(
+                        color: Colors.white, strokeWidth: 2))
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(isAdReady ? Icons.play_circle_fill : Icons.refresh, size: 18),
+                      const SizedBox(width: 8),
+                      Text(isAdReady ? 'شاهد' : 'تجهيز..',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              fontFamily: 'Cairo')),
+                    ],
+                  ),
           ),
         );
       },

@@ -16,7 +16,7 @@ class RoyalXoInviteDialog extends StatelessWidget {
   static void show(BuildContext context, Map<String, dynamic> data, String notificationId) {
     showDialog(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: true,
       builder: (context) => RoyalXoInviteDialog(data: data, notificationId: notificationId),
     );
   }
@@ -24,7 +24,7 @@ class RoyalXoInviteDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final roomId = data['roomId'] as String?;
-    final currency = data['currency'] as String? ?? 'gems';
+    final currency = data['currency'] as String? ?? 'points';
     final entryCost = (data['entryCost'] as num? ?? 25).toInt();
     final rewardAmount = (data['rewardAmount'] as num? ?? 37).toInt();
 
@@ -52,7 +52,7 @@ class RoyalXoInviteDialog extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'صديقك يتحداك في مباراة XO بقيمة $entryCost ${currency == 'gems' ? 'جوهرة' : 'كوينز'}',
+              'صديقك يدعوك لجولة XO بنقاط دخول قدرها $entryCost، وهدية الفوز ${rewardAmount} نقطة',
               style: const TextStyle(color: Colors.white70, fontSize: 16),
               textAlign: TextAlign.center,
             ),

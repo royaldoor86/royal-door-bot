@@ -3,15 +3,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/foundation.dart';
-import '../../../services/telegram_web_app_service.dart';
 import 'battle_setup_sheet.dart';
 import 'room_theme_shop_sheet.dart';
 import 'room_settings_sheet.dart';
-import 'room_earnings_sheet.dart';
 import 'room_statistics_sheet.dart';
 import 'room_user_ranking_sheet.dart';
 import 'custom_notifications_sheet.dart';
-import 'transfer_currency_sheet.dart';
 import 'room_gift_log_sheet.dart';
 import 'room_report_sheet.dart';
 import '../../store_page.dart';
@@ -254,13 +251,6 @@ class _RoomMoreMenuSheetState extends State<RoomMoreMenuSheet> {
       _buildModeCard(setModalState, title, mode, rows, isLocked: isLocked);
 
   void _shareRoom() {
-    // If running in Telegram Web App, use Telegram sharing
-    if (kIsWeb && TelegramWebAppService.isTelegramWebApp()) {
-      TelegramWebAppService.shareRoomInvite(widget.roomId, widget.roomName);
-      return;
-    }
-    
-    // Otherwise use regular share
     final String shareText = '''
 🔥 انضم الآن إلى غرفة "${widget.roomName}" في رويال دور!
 🎙️ دردشة صوتية، هدايا، ومعارك حماسية PK.
@@ -438,15 +428,6 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
     );
   }
 
-  void _showEarningsMenu() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => RoomEarningsSheet(roomId: widget.roomId),
-    );
-  }
-
   void _showRoomStatistics() {
     showModalBottomSheet(
       context: context,
@@ -471,15 +452,6 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) => CustomNotificationsSheet(roomId: widget.roomId),
-    );
-  }
-
-  void _showTransferCurrencySheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => TransferCurrencySheet(roomId: widget.roomId),
     );
   }
 
@@ -723,12 +695,6 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
                           }
                         }),
                         _buildGridItem(
-                            Icons.swap_horiz, 'تحويل العملات', Colors.green,
-                            onTap: () {
-                          Navigator.pop(context);
-                          _showTransferCurrencySheet();
-                        }),
-                        _buildGridItem(
                             Icons.campaign, 'استدعاء الأعضاء', Colors.orange,
                             onTap: () {
                           if (widget.hasPower) {
@@ -751,11 +717,6 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
                               context,
                               MaterialPageRoute(
                                   builder: (_) => const StorePage()));
-                        }),
-                        _buildGridItem(Icons.inventory_2, 'مكافآتي', Colors.red,
-                            onTap: () {
-                          Navigator.pop(context);
-                          _showEarningsMenu();
                         }),
                         _buildGridItem(Icons.report_problem_outlined, 'إبلاغ',
                             Colors.orange, onTap: () {

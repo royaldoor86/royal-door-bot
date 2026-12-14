@@ -3,6 +3,17 @@ import 'package:cloud_functions/cloud_functions.dart';
 class CloudFunctionsService {
   final FirebaseFunctions _functions = FirebaseFunctions.instance;
 
+  /// منح مكافأة توثيق مزود الحساب مرة واحدة عبر الخادم.
+  Future<Map<String, dynamic>> claimVerificationReward(String provider) async {
+    try {
+      final callable = _functions.httpsCallable('claimVerificationReward');
+      final response = await callable.call({'provider': provider});
+      return Map<String, dynamic>.from(response.data);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
   /// استلام مكافأة تسجيل الدخول اليومي
   Future<Map<String, dynamic>> claimDailyReward() async {
     try {
@@ -17,7 +28,7 @@ class CloudFunctionsService {
     }
   }
 
-  /// دالة لإضافة كوينز 🪙 للمستخدم عبر السيرفر (أكثر أماناً)
+  /// دالة لإضافة نجوم 🪙 للمستخدم عبر السيرفر (أكثر أماناً)
   Future<bool> addCoins(String uid, int amount) async {
     try {
       final HttpsCallable callable =
@@ -56,16 +67,4 @@ class CloudFunctionsService {
     }
   }
 
-  /// دالة للتحقق من عمليات الشراء (In-App Purchases)
-  Future<bool> verifyPurchase(String purchaseToken) async {
-    try {
-      final HttpsCallable callable =
-          _functions.httpsCallable('verifySubscription');
-      final response = await callable.call({'token': purchaseToken});
-      return response.data['valid'] ?? false;
-    } catch (e) {
-      print('خطأ في التحقق من الشراء: $e');
-      return false;
-    }
-  }
 }

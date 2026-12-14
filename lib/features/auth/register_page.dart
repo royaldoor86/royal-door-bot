@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:country_picker/country_picker.dart';
@@ -76,7 +77,7 @@ class _RegisterPageState extends State<RegisterPage> {
         final sessionService = SessionTrackingService();
         await sessionService.initialize();
         if (mounted) {
-          Navigator.pushReplacementNamed(context, "/home");
+            Navigator.pushReplacementNamed(context, "/age-gate");
         }
       } else {
         if (mounted) {
@@ -304,7 +305,7 @@ class _RegisterPageState extends State<RegisterPage> {
         final sessionService = SessionTrackingService();
         await sessionService.initialize();
         if (mounted) {
-          Navigator.pushReplacementNamed(context, "/home");
+            Navigator.pushReplacementNamed(context, "/age-gate");
         }
       } else {
         _showSnack("كود التحقق غير صحيح");
@@ -344,9 +345,9 @@ class _RegisterPageState extends State<RegisterPage> {
         'createdAt': FieldValue.serverTimestamp(),
         'joinDate': FieldValue.serverTimestamp(),
         'lastActive': FieldValue.serverTimestamp(),
-        'gems': 0,
+        'points': 0,
         'stars': 0,
-        'coins': 0,
+        'stars': 0,
         'userLevel': 1,
         'royalId': user.uid.substring(0, 8),
         'role': 'user',
@@ -400,39 +401,11 @@ class _RegisterPageState extends State<RegisterPage> {
         'phoneNumber': '',
       }, SetOptions(merge: true));
 
-      // 2. منطق كود الدعوة (الربط الحقيقي)
+      // احتساب الدعوة يتم على الخادم لمنع التلاعب والتكرار.
       if (inviteCode.isNotEmpty) {
-        final ambassadorQuery = await FirebaseFirestore.instance
-            .collection('users')
-            .where('royalId', isEqualTo: inviteCode)
-            .limit(1)
-            .get();
-
-        if (ambassadorQuery.docs.isNotEmpty) {
-          final ambassadorDoc = ambassadorQuery.docs.first;
-          final ambassadorRef = ambassadorDoc.reference;
-
-          await FirebaseFirestore.instance.runTransaction((tx) async {
-            // أ- منح السفير مكافأة (5 جواهر + 5 كوينز)
-            tx.update(ambassadorRef, {
-              'gems': FieldValue.increment(5),
-              'stars': FieldValue.increment(5),
-              'coins': FieldValue.increment(5),
-              'agentData.invitedCount': FieldValue.increment(1),
-              'agentData.referralEarnings': FieldValue.increment(5),
-            });
-
-            // ب- تسجيل المستخدم الجديد في قائمة المدعوين لدى السفير
-            final referralRef =
-                ambassadorRef.collection('referrals').doc(user.uid);
-            tx.set(referralRef, {
-              'name': name,
-              'joinedAt': FieldValue.serverTimestamp(),
-              'uid': user.uid,
-              'reward': 5,
-            });
-          });
-        }
+        await FirebaseFunctions.instanceFor(region: 'us-central1')
+            .httpsCallable('processReferral')
+            .call({'inviteCode': inviteCode});
       }
 
       // 3. تهيئة بيانات المستخدم

@@ -130,7 +130,7 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
                         fontSize: 13)),
-                Text('${data['price'] ?? 0} كوينز',
+                Text('${data['price'] ?? 0} نجوم',
                     style: TextStyle(
                         color: accentGold,
                         fontSize: 11,
@@ -141,10 +141,22 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
           Positioned(
             top: 5,
             right: 5,
-            child: IconButton(
-              icon: const Icon(Icons.delete_outline,
-                  color: Colors.redAccent, size: 20),
-              onPressed: () => _db.collection('entry_effects').doc(id).delete(),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.edit, color: Colors.amber, size: 20),
+                  tooltip: 'تعديل المؤثر',
+                  onPressed: () => _showEditEffectDialog(id, data),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline,
+                      color: Colors.redAccent, size: 20),
+                  tooltip: 'حذف المؤثر',
+                  onPressed: () =>
+                      _db.collection('entry_effects').doc(id).delete(),
+                ),
+              ],
             ),
           ),
         ],
@@ -154,6 +166,7 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
 
   void _showAddEffectDialog() {
     final nameCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
     File? pickedFile;
     bool isLottie = false;
@@ -239,7 +252,9 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
                 _buildInput(
                     nameCtrl, 'اسم المؤثر (مثلاً: دخول التنين)', Icons.title),
                 const SizedBox(height: 15),
-                _buildInput(priceCtrl, 'السعر بالكوينز', Icons.stars,
+                _buildInput(urlCtrl, 'رابط المؤثر (اختياري عند رفع ملف)', Icons.link),
+                const SizedBox(height: 15),
+                _buildInput(priceCtrl, 'السعر بالنجوم', Icons.stars,
                     isNum: true),
                 const SizedBox(height: 25),
                 if (isLoading)
@@ -248,7 +263,7 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
                   ElevatedButton(
                     onPressed: () async {
                       if (nameCtrl.text.isEmpty ||
-                          pickedFile == null ||
+                          (pickedFile == null && urlCtrl.text.trim().isEmpty) ||
                           priceCtrl.text.isEmpty) {
                         ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
@@ -258,16 +273,19 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
 
                       setModalState(() => isLoading = true);
                       try {
-                        final ext = isLottie ? 'json' : 'gif';
-                        final ref = FirebaseStorage.instance.ref().child(
+                        String downloadUrl = urlCtrl.text.trim();
+                        if (pickedFile != null) {
+                          final ext = isLottie ? 'json' : 'gif';
+                          final ref = FirebaseStorage.instance.ref().child(
                             'entry_effects/${DateTime.now().millisecondsSinceEpoch}.$ext');
-                        await ref.putFile(
+                          await ref.putFile(
                             pickedFile!,
                             SettableMetadata(
-                                contentType: isLottie
-                                    ? 'application/json'
-                                    : 'image/gif'));
-                        final downloadUrl = await ref.getDownloadURL();
+                              contentType: isLottie
+                                ? 'application/json'
+                                : 'image/gif'));
+                          downloadUrl = await ref.getDownloadURL();
+                        }
 
                         await _db.collection('entry_effects').add({
                           'name': nameCtrl.text.trim(),
@@ -305,6 +323,84 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
         ),
       ),
     );
+  }
+
+  void _showEditEffectDialog(String id, Map<String, dynamic> data) {
+    final nameCtrl = TextEditingController(text: data['name'] ?? '');
+    final urlCtrl = TextEditingController(text: data['lottieUrl'] ?? '');
+    final priceCtrl =
+        TextEditingController(text: (data['price'] ?? 0).toString());
+    bool isLoading = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF042F2C),
+          title: Text('تعديل المؤثر', style: TextStyle(color: accentGold)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildInput(nameCtrl, 'اسم المؤثر', Icons.title),
+                const SizedBox(height: 15),
+                _buildInput(urlCtrl, 'رابط المؤثر', Icons.link),
+                const SizedBox(height: 15),
+                _buildInput(priceCtrl, 'السعر بالنجوم', Icons.stars,
+                    isNum: true),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء', style: TextStyle(color: Colors.white)),
+            ),
+            ElevatedButton(
+              onPressed: isLoading
+                  ? null
+                  : () async {
+                      if (nameCtrl.text.trim().isEmpty ||
+                          urlCtrl.text.trim().isEmpty ||
+                          priceCtrl.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                            content: Text('الرجاء إكمال جميع البيانات')));
+                        return;
+                      }
+                      setDialogState(() => isLoading = true);
+                      try {
+                        await _db.collection('entry_effects').doc(id).update({
+                          'name': nameCtrl.text.trim(),
+                          'lottieUrl': urlCtrl.text.trim(),
+                          'price': int.parse(priceCtrl.text.trim()),
+                          'updatedAt': FieldValue.serverTimestamp(),
+                        });
+                        if (dialogContext.mounted) Navigator.pop(dialogContext);
+                      } catch (e) {
+                        setDialogState(() => isLoading = false);
+                        if (dialogContext.mounted) {
+                          ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              SnackBar(content: Text('فشل تعديل المؤثر: $e')));
+                        }
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: accentGold, foregroundColor: Colors.black),
+              child: isLoading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('حفظ التعديل'),
+            ),
+          ],
+        ),
+      ),
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      urlCtrl.dispose();
+      priceCtrl.dispose();
+    });
   }
 
   Widget _buildInput(TextEditingController ctrl, String hint, IconData icon,

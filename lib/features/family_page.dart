@@ -18,6 +18,7 @@ import 'family_requests_page.dart';
 import 'family_tasks_page.dart';
 import 'family_notifications_page.dart';
 import 'family_leaderboard_page.dart';
+import '../widgets/royal_frame_widget.dart' show IDAnimatedText, RoyalFrameWidget;
 import 'family_events_page.dart';
 import 'family_events_management_page.dart';
 import 'family_badges_page.dart';
@@ -157,8 +158,8 @@ class _FamilyPageState extends State<FamilyPage>
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 _rewardItem('${reward.stars}', 'نجمة ⭐', Colors.amber),
-                if (reward.gems > 0)
-                  _rewardItem('${reward.gems}', 'جواهر 💎', Colors.cyanAccent),
+                if (reward.points > 0)
+                  _rewardItem('${reward.points}', 'نقاط 🍎', Colors.cyanAccent),
               ],
             ),
             const SizedBox(height: 30),
@@ -758,9 +759,12 @@ class _FamilyPageState extends State<FamilyPage>
                                 : null),
                         title: Text(friend.name,
                             style: const TextStyle(color: Colors.white)),
-                        subtitle: Text('ID: ${friend.royalId}',
-                            style: const TextStyle(
-                                color: Colors.white38, fontSize: 11)),
+                        subtitle: IDAnimatedText(
+                          idValue: friend.royalId ?? '---',
+                          style: const TextStyle(
+                              color: Colors.white38, fontSize: 11),
+                          iconSize: 12,
+                        ),
                         trailing: ElevatedButton(
                           style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.amber,
@@ -982,14 +986,14 @@ class _FamilyPageState extends State<FamilyPage>
 
   void _showDonateDialog(FamilyModel family) {
     final amountController = TextEditingController();
-    String selectedCurrency = 'gems';
+    String selectedCurrency = 'points';
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFF1A050E),
-          title: const Text('تبرع لخزينة العائلة 💰',
+          title: const Text('تبرع لخزينة العائلة ⭐',
               style: TextStyle(color: Colors.amber)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1010,16 +1014,16 @@ class _FamilyPageState extends State<FamilyPage>
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   _currencyOption(
-                      'gems',
-                      'جواهر 💎',
-                      selectedCurrency == 'gems',
-                      () => setDialogState(() => selectedCurrency = 'gems')),
+                      'points',
+                      'نقاط 🍎',
+                      selectedCurrency == 'points',
+                      () => setDialogState(() => selectedCurrency = 'points')),
                   const SizedBox(width: 10),
                   _currencyOption(
-                      'coins',
-                      'كوينز 🪙',
-                      selectedCurrency == 'coins',
-                      () => setDialogState(() => selectedCurrency = 'coins')),
+                      'stars',
+                      'نجوم 🪙',
+                      selectedCurrency == 'stars',
+                      () => setDialogState(() => selectedCurrency = 'stars')),
                 ],
               ),
             ],
@@ -1034,7 +1038,7 @@ class _FamilyPageState extends State<FamilyPage>
                 if (amount <= 0) return;
                 try {
                   await _familyService.donateToFamily(family.id, amount,
-                      selectedCurrency == 'coins' ? 'coins' : 'gems');
+                      selectedCurrency == 'stars' ? 'stars' : 'points');
                   if (mounted) {
                     Navigator.pop(ctx);
                     _showSuccessSnack('شكراً لمساهمتك الملكية! ✅');
@@ -1469,6 +1473,7 @@ class _FamilyPageState extends State<FamilyPage>
               familyData['hasCustomBackground'] ?? false;
           final musicUrl = familyData['musicUrl'];
           final hasCustomMusic = familyData['hasCustomMusic'] ?? false;
+          final frameUrl = familyData['frameUrl'];
 
           return Container(
             decoration: hasCustomBackground &&
@@ -1506,7 +1511,7 @@ class _FamilyPageState extends State<FamilyPage>
                 physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.all(20),
                 child: Column(children: [
-                  _buildFamilyHeaderCard(family, user),
+                  _buildFamilyHeaderCard(family, user, frameUrl),
                   const SizedBox(height: 25),
                   if (hasCustomMusic && musicUrl != null && musicUrl.isNotEmpty)
                     Container(
@@ -1579,7 +1584,7 @@ class _FamilyPageState extends State<FamilyPage>
             onTap: () => _showDonateDialog(family),
             child: _WealthItem(
                 value: family.familyGems,
-                icon: Icons.diamond,
+                icon: Icons.circle,
                 color: Colors.cyanAccent)),
         const SizedBox(width: 30),
         GestureDetector(
@@ -1946,6 +1951,7 @@ class _FamilyPageState extends State<FamilyPage>
               return _MemberGridItem(
                 memberData: m,
                 familyId: family.id,
+                creatorId: family.creatorId,
                 currentUser: currentUser,
                 onTap: () {
                   final String? targetUid = m['uid'] ?? snap.data!.docs[i].id;
@@ -2101,22 +2107,21 @@ class _FamilyPageState extends State<FamilyPage>
     );
   }
 
-  Widget _buildFamilyHeaderCard(FamilyModel f, UserModel u) =>
+  Widget _buildFamilyHeaderCard(FamilyModel f, UserModel u, String? frameUrl) =>
       Column(children: [
-        Container(
-          width: 120,
-          height: 120,
-          decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.amber, width: 3),
-              boxShadow: [
-                BoxShadow(
-                    color: Colors.amber.withValues(alpha: 0.2), blurRadius: 20)
-              ]),
-          child: ClipOval(
-              child: (Uri.tryParse(f.logoUrl)?.host.isNotEmpty == true)
-                  ? Image.network(f.logoUrl, fit: BoxFit.cover)
-                  : const Icon(Icons.shield, color: Colors.white24, size: 50)),
+        RoyalFrameWidget(
+          frameUrl: u.currentFrame,
+          size: 140,
+          child: CircleAvatar(
+            radius: 40,
+            backgroundColor: Colors.white10,
+            backgroundImage: (Uri.tryParse(f.logoUrl)?.host.isNotEmpty == true)
+                ? NetworkImage(f.logoUrl)
+                : null,
+            child: (Uri.tryParse(f.logoUrl)?.host.isNotEmpty != true)
+                ? const Icon(Icons.shield, size: 40, color: Colors.white24)
+                : null,
+          ),
         ),
         const SizedBox(height: 15),
         Row(
@@ -2167,7 +2172,7 @@ class _FamilyPageState extends State<FamilyPage>
                 const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.diamond, color: Colors.cyanAccent, size: 16),
+                    Icon(Icons.circle, color: Colors.cyanAccent, size: 16),
                     SizedBox(width: 6),
                     Text(
                       'الإيدي الملكي',
@@ -2872,7 +2877,7 @@ class _ContributorTile extends StatelessWidget {
                 style: const TextStyle(
                     color: Colors.white, fontWeight: FontWeight.bold)),
             trailing: Text(
-              '$contribution 💎',
+              '$contribution 🍎',
               style: const TextStyle(
                   color: Colors.lightBlueAccent, fontWeight: FontWeight.bold),
             ),
@@ -2886,6 +2891,7 @@ class _ContributorTile extends StatelessWidget {
 class _MemberGridItem extends StatelessWidget {
   final Map<String, dynamic> memberData;
   final String familyId;
+  final String creatorId;
   final UserModel currentUser;
   final VoidCallback onLongPress;
   final VoidCallback? onTap;
@@ -2893,6 +2899,7 @@ class _MemberGridItem extends StatelessWidget {
   const _MemberGridItem({
     required this.memberData,
     required this.familyId,
+    required this.creatorId,
     required this.currentUser,
     required this.onLongPress,
     this.onTap,
@@ -2904,7 +2911,10 @@ class _MemberGridItem extends StatelessWidget {
     String roleName;
     Color roleColor;
 
-    switch (memberData['familyRole']) {
+    final memberUid = memberData['uid']?.toString() ?? '';
+    final memberRole = memberData['familyRole'] ?? memberData['role'] ??
+      (memberUid == creatorId ? 'leader' : 'member');
+    switch (memberRole) {
       case 'leader':
         roleName = 'رئيس العائلة';
         roleColor = Colors.redAccent;
@@ -2999,6 +3009,23 @@ class _MemberGridItem extends StatelessWidget {
               style: TextStyle(
                   color: roleColor, fontSize: 10, fontWeight: FontWeight.bold),
             ),
+            if (memberRole == 'leader')
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.workspace_premium,
+                        color: Colors.amber, size: 14),
+                    SizedBox(width: 4),
+                    Text('مؤسس العائلة',
+                        style: TextStyle(
+                            color: Colors.amber,
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold)),
+                  ],
+                ),
+              ),
           ],
         ),
       ),

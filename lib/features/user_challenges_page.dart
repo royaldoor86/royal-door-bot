@@ -306,7 +306,7 @@ class _UserChallengesPageState extends State<UserChallengesPage>
           await ChallengesService.claimChallengeReward({'challengeId': id});
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                content: Text('مبروك! تم استلام المكافأة الملكية 💰'),
+                content: Text('مبروك! تم استلام المكافأة الملكية ⭐'),
                 backgroundColor: Colors.green));
           }
         } catch (e) {

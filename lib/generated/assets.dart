@@ -27,8 +27,6 @@ class $AssetsAppGen {
 class $AssetsImagesGen {
   const $AssetsImagesGen();
 
-  final AssetGenImage backgammonRoyalBg =
-      const AssetGenImage('assets/images/Backgammon_royal_bg.jpg');
   final AssetGenImage backgammonRoyalIcon =
       const AssetGenImage('assets/images/Backgammon_royal_icon.png');
   final AssetGenImage a = const AssetGenImage('assets/images/a.png');
@@ -107,8 +105,8 @@ class $AssetsSoundsGen {
   final String clap = 'assets/sounds/clap.wav';
   final String clockTickingSoundEffect240503 =
       'assets/sounds/clock-ticking-sound-effect-240503.mp3';
-  final String coin = 'assets/sounds/coin.wav';
-  final String coins = 'assets/sounds/coins.mp3';
+  final String star = 'assets/sounds/coin_sound.mp3';
+  final String stars = 'assets/sounds/stars.mp3';
   final String crowdCheer406646 = 'assets/sounds/crowd-cheer-406646.mp3';
   final String doorMusic = 'assets/sounds/door_music.mp3';
   final String error = 'assets/sounds/error.mp3';

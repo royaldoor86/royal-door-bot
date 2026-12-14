@@ -20,6 +20,12 @@ class VoiceRoomGiftLogic {
 
     _isGiftPlaying = true;
     final data = _giftQueue.removeAt(0);
+    final giftType = data['giftType']?.toString();
+    final giftImageUrl = data['giftImageUrl']?.toString() ?? '';
+    final storedVideoUrl = data['giftVideoUrl']?.toString() ?? '';
+    final giftVideoUrl = storedVideoUrl.isNotEmpty
+      ? storedVideoUrl
+      : (giftType == 'video' ? giftImageUrl : null);
 
     showDialog(
       context: context,
@@ -27,12 +33,12 @@ class VoiceRoomGiftLogic {
       barrierColor: Colors.black.withValues(alpha: 0.5),
       builder: (ctx) => RoyalGiftAnimation(
         giftName: data['giftName'] ?? '',
-        giftImageUrl: data['giftImageUrl'] ?? '',
-        giftVideoUrl: data['giftVideoUrl'],
+        giftImageUrl: giftImageUrl,
+        giftVideoUrl: giftVideoUrl,
         senderName: data['senderName'] ?? '',
         receiverName: data['receiverName'] ?? '',
         count: data['count'] ?? 1,
-        giftType: data['giftType'],
+        giftType: giftType,
         soundUrl: data['soundUrl'],
         onComplete: () {
           if (ctx.mounted) Navigator.pop(ctx);

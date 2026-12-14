@@ -108,6 +108,7 @@ class SocialService {
     required String title,
     required String body,
     required String type,
+    Map<String, dynamic>? data,
   }) async {
     final notificationRef = _firestore
         .collection('notifications')
@@ -122,11 +123,12 @@ class SocialService {
       'isRead': false,
       'senderId': _auth.currentUser?.uid,
       'timestamp': FieldValue.serverTimestamp(),
+      if (data != null) 'data': data,
     });
   }
 
   // ------------------------
-  // Social & Friendly Coins System 🪙 (REAL LINK)
+  // Social & Friendly Stars System 🪙 (REAL LINK)
   // ------------------------
   static Future<void> addSocialPoints(
       String userId, String type, int points) async {
@@ -134,7 +136,7 @@ class SocialService {
     final userRef = _firestore.collection('users').doc(userId);
 
     await _firestore.runTransaction((tx) async {
-      // 1. تحديث مستوى الكوينز الاجتماعي (تراكمية لا تنقص)
+      // 1. تحديث مستوى النجوم الاجتماعي (تراكمية لا تنقص)
       final snap = await tx.get(pointsRef);
       int currentTotal =
           (snap.data()?['totalCoins'] ?? snap.data()?['totalStars'] ?? snap.data()?['totalPoints'] ?? 0)
@@ -145,7 +147,7 @@ class SocialService {
       pointsByType[type] = (pointsByType[type] ?? 0) + points;
       int newTotal = currentTotal + points;
 
-      // حساب المستوى الجديد (مثلاً كل 50 كوينز مستوى)
+      // حساب المستوى الجديد (مثلاً كل 50 نجوم مستوى)
       int newLevel = (newTotal / 50).floor() + 1;
 
       tx.set(
@@ -160,7 +162,7 @@ class SocialService {
           },
           SetOptions(merge: true));
 
-      // 2. تحديث رصيد الكوينز الودية 🪙 (قابل للتحويل لكوينز ملكية 🪙)
+      // 2. تحديث رصيد النجوم الودية 🪙 (قابل للتحويل لنجوم ملكية 🪙)
       tx.update(userRef, {
         'agentData.friendlyCoins': FieldValue.increment(points),
         'socialLevel': newLevel, // مزامنة المستوى في وثيقة المستخدم أيضاً

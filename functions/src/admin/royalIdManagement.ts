@@ -1,5 +1,7 @@
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
+import {onCall} from "firebase-functions/v2/https";
+import {grantRoyalXP} from "../xpGrant";
 
 const db = admin.firestore();
 
@@ -47,12 +49,39 @@ function royalIdAuditEntry(uid: string, oldRoyalId: string | null, newRoyalId: s
   };
 }
 
-export const purchaseRoyalId = functions.region("us-central1").https.onCall(async (data, context) => {
-  if (!context.auth) {
+export const purchaseRoyalId = onCall(
+  {region: "us-central1", enforceAppCheck: false},
+  async (request) => {
+  const data = request.data;
+  let uid = request.auth?.uid;
+  
+  // Enhanced authentication check with better error logging
+  if (!uid) {
+    console.log('No uid in context.auth, trying authorization header');
+    const headers = request.rawRequest?.headers;
+    const authorization = headers?.authorization ?? headers?.Authorization;
+    const authorizationValue = Array.isArray(authorization) ? authorization[0] : authorization;
+    const token = typeof authorizationValue === "string" &&
+      authorizationValue.trimStart().startsWith("Bearer ") ?
+      authorizationValue.trimStart().substring(7).trim() : "";
+    
+    if (token) {
+      try {
+        console.log('Attempting to verify ID token from authorization header');
+        const decoded = await admin.auth().verifyIdToken(token, false);
+        uid = decoded.uid;
+        console.log('Successfully verified ID token for uid:', uid);
+      } catch (error) {
+        console.error('Failed to verify ID token:', error);
+        uid = undefined;
+      }
+    }
+  }
+  
+  if (!uid) {
+    console.error('Authentication failed: No valid uid found');
     throw new functions.https.HttpsError("unauthenticated", "المستخدم غير مسجل");
   }
-
-  const uid = context.auth.uid;
   const specialIdDocId = data?.specialIdDocId;
 
   if (!specialIdDocId || typeof specialIdDocId !== "string") {
@@ -69,8 +98,8 @@ export const purchaseRoyalId = functions.region("us-central1").https.onCall(asyn
   const isSold = specialData["isSold"] === true;
   const showInStore = specialData["showInStore"] !== false;
   const royalIdValue = (specialData["royalId"] || specialData["value"] || "").toString();
-  const currency = (specialData["currencyType"] || "coins").toString();
-  const price = Number(specialData["price"] ?? 0);
+  const currency = (specialData["currencyType"] || "stars").toString();
+  const price = Number(specialData["price"] ?? 0) || 0;
 
   if (isSold) {
     throw new functions.https.HttpsError("failed-precondition", "هذا المعرف المميز تم بيعه سابقاً");
@@ -89,14 +118,14 @@ export const purchaseRoyalId = functions.region("us-central1").https.onCall(asyn
   }
 
   const userData = userDoc.data() as Record<string, any>;
-  const balance = Number(userData[currency] ?? 0);
+  const balance = Number(userData[currency] ?? 0) || 0;
   if (balance < price) {
     throw new functions.https.HttpsError("failed-precondition", "الرصيد غير كافٍ لشراء هذا المعرف");
   }
 
   await ensureRoyalIdFree(royalIdValue);
 
-  return await db.runTransaction(async (tx) => {
+  const purchaseResult = await db.runTransaction(async (tx) => {
     const freshUserDoc = await tx.get(userRef);
     if (!freshUserDoc.exists) {
       throw new functions.https.HttpsError("not-found", "المستخدم غير موجود");
@@ -104,7 +133,7 @@ export const purchaseRoyalId = functions.region("us-central1").https.onCall(asyn
 
     const freshUserData = freshUserDoc.data() as Record<string, any>;
     const oldRoyalId = freshUserData["royalId"]?.toString() ?? null;
-    const currentBalance = Number(freshUserData[currency] ?? 0);
+    const currentBalance = Number(freshUserData[currency] ?? 0) || 0;
 
     if (currentBalance < price) {
       throw new functions.https.HttpsError("failed-precondition", "الرصيد غير كافٍ");
@@ -126,11 +155,25 @@ export const purchaseRoyalId = functions.region("us-central1").https.onCall(asyn
       soldAt: admin.firestore.FieldValue.serverTimestamp(),
     });
 
+    // If user had a previous Royal ID from special_ids, restore it to the store
+    if (oldRoyalId && freshUserData["royalIdAssignmentSource"]?.toString().startsWith("special_ids/")) {
+      const oldSource = freshUserData["royalIdAssignmentSource"] as string;
+      const oldDocId = oldSource.split("/")[1];
+      const oldSpecialRef = db.collection("special_ids").doc(oldDocId);
+      tx.update(oldSpecialRef, {
+        isSold: false,
+        ownerUid: admin.firestore.FieldValue.delete(),
+        soldAt: admin.firestore.FieldValue.delete(),
+      });
+    }
+
     const historyRef = userRef.collection("royalIdHistory").doc();
     tx.set(historyRef, royalIdAuditEntry(uid, oldRoyalId, royalIdValue, uid, "purchase", "شراء معرف من المتجر"));
 
     return {success: true, royalId: royalIdValue};
   });
+  await grantRoyalXP(uid, "royal_id");
+  return purchaseResult;
 });
 
 export const assignRoyalIdToUser = functions.region("us-central1").https.onCall(async (data, context) => {
@@ -212,8 +255,16 @@ export const respondToRoyalIdRequest = functions.region("us-central1").https.onC
     const userRef = db.collection("users").doc(uid);
     const userDoc = await userRef.get();
     const oldRoyalId = userDoc.data()?.royalId || null;
+    const userData = userDoc.data() as Record<string, any>;
+
+    // قراءة special_ids خارج الـ transaction
+    const specialDoc = await db.collection("special_ids")
+      .where("royalId", "==", newRoyalId)
+      .limit(1)
+      .get();
 
     await db.runTransaction(async (tx) => {
+      // تحديث المستخدم بالرقم الجديد
       tx.update(userRef, {
         royalId: newRoyalId,
         shortId: newRoyalId,
@@ -221,6 +272,28 @@ export const respondToRoyalIdRequest = functions.region("us-central1").https.onC
         royalIdAssignedAt: admin.firestore.FieldValue.serverTimestamp(),
         royalIdAssignmentType: "admin_grant_accepted",
       });
+
+      // إذا كان الرقم الجديد من special_ids، قم بتحديثه
+      if (!specialDoc.empty) {
+        const specialDocRef = specialDoc.docs[0].ref;
+        tx.update(specialDocRef, {
+          isSold: true,
+          ownerUid: uid,
+          soldAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
+
+      // إذا كان الرقم القديم من special_ids، أعد إضافته للمتجر
+      if (oldRoyalId && userData["royalIdAssignmentSource"]?.toString().startsWith("special_ids/")) {
+        const oldSource = userData["royalIdAssignmentSource"] as string;
+        const oldDocId = oldSource.split("/")[1];
+        const oldSpecialRef = db.collection("special_ids").doc(oldDocId);
+        tx.update(oldSpecialRef, {
+          isSold: false,
+          ownerUid: admin.firestore.FieldValue.delete(),
+          soldAt: admin.firestore.FieldValue.delete(),
+        });
+      }
 
       const historyRef = userRef.collection("royalIdHistory").doc();
       tx.set(historyRef, royalIdAuditEntry(uid, oldRoyalId, newRoyalId, requestData.adminUid, "admin_grant_accepted", requestData.reason));

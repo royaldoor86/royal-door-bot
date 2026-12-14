@@ -137,7 +137,7 @@ class VIPStatus {
       case VIPLevel.gold:
         return '🥇';
       case VIPLevel.platinum:
-        return '💎';
+        return '🍎';
     }
   }
 
@@ -158,7 +158,7 @@ class VIPStatus {
 
   // Calculate required points for next level (ملاحظة: الترقية التلقائية معطلة - هذه الدالة لم تعد مستخدمة)
   int get pointsToNextLevel {
-    return 0; // الترقية التلقائية معطلة - VIP فقط بالشراء
+    return 0; // الترقية التلقائية معطلة؛ VIP يُفعّل بالنقاط والنجوم المجانية
   }
 
   VIPStatus copyWith({
@@ -207,7 +207,7 @@ class VIPPackage {
       level: VIPStatus._parseLevel(data['level']),
       durationDays: data['durationDays'] ?? 30,
       price: (data['price'] ?? 0).toDouble(),
-      currency: data['currency'] ?? 'gems',
+      currency: data['currency'] ?? 'points',
       benefits: List<String>.from(data['benefits'] ?? []),
     );
   }
@@ -235,7 +235,7 @@ class VIPPackage {
       case VIPLevel.gold:
         return '🥇';
       case VIPLevel.platinum:
-        return '💎';
+        return '🍎';
     }
   }
 
@@ -263,7 +263,7 @@ class VIPPackages {
           level: VIPLevel.bronze,
           durationDays: 7,
           price: 5000,
-          currency: 'gems',
+          currency: 'points',
           benefits: [
             '5% مكافأة إضافية على المكافآت',
             'حتى 5 باقات نشطة',
@@ -276,7 +276,7 @@ class VIPPackages {
           level: VIPLevel.silver,
           durationDays: 7,
           price: 15000,
-          currency: 'gems',
+          currency: 'points',
           benefits: [
             '10% مكافأة إضافية على المكافآت',
             'حتى 7 باقات نشطة',
@@ -289,7 +289,7 @@ class VIPPackages {
           level: VIPLevel.gold,
           durationDays: 7,
           price: 35000,
-          currency: 'gems',
+          currency: 'points',
           benefits: [
             '15% مكافأة إضافية على المكافآت',
             'حتى 10 باقات نشطة',
@@ -302,7 +302,7 @@ class VIPPackages {
           level: VIPLevel.platinum,
           durationDays: 7,
           price: 75000,
-          currency: 'gems',
+          currency: 'points',
           benefits: [
             '25% مكافأة إضافية على المكافآت',
             'حتى 15 باقة نشطة',

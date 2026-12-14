@@ -1,11 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 import '../services/firestore_service.dart';
+import '../services/media_uploader.dart';
 import '../models/user_model.dart';
 
-/// لوحة تحكم قائد بيت الدعم (سابقاً الوكيل)
-/// تم تحديثها لتكون "مركز دعم مجتمعي" للامتثال لسياسات جوجل
+/// لوحة تحكم قائد بيت التفعيل
 class AgentControlPanel extends StatefulWidget {
   const AgentControlPanel({super.key});
 
@@ -16,6 +21,8 @@ class AgentControlPanel extends StatefulWidget {
 class _AgentControlPanelState extends State<AgentControlPanel> {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirestoreService _firestoreService = FirestoreService();
+  final FirebaseFunctions _functions =
+      FirebaseFunctions.instanceFor(region: 'us-central1');
   final TextEditingController _targetIdController = TextEditingController();
   final TextEditingController _amountController = TextEditingController();
   bool _isProcessing = false;
@@ -33,17 +40,17 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
 
     if (targetId.isEmpty || amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('يرجى إدخال آيدي صحيح وكمية دعم أكبر من صفر')));
+          content: Text('يرجى إدخال آيدي صحيح وكمية تفعيل أكبر من صفر')));
       return;
     }
 
     int agencyBalance =
-        currencyType == 'gems' ? agent.agencyGems : agent.agencyCoins;
+        currencyType == 'points' ? agent.agencyGems : agent.agencyCoins;
 
     if (agencyBalance < amount) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(
-            'رصيد بيت الدعم الحالي ($agencyBalance) لا يكفي لمنح $amount ❌'),
+            'رصيد بيت التفعيل الحالي ($agencyBalance) لا يكفي لمنح $amount ❌'),
         backgroundColor: Colors.redAccent,
       ));
       return;
@@ -52,54 +59,27 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
     setState(() => _isProcessing = true);
 
     try {
-      final userQuery = await _db
-          .collection('users')
-          .where('royalId', isEqualTo: targetId)
-          .limit(1)
-          .get();
-      if (userQuery.docs.isEmpty) {
-        throw 'لم يتم العثور على عضو بهذا الآيدي الملكي';
-      }
-
-      final targetUserDoc = userQuery.docs.first;
-      final targetUserId = targetUserDoc.id;
-
-      await _db.runTransaction((transaction) async {
-        final agentRef = _db.collection('users').doc(agent.uid);
-        final userRef = _db.collection('users').doc(targetUserId);
-
-        String agentField =
-            currencyType == 'gems' ? 'agencyGems' : 'agencyCoins';
-        transaction.update(agentRef, {
-          agentField: FieldValue.increment(-amount),
-          'agencyCoins': FieldValue.increment(-amount),
-          'agentData.totalSupported': FieldValue.increment(
-              amount), // تم تغيير المسمى من Charged إلى Supported
-        });
-
-        transaction.update(userRef, {
-          currencyType == 'gems' ? 'gems' : 'coins':
-              FieldValue.increment(amount),
-        });
-
-        final logRef = _db.collection('guild_support_logs').doc();
-        transaction.set(logRef, {
-          'leaderId': agent.uid,
-          'targetId': targetUserId,
-          'amount': amount,
-          'currency': currencyType,
-          'type': 'growth_support',
-          'timestamp': FieldValue.serverTimestamp(),
-          'guildName': agent.agentData?['agencyName'] ?? 'بيت دعم رويال',
-        });
+      await _functions.httpsCallable(
+        'activateAgencyMember',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+      ).call({
+        'targetRoyalId': targetId,
+        'currency': currencyType,
+        'amount': amount,
       });
 
       _targetIdController.clear();
       _amountController.clear();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('تم منح الدعم بنجاح للعضو ✅'),
+            content: Text('تم تفعيل العضو بنجاح ✅'),
             backgroundColor: Colors.green));
+      }
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(e.message ?? 'تعذر تنفيذ التفعيل'),
+            backgroundColor: Colors.redAccent));
       }
     } catch (e) {
       if (mounted) {
@@ -116,7 +96,8 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
     final nameCtrl = TextEditingController();
     final prizeCtrl = TextEditingController();
     final hoursCtrl = TextEditingController(text: '24');
-    String currency = 'gems';
+    XFile? selectedImage;
+    String currency = 'points';
 
     showDialog(
       context: context,
@@ -126,7 +107,7 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(25),
               side: const BorderSide(color: Colors.amber, width: 0.5)),
-          title: const Text('إطلاق "تحدي بيت الدعم"',
+          title: const Text('تفعيل تحدي الألعاب التنافسية',
               style:
                   TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
           content: SingleChildScrollView(
@@ -136,8 +117,42 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                 _buildInputField(nameCtrl, 'عنوان التحدي (مثلاً: بطل الأسبوع)',
                     Icons.emoji_events),
                 const SizedBox(height: 10),
+                GestureDetector(
+                  onTap: () async {
+                    final image = await ImagePicker().pickImage(
+                      source: ImageSource.gallery,
+                      imageQuality: 85,
+                    );
+                    if (image != null) {
+                      setModalState(() => selectedImage = image);
+                    }
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.add_photo_alternate, color: Colors.amber),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            selectedImage?.name ?? 'اختيار صورة التحدي من الاستوديو',
+                            style: const TextStyle(color: Colors.white70),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 _buildInputField(
-                    prizeCtrl, 'رصيد الجائزة المخصص', Icons.workspace_premium,
+                    prizeCtrl, 'قيمة الهدية الممنوحة', Icons.card_giftcard,
                     isNumber: true),
                 const SizedBox(height: 10),
                 _buildInputField(
@@ -150,23 +165,23 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                         style: TextStyle(color: Colors.white70, fontSize: 12)),
                     const SizedBox(width: 10),
                     ChoiceChip(
-                      label: const Text('جواهر'),
-                      selected: currency == 'gems',
-                      onSelected: (s) => setModalState(() => currency = 'gems'),
+                      label: const Text('نقاط'),
+                      selected: currency == 'points',
+                      onSelected: (s) => setModalState(() => currency = 'points'),
                       selectedColor: Colors.amber,
                       labelStyle: TextStyle(
                           color:
-                              currency == 'gems' ? Colors.black : Colors.white),
+                              currency == 'points' ? Colors.black : Colors.white),
                     ),
                     const SizedBox(width: 5),
                     ChoiceChip(
-                      label: const Text('كوينز 🪙'),
-                      selected: currency == 'coins',
+                      label: const Text('نجوم 🪙'),
+                      selected: currency == 'stars',
                       onSelected: (s) =>
-                          setModalState(() => currency = 'coins'),
+                          setModalState(() => currency = 'stars'),
                       selectedColor: Colors.amber,
                       labelStyle: TextStyle(
-                          color: currency == 'coins'
+                          color: currency == 'stars'
                               ? Colors.black
                               : Colors.white),
                     ),
@@ -185,7 +200,7 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                 int prize = int.tryParse(prizeCtrl.text) ?? 0;
                 int hours = int.tryParse(hoursCtrl.text) ?? 24;
                 int agentBal =
-                    currency == 'gems' ? agent.agencyGems : agent.agencyCoins;
+                    currency == 'points' ? agent.agencyGems : agent.agencyCoins;
 
                 if (prize <= 0 || nameCtrl.text.isEmpty) {
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -195,40 +210,49 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
 
                 if (agentBal < prize) {
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text('رصيد بيت الدعم غير كافٍ لرصد الجائزة ❌')));
+                      content: Text('رصيد بيت التفعيل غير كافٍ لمنح الهدية ❌')));
                   return;
                 }
 
                 try {
+                  final image = selectedImage;
+                  final imageUrl = image == null
+                      ? ''
+                      : await MediaUploader.uploadCompressedImage(
+                      file: kIsWeb ? image : File(image.path),
+                        pathInStorage:
+                          'challenge_images/challenge_${DateTime.now().millisecondsSinceEpoch}.jpg',
+                      );
                   await _db.runTransaction((transaction) async {
                     final agentRef = _db.collection('users').doc(agent.uid);
                     transaction.update(agentRef, {
-                      currency == 'gems' ? 'agencyGems' : 'agencyCoins':
+                      currency == 'points' ? 'agencyGems' : 'agencyCoins':
                           FieldValue.increment(-prize),
                     });
 
                     final contestRef = _db.collection('guild_challenges').doc();
                     transaction.set(contestRef, {
                       'title': nameCtrl.text.trim(),
+                      'imageUrl': imageUrl,
                       'prize': prize,
                       'currency': currency,
                       'leaderId': agent.uid,
                       'guildName':
-                          agent.agentData?['agencyName'] ?? 'بيت دعم رويal',
+                          agent.agentData?['agencyName'] ?? 'بيت تفعيل رويال',
                       'startTime': FieldValue.serverTimestamp(),
                       'endTime': Timestamp.fromDate(
                           DateTime.now().add(Duration(hours: hours))),
                       'status': 'active',
-                      'type': 'engagement_challenge',
+                      'type': 'competitive_game_activation',
                     });
                   });
                   Navigator.pop(ctx);
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text('تم إطلاق التحدي وبدء الدعم بنجاح 🏆'),
+                      content: Text('تم تفعيل تحدي الألعاب التنافسية بنجاح 🏆'),
                       backgroundColor: Colors.green));
                 } catch (e) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('فشل في إطلاق التحدي')));
+                      const SnackBar(content: Text('فشل في تفعيل التحدي')));
                 }
               },
               style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
@@ -264,7 +288,7 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
               appBar: AppBar(
                 backgroundColor: Colors.transparent,
                 elevation: 0,
-                title: const Text('مركز الدعم المجتمعي الملكي',
+                    title: const Text('إدارة بيت التفعيل الملكي',
                     style: TextStyle(
                         color: Colors.amber, fontWeight: FontWeight.bold)),
                 centerTitle: true,
@@ -279,7 +303,7 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                       _buildAgencyWalletCard(userData),
                       const SizedBox(height: 25),
                       _buildActionCard(
-                        title: 'منح دعم النمو للأعضاء',
+                        title: 'تفعيل نمو الأعضاء',
                         child: Column(
                           children: [
                             _buildInputField(
@@ -288,7 +312,7 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                                 Icons.person_search),
                             const SizedBox(height: 15),
                             _buildInputField(_amountController,
-                                'كمية نقاط الدعم', Icons.stars,
+                                'كمية نقاط التفعيل', Icons.stars,
                                 isNumber: true),
                             const SizedBox(height: 25),
                             if (_isProcessing)
@@ -299,17 +323,17 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                                 children: [
                                   Expanded(
                                       child: _buildActionButton(
-                                          'منح جواهر 💎',
+                                          'تفعيل نقاط 🍎',
                                           Colors.blue,
                                           () => _handleUserSupport(
-                                              userData, 'gems'))),
+                                              userData, 'points'))),
                                   const SizedBox(width: 10),
                                   Expanded(
                                       child: _buildActionButton(
-                                          'منح كوينز 🪙',
+                                          'تفعيل نجوم 🪙',
                                           Colors.amber.shade700,
                                           () => _handleUserSupport(
-                                              userData, 'coins'))),
+                                              userData, 'stars'))),
                                 ],
                               ),
                           ],
@@ -317,8 +341,6 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                       ),
                       const SizedBox(height: 25),
                       _buildAgencyContestCard(userData),
-                      const SizedBox(height: 20),
-                      _buildPinOffersCard(userData),
                       const SizedBox(height: 20),
                     ],
                   ),
@@ -343,7 +365,7 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
           SizedBox(width: 10),
           Expanded(
             child: Text(
-              'رصيد الدعم مخصص لتحفيز الأعضاء والنمو المجتمعي فقط، ويُمنع تداوله تجارياً خارج التطبيق لضمان سلامة حسابك.',
+              'رصيد التفعيل مخصص لتحفيز الأعضاء والنمو المجتمعي فقط، ويُمنع تداوله تجارياً خارج التطبيق لضمان سلامة حسابك.',
               style: TextStyle(color: Colors.blueAccent, fontSize: 10),
             ),
           ),
@@ -366,7 +388,7 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
       ),
       child: Column(
         children: [
-          const Text('محفظة بيت الدعم الرسمية',
+          const Text('محفظة بيت التفعيل الرسمية',
               style: TextStyle(
                   color: Colors.amber,
                   fontSize: 13,
@@ -375,11 +397,11 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _walletItem('جواهر الدعم', agent.agencyGems.toString(),
-                  Icons.diamond, Colors.blueAccent),
+              _walletItem('نقاط التفعيل', agent.agencyGems.toString(),
+                  Icons.circle, Colors.blueAccent),
               Container(width: 1, height: 50, color: Colors.white10),
-              _walletItem('كوينز الدعم', agent.agencyCoins.toString(),
-                  Icons.monetization_on, Colors.amber),
+              _walletItem('نجوم التفعيل', agent.agencyCoins.toString(),
+                  Icons.stars_rounded, Colors.amber),
             ],
           ),
         ],
@@ -461,7 +483,7 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
 
   Widget _buildAgencyContestCard(UserModel agent) {
     return _buildActionCard(
-      title: 'إدارة تحديات بيت الدعم',
+      title: 'إدارة تحديات الألعاب التنافسية',
       child: ListTile(
         contentPadding: EdgeInsets.zero,
         leading: Container(
@@ -471,9 +493,9 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
               shape: BoxShape.circle),
           child: const Icon(Icons.emoji_events_rounded, color: Colors.amber),
         ),
-        title: const Text('إطلاق تحدي نمو جديد',
+        title: const Text('تفعيل تحدي ألعاب تنافسية جديد',
             style: TextStyle(color: Colors.white, fontSize: 14)),
-        subtitle: const Text('سيتم رصد الجائزة من رصيد بيت الدعم فوراً',
+        subtitle: const Text('سيتم منح قيمة الهدية من رصيد بيت التفعيل فوراً',
             style: TextStyle(color: Colors.white38, fontSize: 11)),
         trailing: const Icon(Icons.rocket_launch, color: Colors.amber),
         onTap: () => _showContestDialog(agent),
@@ -532,10 +554,10 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                     isNumber: true),
                 const SizedBox(height: 8),
                 _buildInputField(
-                    priceCoinsCtrl, 'سعر بالكوينز', Icons.monetization_on,
+                    priceCoinsCtrl, 'سعر بالنجوم', Icons.stars_rounded,
                     isNumber: true),
                 const SizedBox(height: 8),
-                _buildInputField(priceGemsCtrl, 'سعر بالجواهر', Icons.diamond,
+                _buildInputField(priceGemsCtrl, 'سعر بالنقاط', Icons.circle,
                     isNumber: true),
                 const SizedBox(height: 8),
                 Row(
@@ -559,8 +581,8 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                   final title = titleCtrl.text.trim();
                   final imageUrl = imageUrlCtrl.text.trim();
                   final duration = int.tryParse(durationCtrl.text.trim()) ?? 1;
-                  final coins = int.tryParse(priceCoinsCtrl.text.trim()) ?? 0;
-                  final gems = int.tryParse(priceGemsCtrl.text.trim()) ?? 0;
+                  final stars = int.tryParse(priceCoinsCtrl.text.trim()) ?? 0;
+                  final points = int.tryParse(priceGemsCtrl.text.trim()) ?? 0;
 
                   if (title.isEmpty) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -574,8 +596,8 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                       'title': title,
                       'imageUrl': imageUrl,
                       'durationDays': duration,
-                      'priceCoins': coins,
-                      'priceGems': gems,
+                      'priceCoins': stars,
+                      'priceGems': points,
                       'isActive': isActive,
                       'createdBy': agent.uid,
                       'createdAt': FieldValue.serverTimestamp(),
@@ -659,7 +681,7 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                                     style:
                                         const TextStyle(color: Colors.white)),
                                 subtitle: Text(
-                                    'المدة: ${data['durationDays'] ?? data['duration'] ?? '-'} يوم · سعر: ${data['priceCoins'] ?? 0} كوينز / ${data['priceGems'] ?? 0} جواهر',
+                                    'المدة: ${data['durationDays'] ?? data['duration'] ?? '-'} يوم · سعر: ${data['priceCoins'] ?? 0} نجوم / ${data['priceGems'] ?? 0} نقاط',
                                     style:
                                         const TextStyle(color: Colors.white54)),
                                 trailing: Row(
@@ -769,10 +791,10 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                           isNumber: true),
                       const SizedBox(height: 8),
                       _buildInputField(
-                          coinsCtrl, 'سعر بالكوينز', Icons.monetization_on,
+                          coinsCtrl, 'سعر بالنجوم', Icons.stars_rounded,
                           isNumber: true),
                       const SizedBox(height: 8),
-                      _buildInputField(gemsCtrl, 'سعر بالجواهر', Icons.diamond,
+                      _buildInputField(gemsCtrl, 'سعر بالنقاط', Icons.circle,
                           isNumber: true),
                       const SizedBox(height: 8),
                       Row(children: [
@@ -796,8 +818,8 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                         final imageUrl = imageUrlCtrl.text.trim();
                         final duration =
                             int.tryParse(durationCtrl.text.trim()) ?? 1;
-                        final coins = int.tryParse(coinsCtrl.text.trim()) ?? 0;
-                        final gems = int.tryParse(gemsCtrl.text.trim()) ?? 0;
+                        final stars = int.tryParse(coinsCtrl.text.trim()) ?? 0;
+                        final points = int.tryParse(gemsCtrl.text.trim()) ?? 0;
                         if (title.isEmpty) {
                           ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -809,8 +831,8 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                             'title': title,
                             'imageUrl': imageUrl,
                             'durationDays': duration,
-                            'priceCoins': coins,
-                            'priceGems': gems,
+                            'priceCoins': stars,
+                            'priceGems': points,
                             'isActive': isActive,
                             'updatedAt': FieldValue.serverTimestamp(),
                           });

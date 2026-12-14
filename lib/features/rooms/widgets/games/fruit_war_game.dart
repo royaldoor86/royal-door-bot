@@ -76,7 +76,7 @@ class _FruitWarGameState extends State<FruitWarGame> with TickerProviderStateMix
         });
       }
 
-      if (_secondsLeft <= 0 && widget.gameData['status'] == 'betting' && widget.hasPower && !_isDrawing) {
+      if (_secondsLeft <= 0 && widget.gameData['status'] == 'selection' && widget.hasPower && !_isDrawing) {
         _drawWinner();
       }
     });
@@ -91,7 +91,7 @@ class _FruitWarGameState extends State<FruitWarGame> with TickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
-    String status = widget.gameData['status'] ?? 'betting';
+    String status = widget.gameData['status'] ?? 'selection';
     String? winnerId = widget.gameData['winnerId'];
     Map<String, dynamic> selections = widget.gameData['selections'] ?? {};
     _myChoice = selections[_myUid];
@@ -153,7 +153,7 @@ class _FruitWarGameState extends State<FruitWarGame> with TickerProviderStateMix
               )),
           ],
         ),
-        if (status == 'betting')
+        if (status == 'selection')
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
@@ -196,7 +196,7 @@ class _FruitWarGameState extends State<FruitWarGame> with TickerProviderStateMix
         });
 
         return GestureDetector(
-          onTap: status == 'betting' ? () => _selectFruit(fruit['id']) : null,
+          onTap: status == 'selection' ? () => _selectFruit(fruit['id']) : null,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 400),
             curve: Curves.easeInOut,
@@ -256,7 +256,7 @@ class _FruitWarGameState extends State<FruitWarGame> with TickerProviderStateMix
   }
 
   Widget _buildStatusArea(String status, String? winnerId) {
-    if (status == 'betting') {
+    if (status == 'selection') {
       return Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -269,7 +269,7 @@ class _FruitWarGameState extends State<FruitWarGame> with TickerProviderStateMix
           children: [
             Icon(Icons.stars, color: DesignTokens.primaryGold, size: 16),
             SizedBox(width: 8),
-            Text("توقع الفاكهة الرابحة واحصد الجوائز!", 
+            Text("اختر فاكهتك لتحصل على هدية الفوز!", 
                 style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
           ],
         ),
@@ -307,7 +307,7 @@ class _FruitWarGameState extends State<FruitWarGame> with TickerProviderStateMix
                   Text("الفاكهة الرابحة: ${winner['name']}", 
                     style: TextStyle(color: winner['color'], fontWeight: FontWeight.w900, fontSize: 18)),
                   const SizedBox(height: 4),
-                  Text(iWon ? "تهانينا! لقد ربحت الرهان 🏆" : "حظاً أوفر في الجولة القادمة 🚩",
+                  Text(iWon ? "تهانينا! حصلت على هدية الفوز 🏆" : "حظاً أوفر في الجولة القادمة 🚩",
                       style: TextStyle(color: iWon ? Colors.greenAccent : Colors.white38, fontSize: 13, fontWeight: FontWeight.bold)),
                 ],
               ),
@@ -357,7 +357,7 @@ class _FruitWarGameState extends State<FruitWarGame> with TickerProviderStateMix
   void _drawWinner() async {
     if (!widget.hasPower || _isDrawing) return;
     
-    if (widget.gameData['status'] != 'betting') return;
+    if (widget.gameData['status'] != 'selection') return;
 
     setState(() => _isDrawing = true);
     try {
@@ -375,7 +375,7 @@ class _FruitWarGameState extends State<FruitWarGame> with TickerProviderStateMix
 
   void _restartGame() async {
     await FirebaseFirestore.instance.collection('rooms').doc(widget.roomId).update({
-      'activeGame.status': 'betting',
+      'activeGame.status': 'selection',
       'activeGame.winnerId': null,
       'activeGame.selections': {},
       'activeGame.startTime': FieldValue.serverTimestamp(),

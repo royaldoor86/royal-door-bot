@@ -18,11 +18,15 @@ class _AdminRoomsPageState extends State<AdminRoomsPage> {
   bool _isSeeding = false;
 
   final Map<String, int> vipMicCounts = {
+    "الفيروز ⚔️": 8,
+    "الزمرد 🛡️": 10,
+    "اللؤلؤ 🍎": 12,
+    "الياقوت 🍎": 15,
+    "الذهب 👑": 20,
+    "البلاتين 👑": 25,
+    "الماسي 👑": 30,
+    "الملكي 👑": 35,
     "ROYALDOOR 👑": 40,
-    "الياقوت 💎": 30,
-    "اللؤلؤ 💎": 25,
-    "الزمرد 🛡️": 20,
-    "الفيروز ⚔️": 15,
   };
 
   Future<void> _createVipRoomDialog() async {
@@ -52,7 +56,7 @@ class _AdminRoomsPageState extends State<AdminRoomsPage> {
                   controller: ownerIdCtrl,
                   style: const TextStyle(color: Colors.white),
                   decoration: const InputDecoration(
-                      labelText: "UID المالك",
+                      labelText: "الآيدي القصير للمالك",
                       labelStyle: TextStyle(color: Colors.white54)),
                 ),
                 const SizedBox(height: 10),
@@ -96,11 +100,24 @@ class _AdminRoomsPageState extends State<AdminRoomsPage> {
                 int mics = vipMicCounts[selectedRank]!;
 
                 try {
+                  final ownerShortId = ownerIdCtrl.text.trim().toUpperCase();
+                  final ownerQuery = await FirebaseFirestore.instance
+                      .collection('users')
+                      .where('shortId', isEqualTo: ownerShortId)
+                      .limit(1)
+                      .get();
+                  if (ownerQuery.docs.isEmpty) {
+                    throw 'لم يتم العثور على مالك بهذا الآيدي القصير';
+                  }
+                  final ownerDoc = ownerQuery.docs.first;
+                  final ownerData = ownerDoc.data();
                   await FirebaseFirestore.instance.collection('rooms').add({
                     'name': nameCtrl.text.trim(),
                     'description': 'غرفة VIP ملكية - رتبة $selectedRank',
-                    'ownerId': ownerIdCtrl.text.trim(),
-                    'creatorId': ownerIdCtrl.text.trim(),
+                    'ownerId': ownerDoc.id,
+                    'creatorId': ownerDoc.id,
+                    'ownerShortId': ownerData['shortId'] ?? ownerShortId,
+                    'ownerName': ownerData['name'] ?? '',
                     'membersCount': 1,
                     'likedBy': [],
                     'isAdminRoom': false,
@@ -108,7 +125,9 @@ class _AdminRoomsPageState extends State<AdminRoomsPage> {
                     'isVerified': true,
                     'isPrivate': false,
                     'micsCount': mics,
-                    'micLayoutPattern': mics >= 40 ? '10x10' : 'standard',
+                    'maxSeats': mics,
+                    'micMode': mics == 8 ? '4-4' : 'grid',
+                    'micLayoutPattern': 'grid',
                     'vipRank': selectedRank,
                     'image': 'assets/rooms/room_party.jpg',
                     'createdAt': FieldValue.serverTimestamp(),
@@ -252,11 +271,14 @@ class _AdminRoomsPageState extends State<AdminRoomsPage> {
             IconButton(
                 icon: const Icon(Icons.remove_circle, color: Colors.red),
                 onPressed: () async {
-                  if (currentMics > 1) {
+                  if (currentMics > 8) {
                     await FirebaseFirestore.instance
                         .collection('rooms')
                         .doc(roomId)
-                        .update({'micsCount': currentMics - 1});
+                        .update({
+                      'micsCount': currentMics - 1,
+                      'maxSeats': currentMics - 1,
+                    });
                   }
                   if (!ctx.mounted) return;
                   Navigator.pop(ctx);
@@ -269,10 +291,14 @@ class _AdminRoomsPageState extends State<AdminRoomsPage> {
             IconButton(
                 icon: const Icon(Icons.add_circle, color: Colors.green),
                 onPressed: () async {
+                  if (currentMics >= 40) return;
                   await FirebaseFirestore.instance
                       .collection('rooms')
                       .doc(roomId)
-                      .update({'micsCount': currentMics + 1});
+                      .update({
+                    'micsCount': currentMics + 1,
+                    'maxSeats': currentMics + 1,
+                  });
                   if (!ctx.mounted) return;
                   Navigator.pop(ctx);
                 }),

@@ -5,11 +5,15 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../features/chat/individual_chat_page.dart';
 import '../features/profile/friends_lists_page.dart';
+import '../features/profile/game_invites_page.dart';
 import '../features/voice_room_page.dart';
 import '../features/diaries/story_viewer.dart';
 import '../features/diaries/single_post_page.dart';
+import '../features/games/royal_xo/royal_xo_game.dart';
+import '../features/games/royal_xo/royal_xo_provider.dart';
 import '../models/story_model.dart';
 import '../models/user_model.dart';
+import 'firestore_service.dart';
 
 /// Enhanced notification types with action support
 enum EnhancedNotificationType {
@@ -22,6 +26,8 @@ enum EnhancedNotificationType {
   post, // منشورات عادية
   reward, // مكافآت
   general, // عام
+  royalXoInvite, // دعوة XO ملكية
+  gameInvite, // دعوة للعب
 }
 
 /// Notification action button configuration
@@ -92,13 +98,39 @@ class EnhancedNotificationData {
   }
 
   factory EnhancedNotificationData.fromMap(Map<String, dynamic> data) {
-    final actionsList = (data['actions'] as List?)
+    var actionsList = (data['actions'] as List?)
             ?.map((a) => NotificationAction.fromMap(a as Map<String, dynamic>))
             .toList() ??
         [];
 
+    final type = data['type'] as String? ?? 'general';
+
+    // Auto-populate default actions if none provided
+    if (actionsList.isEmpty) {
+      switch (type) {
+        case 'message':
+          actionsList = [
+            NotificationAction(id: 'reply', label: 'رد 💬', action: 'reply'),
+            NotificationAction(id: 'markAsRead', label: 'مقروء ✅', action: 'markAsRead'),
+          ];
+          break;
+        case 'friendRequest':
+          actionsList = [
+            NotificationAction(id: 'accept', label: 'قبول ✅', action: 'accept'),
+            NotificationAction(id: 'reject', label: 'رفض ❌', action: 'reject'),
+          ];
+          break;
+        case 'battle':
+          actionsList = [
+            NotificationAction(id: 'enter', label: 'دخول ⚔️', action: 'enter'),
+            NotificationAction(id: 'exit', label: 'تجاهل', action: 'exit'),
+          ];
+          break;
+      }
+    }
+
     return EnhancedNotificationData(
-      type: data['type'] as String,
+      type: type,
       targetId: data['targetId'] as String?,
       userId: data['userId'] as String?,
       chatId: data['chatId'] as String?,
@@ -121,8 +153,8 @@ class EnhancedNotificationData {
       userId: userId,
       targetId: messageId,
       actions: [
-        NotificationAction(id: 'reply', label: 'رد', action: 'reply'),
-        NotificationAction(id: 'view', label: 'عرض', action: 'view'),
+        NotificationAction(id: 'reply', label: 'رد 💬', action: 'reply'),
+        NotificationAction(id: 'markAsRead', label: 'تمت القراءة ✅', action: 'markAsRead'),
       ],
     );
   }
@@ -136,8 +168,8 @@ class EnhancedNotificationData {
       userId: userId,
       targetId: requestId,
       actions: [
-        NotificationAction(id: 'accept', label: 'قبول', action: 'accept'),
-        NotificationAction(id: 'reject', label: 'رفض', action: 'reject'),
+        NotificationAction(id: 'accept', label: 'قبول ✅', action: 'accept'),
+        NotificationAction(id: 'reject', label: 'رفض ❌', action: 'reject'),
       ],
     );
   }
@@ -253,9 +285,93 @@ class NotificationRouterService {
       case 'reward':
         await _navigateToReward(enhancedData, navigator);
         break;
+      case 'royal_xo_invite':
+        await _navigateToRoyalXo(enhancedData, navigator);
+        break;
+      case 'game_invite':
+        await _navigateToGameInvite(enhancedData, navigator);
+        break;
       default:
         // General notification - just open app
         debugPrint('General notification opened');
+    }
+  }
+
+  /// Navigate to Royal XO game room
+  static Future<void> _navigateToRoyalXo(
+    EnhancedNotificationData data,
+    NavigatorState navigator,
+  ) async {
+    final currentUser = _auth.currentUser;
+    if (currentUser == null) return;
+
+    try {
+      // Mark notification as read
+      await _firestore
+          .collection('notifications')
+          .doc(currentUser.uid)
+          .collection('items')
+          .where('type', isEqualTo: 'royal_xo_invite')
+          .where('data.roomId', isEqualTo: data.roomId)
+          .limit(1)
+          .get()
+          .then((snapshot) {
+        for (var doc in snapshot.docs) {
+          doc.reference.update({'read': true});
+        }
+      });
+
+      final roomId = data.roomId ?? data.extraData['roomId'] as String?;
+      if (roomId != null) {
+        navigator.push(
+          MaterialPageRoute(
+            builder: (_) => RoyalXoGame(
+              mode: GameMode.online,
+              currency: data.extraData['currency'] as String? ?? 'points',
+              entryCost: (data.extraData['entryCost'] as num? ?? 25).toInt(),
+              rewardAmount: (data.extraData['rewardAmount'] as num? ?? 37).toInt(),
+              joinRoomId: roomId,
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('Error handling royal_xo notification: $e');
+    }
+  }
+
+  /// Navigate to game invites page
+  static Future<void> _navigateToGameInvite(
+    EnhancedNotificationData data,
+    NavigatorState navigator,
+  ) async {
+    final currentUser = _auth.currentUser;
+    if (currentUser == null) return;
+
+    try {
+      // Mark notification as read
+      await _firestore
+          .collection('notifications')
+          .doc(currentUser.uid)
+          .collection('items')
+          .where('type', isEqualTo: 'game_invite')
+          .where('data.inviteId', isEqualTo: data.targetId)
+          .limit(1)
+          .get()
+          .then((snapshot) {
+        for (var doc in snapshot.docs) {
+          doc.reference.update({'read': true});
+        }
+      });
+
+      // Navigate to game invites page
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) => const GameInvitesPage(),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Error handling game_invite notification: $e');
     }
   }
 
@@ -320,6 +436,10 @@ class NotificationRouterService {
 
       case 'cancel':
         await _cancelPostOrStory(data);
+        break;
+
+      case 'markAsRead':
+        await _markNotificationAsRead(data);
         break;
 
       case 'view':
@@ -565,13 +685,21 @@ class NotificationRouterService {
     String currentUserId,
   ) async {
     try {
-      await _firestore
-          .collection('users')
-          .doc(currentUserId)
-          .collection('friend_requests')
+      final requestDoc = await _firestore
+          .collection('friendRequests')
           .doc(requestId)
-          .update({'status': 'accepted'});
-      
+          .get();
+      final requestData = requestDoc.data();
+      final senderId = requestData?['senderId']?.toString() ?? '';
+      final receiverId = requestData?['receiverId']?.toString() ?? '';
+      if (!requestDoc.exists || senderId.isEmpty || receiverId != currentUserId) {
+        debugPrint('Invalid friend request notification: $requestId');
+        return;
+      }
+
+      await FirestoreService().acceptFriendRequest(
+          requestId, senderId, currentUserId);
+
       debugPrint('Friend request accepted');
     } catch (e) {
       debugPrint('Error accepting friend request: $e');
@@ -584,12 +712,15 @@ class NotificationRouterService {
     String currentUserId,
   ) async {
     try {
-      await _firestore
-          .collection('users')
-          .doc(currentUserId)
-          .collection('friend_requests')
+      final requestDoc = await _firestore
+          .collection('friendRequests')
           .doc(requestId)
-          .update({'status': 'rejected'});
+          .get();
+      if (!requestDoc.exists ||
+          requestDoc.data()?['receiverId']?.toString() != currentUserId) {
+        return;
+      }
+      await FirestoreService().rejectFriendRequest(requestId);
       
       debugPrint('Friend request rejected');
     } catch (e) {
@@ -670,6 +801,24 @@ class NotificationRouterService {
       debugPrint('Post/story cancelled');
     } catch (e) {
       debugPrint('Error cancelling post/story: $e');
+    }
+  }
+
+  /// Mark notification as read
+  static Future<void> _markNotificationAsRead(EnhancedNotificationData data) async {
+    final currentUser = _auth.currentUser;
+    if (currentUser == null || data.targetId == null) return;
+
+    try {
+      await _firestore
+          .collection('notifications')
+          .doc(currentUser.uid)
+          .collection('items')
+          .doc(data.targetId)
+          .update({'isRead': true});
+      debugPrint('Notification marked as read: ${data.targetId}');
+    } catch (e) {
+      debugPrint('Error marking notification as read: $e');
     }
   }
 

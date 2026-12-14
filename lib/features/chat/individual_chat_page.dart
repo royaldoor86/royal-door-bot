@@ -1,32 +1,41 @@
 import 'dart:ui';
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_compress/video_compress.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:pro_image_editor/pro_image_editor.dart';
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart' as emoji;
 
 import '../../services/firestore_service.dart';
 import '../../services/user_settings_service.dart';
+import '../../services/content_moderation_service.dart';
 import '../../models/chat_model.dart';
 import '../../models/user_model.dart';
 import '../../app_theme.dart';
 import '../../theme/design_tokens.dart';
 import '../../theme/reusable_widgets.dart';
+import '../../widgets/feature_lock_wrapper.dart';
 import 'chat_message_widgets.dart';
 import 'widgets/voice_recording_widget.dart';
 import 'services/recording_service.dart';
 import 'widgets/media_viewers.dart';
 import '../profile/user_profile_page.dart';
+import '../diaries/single_post_page.dart';
+import '../diaries/reels_feed_page.dart';
+import '../../widgets/purchase_feedback.dart';
 
 export 'chat_message_widgets.dart';
 
@@ -102,7 +111,6 @@ class _IndividualChatPageState extends State<IndividualChatPage>
 
     _setupMessageSubscription();
     _setupRoomSubscription();
-    _updateUserStatus(true);
 
     _typingSubscription = FirebaseFirestore.instance
         .collection('chatRooms')
@@ -159,19 +167,10 @@ class _IndividualChatPageState extends State<IndividualChatPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _updateUserStatus(true);
-    } else {
-      _updateUserStatus(false);
+    // الحضور يُدار على مستوى التطبيق عبر PresenceService —
+    // هنا نكتفي بإيقاف الصوت عند مغادرة المقدمة
+    if (state != AppLifecycleState.resumed) {
       _audioPlayer.stop();
-    }
-  }
-
-  void _updateUserStatus(bool isActive) {
-    if (_currentUserId.isNotEmpty) {
-      _firestoreService.updateSingleField(_currentUserId, 'isActive', isActive);
-      _firestoreService.updateSingleField(
-          _currentUserId, 'lastSeen', FieldValue.serverTimestamp());
     }
   }
 
@@ -189,10 +188,10 @@ class _IndividualChatPageState extends State<IndividualChatPage>
           setState(() {
             _currentWallpaper = data['wallpaperUrl'];
             _isDisappearingMessages = data['isDisappearing'] ?? false;
-            _disappearingDurationHours =
-                (data['disappearingDuration'] ?? 24) is num
-                    ? (data['disappearingDuration'] as num).toInt()
-                    : 24;
+            final disappearingDuration = data['disappearingDuration'];
+            _disappearingDurationHours = disappearingDuration is num
+              ? disappearingDuration.toInt()
+              : 24;
             _pinnedMessageIds = pinned;
           });
           if (pinned.isNotEmpty) {
@@ -268,7 +267,6 @@ class _IndividualChatPageState extends State<IndividualChatPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _updateUserStatus(false);
     _messageSubscription?.cancel();
     _typingSubscription?.cancel();
     _roomSubscription?.cancel();
@@ -378,7 +376,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
 
     File file = File(image.path);
     Reference storageRef =
-        FirebaseStorage.instance.ref().child('wallpapers/${widget.roomId}.jpg');
+        FirebaseStorage.instance.ref().child('wallpapers/${widget.roomId}/cover.jpg');
     UploadTask uploadTask = storageRef.putFile(file);
     TaskSnapshot snapshot = await uploadTask;
     String downloadUrl = await snapshot.ref.getDownloadURL();
@@ -489,7 +487,15 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                 replyToText: _replyingTo?.text,
                 expiresAt: expiresAt,
               );
-              await _firestoreService.sendMessage(widget.roomId, message);
+              await _firestoreService.chargeChatMediaPoints(
+                  _currentUserId, 10);
+              try {
+                await _firestoreService.sendMessage(widget.roomId, message);
+              } catch (e) {
+                await _firestoreService.refundChatMediaPoints(
+                    _currentUserId, 10);
+                rethrow;
+              }
               _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
               setState(() => _replyingTo = null);
             },
@@ -564,7 +570,13 @@ class _IndividualChatPageState extends State<IndividualChatPage>
       replyToText: _replyingTo?.text,
       expiresAt: expiresAt,
     );
-    await _firestoreService.sendMessage(widget.roomId, message);
+    await _firestoreService.chargeChatMediaPoints(_currentUserId, 20);
+    try {
+      await _firestoreService.sendMessage(widget.roomId, message);
+    } catch (e) {
+      await _firestoreService.refundChatMediaPoints(_currentUserId, 20);
+      rethrow;
+    }
     _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
     setState(() => _replyingTo = null);
   }
@@ -572,6 +584,12 @@ class _IndividualChatPageState extends State<IndividualChatPage>
   void _sendMessage() async {
     final text = _messageController.text.trim();
     if (text.isEmpty) {
+      return;
+    }
+    final moderation = ContentModerationService.validateText(text);
+    if (!moderation.allowed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(moderation.reason ?? 'المحتوى غير مسموح')));
       return;
     }
 
@@ -955,9 +973,11 @@ class _IndividualChatPageState extends State<IndividualChatPage>
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
+    return FeatureLockWrapper(
+      lockField: 'isChatLocked',
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
         backgroundColor: DesignTokens.neutralBlack,
         appBar: _isSelectionMode
             ? _buildSelectionAppBar()
@@ -1000,6 +1020,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
             ),
             if (_showPiP) _buildPiPOverlay(),
           ],
+        ),
         ),
       ),
     );
@@ -1161,7 +1182,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                         ? CachedNetworkImageProvider(
                             widget.otherUser.profilePic)
                         : null),
-                if (widget.otherUser.isActive)
+                if (widget.otherUser.isCurrentlyOnline)
                   Positioned(
                     bottom: 0,
                     right: 0,
@@ -1194,12 +1215,12 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                   CaptionText(
                       _isOtherUserTyping
                           ? 'يكتب الآن...'
-                          : (widget.otherUser.isActive
+                          : (widget.otherUser.isCurrentlyOnline
                               ? 'متصل الآن'
                               : 'آخر ظهور: ${widget.otherUser.lastSeen != null ? intl.DateFormat('hh:mm a').format(widget.otherUser.lastSeen!) : 'قديماً'}'),
                       color: _isOtherUserTyping
                           ? DesignTokens.primaryGold
-                          : (widget.otherUser.isActive
+                          : (widget.otherUser.isCurrentlyOnline
                               ? DesignTokens.semanticSuccess
                               : DesignTokens.neutralGray500),
                       fontSize: 10),
@@ -1465,7 +1486,12 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                   child: Column(
                     children: [
                       if (showDate) _buildDateHeader(message.timestamp),
-                      ChatMessageBubble(
+                      if (message.text.startsWith('POST_CARD|'))
+                        _buildPostCardWidget(message, isMe, isSelected)
+                      else if (message.text.startsWith('REEL_CARD|'))
+                        _buildReelCardWidget(message, isMe, isSelected)
+                      else
+                        ChatMessageBubble(
                         message: message,
                         isMe: isMe,
                         isSelected: isSelected,
@@ -1562,6 +1588,72 @@ class _IndividualChatPageState extends State<IndividualChatPage>
           fontSize: 11,
         ),
       ),
+    );
+  }
+
+  Widget _buildPostCardWidget(MessageModel message, bool isMe, bool isSelected) {
+    final parts = message.text.split('|');
+    if (parts.length < 5) return const SizedBox.shrink();
+    
+    final postId = parts[1];
+    final author = parts[2];
+    final content = parts[3];
+    final imageUrl = parts[4];
+    
+    return PostCardMessage(
+      isMe: isMe,
+      isSelected: isSelected,
+      postId: postId,
+      author: author,
+      content: content,
+      imageUrl: imageUrl,
+      onLongPress: () {
+        HapticFeedback.mediumImpact();
+        _showMessageOptions(message);
+      },
+      onTap: () {
+        if (postId.isNotEmpty) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => SinglePostPage(postId: postId),
+            ),
+          );
+        }
+      },
+    );
+  }
+
+  Widget _buildReelCardWidget(MessageModel message, bool isMe, bool isSelected) {
+    final parts = message.text.split('|');
+    if (parts.length < 5) return const SizedBox.shrink();
+    
+    final reelId = parts[1];
+    final author = parts[2];
+    final caption = parts[3];
+    final thumbnailUrl = parts[4];
+    
+    return ReelCardMessage(
+      isMe: isMe,
+      isSelected: isSelected,
+      reelId: reelId,
+      author: author,
+      caption: caption,
+      thumbnailUrl: thumbnailUrl,
+      onLongPress: () {
+        HapticFeedback.mediumImpact();
+        _showMessageOptions(message);
+      },
+      onTap: () {
+        if (reelId.isNotEmpty) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => ReelsFeedPage(initialIndex: 0),
+            ),
+          );
+        }
+      },
     );
   }
 
@@ -1997,6 +2089,166 @@ class _IndividualChatPageState extends State<IndividualChatPage>
     );
   }
 
+  Future<void> _pickAndSendFile() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.any,
+      withData: kIsWeb,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final picked = result.files.first;
+    if (picked.size > 25 * 1024 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('حجم الملف كبير — الحد الأقصى 25MB')));
+      }
+      return;
+    }
+    if (!mounted) return;
+
+    DateTime? expiresAt;
+    if (_isDisappearingMessages) {
+      expiresAt =
+          DateTime.now().add(Duration(hours: _disappearingDurationHours));
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('جاري رفع الملف... 📎'),
+        duration: Duration(seconds: 2)));
+
+    try {
+      final safeName = picked.name.replaceAll(RegExp(r'[^\w.\-]'), '_');
+      final fileName =
+          'file_${DateTime.now().millisecondsSinceEpoch}_$safeName';
+      final ref = FirebaseStorage.instance
+          .ref()
+          .child('chat_media/${widget.roomId}/$fileName');
+
+      String downloadUrl;
+      if (kIsWeb && picked.bytes != null) {
+        await ref.putData(picked.bytes!);
+      } else if (picked.path != null) {
+        await ref.putFile(File(picked.path!));
+      } else {
+        throw StateError('لا يمكن قراءة الملف');
+      }
+      downloadUrl = await ref.getDownloadURL();
+
+      final message = MessageModel(
+        id: '',
+        senderId: _currentUserId,
+        text: picked.name,
+        fileUrl: downloadUrl,
+        timestamp: DateTime.now(),
+        type: MessageType.file,
+        replyToId: _replyingTo?.id,
+        replyToText: _replyingTo?.text,
+        expiresAt: expiresAt,
+      );
+      await _firestoreService.sendMessage(widget.roomId, message);
+      _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+      setState(() => _replyingTo = null);
+    } catch (e) {
+      debugPrint('Error sending file: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('فشل إرسال الملف: $e')));
+      }
+    }
+  }
+
+  Future<void> _sendLocationMessage() async {
+    try {
+      LocationPermission permission =
+          await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('إذن الموقع مطلوب لإرسال الموقع')));
+        }
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('جاري تحديد الموقع... 📍'),
+          duration: Duration(seconds: 2)));
+
+      final position = await Geolocator.getCurrentPosition(
+          locationSettings:
+              const LocationSettings(accuracy: LocationAccuracy.high));
+
+      DateTime? expiresAt;
+      if (_isDisappearingMessages) {
+        expiresAt =
+            DateTime.now().add(Duration(hours: _disappearingDurationHours));
+      }
+
+      final message = MessageModel(
+        id: '',
+        senderId: _currentUserId,
+        text: 'موقعي الحالي 📍',
+        timestamp: DateTime.now(),
+        type: MessageType.location,
+        location: {
+          'latitude': position.latitude,
+          'longitude': position.longitude,
+        },
+        replyToId: _replyingTo?.id,
+        replyToText: _replyingTo?.text,
+        expiresAt: expiresAt,
+      );
+      await _firestoreService.sendMessage(widget.roomId, message);
+      _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+      setState(() => _replyingTo = null);
+    } catch (e) {
+      debugPrint('Error sending location: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('تعذر تحديد الموقع: $e')));
+      }
+    }
+  }
+
+  void _showChatGiftPicker() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: DesignTokens.backgroundDarkDeep,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+              top: Radius.circular(DesignTokens.borderRadiusXl3))),
+      builder: (sheetContext) => _ChatGiftPicker(
+        pageContext: context,
+        receiverId: widget.otherUser.uid,
+        receiverName: widget.otherUser.name,
+        chatRoomId: widget.roomId,
+        onSent: (gift, currency, price) {
+          final message = MessageModel(
+            id: '',
+            senderId: _currentUserId,
+            text: currency == 'stars' ? '⭐ هدية' : '🍎 هدية',
+            timestamp: DateTime.now(),
+            type: MessageType.gift,
+            giftId: gift.id,
+            giftName: gift.data()['name'] as String?,
+            giftImage: gift.data()['imageUrl'] as String?,
+            giftPrice: price,
+            giftType: gift.data()['giftType'] as String? ??
+                gift.data()['type'] as String?,
+            replyToId: _replyingTo?.id,
+            replyToText: _replyingTo?.text,
+          );
+          _firestoreService.sendMessage(widget.roomId, message);
+          _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+          setState(() => _replyingTo = null);
+        },
+      ),
+    );
+  }
+
   void _showMediaOptions() {
     showModalBottomSheet(
       context: context,
@@ -2017,6 +2269,12 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                   DesignTokens.semanticSuccess, _uploadAndSendImage),
               _mediaOption(Icons.videocam_rounded, 'فيديو',
                   DesignTokens.primaryGold, _pickAndSendVideo),
+              _mediaOption(Icons.attach_file_rounded, 'ملف',
+                  DesignTokens.semanticInfo, _pickAndSendFile),
+              _mediaOption(Icons.location_on_rounded, 'موقع',
+                  DesignTokens.semanticError, _sendLocationMessage),
+              _mediaOption(Icons.card_giftcard_rounded, 'هدية',
+                  DesignTokens.primaryGold, _showChatGiftPicker),
             ],
           ),
         ),
@@ -2043,5 +2301,188 @@ class _IndividualChatPageState extends State<IndividualChatPage>
         ],
       ),
     );
+  }
+}
+
+class _ChatGiftPicker extends StatelessWidget {
+  final BuildContext pageContext;
+  final String receiverId;
+  final String receiverName;
+  final String chatRoomId;
+  final void Function(
+          QueryDocumentSnapshot<Map<String, dynamic>> gift,
+          String currency,
+          int price)
+      onSent;
+
+  const _ChatGiftPicker({
+    required this.pageContext,
+    required this.receiverId,
+    required this.receiverName,
+    required this.chatRoomId,
+    required this.onSent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return DraggableScrollableSheet(
+      initialChildSize: 0.6,
+      minChildSize: 0.4,
+      maxChildSize: 0.9,
+      expand: false,
+      builder: (context, scrollController) => Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(DesignTokens.spacingMd),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text('إرسال هدية 🎁',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16)),
+                ),
+                IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close,
+                        color: Colors.white54)),
+              ],
+            ),
+          ),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance
+                  .collection('gifts')
+                  .where('showInStore', isEqualTo: true)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(
+                      child: CircularProgressIndicator(
+                          color: DesignTokens.primaryGold));
+                }
+                final gifts = snapshot.data?.docs ?? [];
+                if (gifts.isEmpty) {
+                  return const Center(
+                    child: Text('لا توجد هدايا متاحة حالياً',
+                        style: TextStyle(color: Colors.white38)),
+                  );
+                }
+                return GridView.builder(
+                  controller: scrollController,
+                  padding: const EdgeInsets.all(DesignTokens.spacingMd),
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 4,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 0.75,
+                  ),
+                  itemCount: gifts.length,
+                  itemBuilder: (context, index) {
+                    final gift = gifts[index];
+                    final d = gift.data();
+                    final name = d['name'] as String? ?? '';
+                    final imageUrl = d['imageUrl'] as String? ?? '';
+                    final currency =
+                        d['currencyType'] as String? ?? 'points';
+                    final price =
+                        (d['price'] ?? d[currency] ?? 0).toInt();
+                    final hasImage = imageUrl.isNotEmpty &&
+                        Uri.tryParse(imageUrl)?.host.isNotEmpty ==
+                            true;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(
+                          DesignTokens.borderRadiusLg),
+                      onTap: () => _sendGift(context, gift, currency,
+                          price),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: DesignTokens.backgroundDarkMedium,
+                          borderRadius: BorderRadius.circular(
+                              DesignTokens.borderRadiusLg),
+                          border: Border.all(
+                              color: DesignTokens.primaryGold
+                                  .withValues(alpha: 0.2)),
+                        ),
+                        padding: const EdgeInsets.all(6),
+                        child: Column(
+                          mainAxisAlignment:
+                              MainAxisAlignment.center,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                  DesignTokens.borderRadiusMd),
+                              child: hasImage
+                                  ? CachedNetworkImage(
+                                      imageUrl: imageUrl,
+                                      width: 44,
+                                      height: 44,
+                                      fit: BoxFit.cover,
+                                      placeholder: (c, u) =>
+                                          const SizedBox(
+                                              width: 44,
+                                              height: 44,
+                                              child: Center(
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                          strokeWidth:
+                                                              2))))
+                                  : const Icon(
+                                      Icons.card_giftcard_rounded,
+                                      color: DesignTokens.primaryGold,
+                                      size: 36),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10)),
+                            Text('$price ${currency == 'stars' ? '⭐' : '🍎'}',
+                                style: const TextStyle(
+                                    color: Colors.amber,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _sendGift(
+      BuildContext context,
+      QueryDocumentSnapshot<Map<String, dynamic>> gift,
+      String currency,
+      int price) async {
+    Navigator.pop(context);
+    try {
+      await FirebaseFunctions.instance
+          .httpsCallable('sendChatGift')
+          .call({
+        'giftId': gift.id,
+        'receiverId': receiverId,
+        'receiverName': receiverName,
+        'chatRoomId': chatRoomId,
+        'count': 1,
+        'currency': currency,
+      });
+      onSent(gift, currency, price);
+    } catch (e) {
+      // pageContext يبقى صالحاً بعد إغلاق الشيت
+      showPurchaseError(pageContext, e,
+          fallback: 'فشل إرسال الهدية', currency: currency);
+    }
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../app_theme.dart';
+import 'block_list_page.dart';
 
 class PrivacySettingsPage extends StatefulWidget {
   const PrivacySettingsPage({super.key});
@@ -199,7 +200,12 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
                 title: 'قائمة المحظورين',
                 subtitle: 'إدارة الأشخاص المحظورين',
                 onTap: () {
-                  Navigator.pushNamed(context, '/block_list');
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const BlockListPage(),
+                    ),
+                  );
                 },
               ),
               _buildSwitchCard(

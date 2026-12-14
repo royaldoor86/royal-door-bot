@@ -171,7 +171,7 @@ class FamilyWarModel {
 
     return {
       'stars': totalStars,
-      'gems': gemsReward,
+      'points': gemsReward,
       'badges': badges,
     };
   }

@@ -3,11 +3,16 @@ import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../models/user_model.dart';
 import '../models/post_model.dart';
 import '../models/story_model.dart';
+import '../models/reel_model.dart';
 import '../models/chat_model.dart';
 import 'notifications_service.dart';
+import 'content_moderation_service.dart';
+import '../models/privacy_model.dart';
+import 'storage_service.dart';
 
 class FirestoreService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -217,123 +222,94 @@ class FirestoreService {
   // --- نظام XP المستخدم من أنشطة الغرف ---
   static const int MIC_CHAT_XP = 5; // كل ساعة
   static const int MESSAGE_XP = 1;
-  static const int JOIN_SHARE_XP = 5;
+  static const int JOIN_SHARE_XP = 1;
   static const int GEM_GIFT_XP = 5;
   static const int COIN_GIFT_XP = 5;
   static const int THEME_PURCHASE_XP = 5;
   static const int BATTLE_WIN_XP = 5;
   static const int FAN_CLUB_JOIN_XP = 2;
 
-  /// كسب XP من الدردشة على المايك
-  static Future<void> earnMicChatXP(String roomId) async {
+  /// كسب XP عبر Cloud Function — السيرفر يطبق المصدر الثابت + مضاعف الامتياز + السقف اليومي
+  static Future<void> _awardXP({
+    required String source,
+    int? count,
+    int? amount,
+    bool isGame = false,
+  }) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-      'royalXP': FieldValue.increment(MIC_CHAT_XP),
-      'xp': FieldValue.increment(MIC_CHAT_XP),
-    });
+    try {
+      final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('awardRoyalXP');
+      await callable.call({
+        'source': source,
+        if (count != null) 'count': count,
+        if (amount != null) 'amount': amount,
+        'isGame': isGame,
+      });
+    } catch (e) {
+      debugPrint('Error awarding XP ($source): $e');
+    }
   }
+
+  /// كسب XP من الدردشة على المايك
+  static Future<void> earnMicChatXP(String roomId) =>
+      _awardXP(source: 'mic_chat');
 
   /// كسب XP من إرسال رسائل
-  static Future<void> earnMessageXP(String roomId) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-      'royalXP': FieldValue.increment(MESSAGE_XP),
-      'xp': FieldValue.increment(MESSAGE_XP),
-    });
-  }
+  static Future<void> earnMessageXP(String roomId) =>
+      _awardXP(source: 'message');
 
   /// كسب XP من مشاركة الغرفة والانضمام
-  static Future<void> earnJoinShareXP(String roomId) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-      'royalXP': FieldValue.increment(JOIN_SHARE_XP),
-      'xp': FieldValue.increment(JOIN_SHARE_XP),
-    });
-  }
+  static Future<void> earnJoinShareXP(String roomId) =>
+      _awardXP(source: 'join_share');
 
   /// كسب XP من هدايا النقاط
-  static Future<void> earnGemGiftXP(String roomId, int giftCount) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-      'royalXP': FieldValue.increment(GEM_GIFT_XP * giftCount),
-      'xp': FieldValue.increment(GEM_GIFT_XP * giftCount),
-    });
-  }
+  static Future<void> earnGemGiftXP(String roomId, int giftCount) =>
+      _awardXP(source: 'gem_gift', count: giftCount);
 
   /// كسب XP من هدايا النجوم
-  static Future<void> earnCoinGiftXP(String roomId, int giftCount) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-      'royalXP': FieldValue.increment(COIN_GIFT_XP * giftCount),
-      'xp': FieldValue.increment(COIN_GIFT_XP * giftCount),
-    });
-  }
+  static Future<void> earnCoinGiftXP(String roomId, int giftCount) =>
+      _awardXP(source: 'coin_gift', count: giftCount);
 
   /// كسب XP من الانضمام لنادي المعجبين
-  static Future<void> earnFanClubJoinXP(String roomId) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-      'royalXP': FieldValue.increment(FAN_CLUB_JOIN_XP),
-      'xp': FieldValue.increment(FAN_CLUB_JOIN_XP),
-    });
-  }
+  static Future<void> earnFanClubJoinXP(String roomId) =>
+      _awardXP(source: 'fan_club');
 
   /// كسب XP من شراء موضوع للغرفة
-  static Future<void> earnThemePurchaseXP(String roomId) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+  static Future<void> earnThemePurchaseXP(String roomId) =>
+      _awardXP(source: 'theme_purchase');
 
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-      'royalXP': FieldValue.increment(THEME_PURCHASE_XP),
-      'xp': FieldValue.increment(THEME_PURCHASE_XP),
-    });
-  }
+  /// كسب XP من الفوز بالمعركة (مضاعف game_exp)
+  static Future<void> earnBattleWinXP(String roomId) =>
+      _awardXP(source: 'battle_win', isGame: true);
 
-  /// كسب XP من الفوز بالمعركة
-  static Future<void> earnBattleWinXP(String roomId) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+  /// كسب XP عام (للاستخدام في الأنشطة المخصصة) — السيرفر يحد المبلغ بـ 100 لكل استدعاء
+  static Future<void> earnXP(String roomId, int xpAmount) =>
+      _awardXP(source: 'custom', amount: xpAmount);
 
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-      'royalXP': FieldValue.increment(BATTLE_WIN_XP),
-      'xp': FieldValue.increment(BATTLE_WIN_XP),
-    });
-  }
+  /// مكافأة إكمال الملف الشخصي — مرة واحدة فقط (السيرفر يفرض العلم)
+  static Future<void> earnProfileCompleteXP() =>
+      _awardXP(source: 'profile_complete');
 
-  /// كسب XP عام (للاستخدام في الأنشطة المخصصة)
-  static Future<void> earnXP(String roomId, int xpAmount) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-      'royalXP': FieldValue.increment(xpAmount),
-      'xp': FieldValue.increment(xpAmount),
-    });
-  }
 
   // --- المستخدمون ---
   Future<UserModel?> getUserByRoyalId(String royalId) async {
-    final snap = await _db
-        .collection('users')
-        .where('royalId', isEqualTo: royalId)
-        .limit(1)
-        .get();
-    if (snap.docs.isNotEmpty) {
-      return UserModel.fromMap(snap.docs.first.data(), snap.docs.first.id);
+    final normalizedId = royalId.trim();
+    if (normalizedId.isEmpty || FirebaseAuth.instance.currentUser == null) {
+      return null;
     }
-    return null;
+
+    final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('searchUserByRoyalId')
+        .call({'query': normalizedId});
+    final response = result.data;
+    if (response is! Map || response['uid'] is! String || response['profile'] is! Map) {
+      return null;
+    }
+
+    final profile = Map<String, dynamic>.from(response['profile'] as Map);
+    return UserModel.fromMap(profile, response['uid'] as String);
   }
 
   Future<Map<String, dynamic>?> getUserData(String uid) async {
@@ -424,6 +400,9 @@ class FirestoreService {
         .map((snapshot) => snapshot.docs
             .map((doc) => MessageModel.fromMap(doc.data(), doc.id))
             .where((msg) {
+              // إخفاء الرسائل المنتهية (الرسائل المختفية)
+              final exp = msg.expiresAt;
+              if (exp != null && exp.isBefore(DateTime.now())) return false;
               // Filter out messages deleted for the current user
               if (userId != null && msg.deletedFor != null) {
                 return !msg.deletedFor!.contains(userId);
@@ -438,6 +417,12 @@ class FirestoreService {
   // دالة الإرسال الأساسية (تم تحسينها لدعم الردود وتحديث بيانات الغرفة وإرسال الإشعارات)
   Future<void> sendMessage(String roomId, MessageModel message) async {
     if (!_isValidId(roomId)) return;
+    if (message.text.trim().isNotEmpty) {
+      final moderation = ContentModerationService.validateText(message.text);
+      if (!moderation.allowed) {
+        throw StateError(moderation.reason ?? 'المحتوى غير مسموح');
+      }
+    }
     final roomRef = _db.collection('chatRooms').doc(roomId);
     final msgRef = roomRef.collection('messages').doc();
 
@@ -457,44 +442,31 @@ class FirestoreService {
       _handleError('updateChatRoomPreview', e);
     }
 
-    // --- إرسال إشعار للطرف الآخر ---
-    try {
-      final roomSnap = await roomRef.get();
-      if (roomSnap.exists) {
-        final roomData = roomSnap.data()!;
-        final List<String> participants =
-            List<String>.from(roomData['participants'] ?? []);
-        final bool isGroup = roomData['isGroup'] ?? false;
-        final String? groupName = roomData['groupName'];
+    earnMessageXP(roomId);
 
-        // جلب اسم المرسل
-        final senderDoc =
-            await _db.collection('users').doc(message.senderId).get();
-        final senderName = senderDoc.data()?['name'] ?? 'مستخدم ملكي';
+    // يتم إرسال إشعار الرسالة من Cloud Function عند إنشاء المستند.
+  }
 
-        String body = message.text;
-        if (message.type == MessageType.image) body = '📷 أرسل صورة';
-        if (message.type == MessageType.audio) body = '🎤 رسالة صوتية';
-        if (message.type == MessageType.video) body = '🎥 أرسل فيديو';
-        if (message.type == MessageType.gift) body = '🎁 أرسل هدية';
+  Future<void> chargeChatMediaPoints(String userId, int cost) async {
+    // الخصم يتم في السيرفر
+    await FirebaseFunctions.instance
+        .httpsCallable('chargeChatMedia')
+        .call({'cost': cost});
+  }
 
-        List<Future> notificationTasks = [];
-        for (final recipientUid in participants) {
-          if (recipientUid == message.senderId) continue;
+  Future<void> refundChatMediaPoints(String userId, int cost) async {
+    // الاسترداد يتم في السيرفر — يطابق أحدث شحنة غير مستردة
+    await FirebaseFunctions.instance
+        .httpsCallable('refundChatMedia')
+        .call({});
+  }
 
-          notificationTasks.add(NotificationsService.sendPushNotification({
-            'targetUid': recipientUid,
-            'title': isGroup ? groupName ?? 'مجموعة ملكية' : senderName,
-            'body': isGroup ? '$senderName: $body' : body,
-            'type': 'chat',
-            'chatId': roomId,
-          }));
-        }
-        await Future.wait(notificationTasks);
-      }
-    } catch (e) {
-      _handleError("sendMessageNotification", e);
-    }
+  Future<bool> claimRoyalLevelReward(String userId, int level) async {
+    // الاستحقاق يتم في السيرفر
+    final result = await FirebaseFunctions.instance
+        .httpsCallable('claimLevelReward')
+        .call({'level': level});
+    return result.data?['success'] == true;
   }
 
   // 1. ميزة تحويل الرسائل (Forward) مع إشعار
@@ -525,7 +497,8 @@ class FirestoreService {
       videoUrl: data['videoUrl'],
       audioUrl: data['audioUrl'],
       location: data['location'] != null
-          ? Map<String, double>.from(data['location'])
+          ? (data['location'] as Map).map<String, double>(
+            (key, value) => MapEntry(key.toString(), (value as num).toDouble()))
           : null,
       contactData: data['contactData'],
       timestamp: DateTime.now(),
@@ -741,23 +714,39 @@ class FirestoreService {
     try {
       // التحقق من صحة المعرفات
       if (requestId.isEmpty || senderId.isEmpty || receiverId.isEmpty) {
+        debugPrint('Invalid IDs provided: requestId=$requestId, senderId=$senderId, receiverId=$receiverId');
         throw Exception('Invalid IDs provided');
       }
 
       // التحقق من وجود طلب الصداقة
       final requestDoc = await _db.collection('friendRequests').doc(requestId).get();
       if (!requestDoc.exists) {
+        debugPrint('Friend request not found: $requestId');
         throw Exception('Friend request not found');
       }
 
       final requestData = requestDoc.data() as Map<String, dynamic>;
+      debugPrint('Friend request data: $requestData');
+      
       if (requestData['status'] != 'pending') {
+        debugPrint('Friend request is not pending, status: ${requestData['status']}');
         throw Exception('Friend request is not pending');
+      }
+
+      // التحقق من أن الـ senderId و receiverId في الطلب يطابقون المعاملات
+      final actualSenderId = requestData['senderId'];
+      final actualReceiverId = requestData['receiverId'];
+      
+      if (actualSenderId != senderId || actualReceiverId != receiverId) {
+        debugPrint('ID mismatch: expected sender=$actualSenderId, receiver=$actualReceiverId, got sender=$senderId, receiver=$receiverId');
+        // استخدام المعرفات الفعلية من الطلب
+        senderId = actualSenderId;
+        receiverId = actualReceiverId;
       }
 
       final batch = _db.batch();
       batch.update(_db.collection('friendRequests').doc(requestId),
-          {'status': 'accepted'});
+          {'status': 'accepted', 'acceptedAt': FieldValue.serverTimestamp()});
       batch.update(_db.collection('users').doc(senderId), {
         'friends': FieldValue.arrayUnion([receiverId])
       });
@@ -766,7 +755,7 @@ class FirestoreService {
       });
       await batch.commit();
       
-      debugPrint('Friend request accepted successfully: $requestId');
+      debugPrint('Friend request accepted successfully: $requestId, sender=$senderId, receiver=$receiverId');
     } catch (e) {
       debugPrint('Error accepting friend request: $e');
       rethrow;
@@ -841,77 +830,28 @@ class FirestoreService {
   }) async {
     if (!_isValidId(userId)) return;
 
-    int gemsReward = 0;
-    int coinsReward = 0;
-    int socialPointsReward = 0;
-    String message = "";
-
-    switch (actionType) {
-      case 'like':
-        gemsReward = 5;
-        socialPointsReward = 10;
-        message = "حصلت على 5 نقاط لتفاعلك الملكي! ❤️";
-        break;
-      case 'friend_request':
-        coinsReward = 5;
-        socialPointsReward = 30;
-        message = "حصلت على 5 نجوم لطلب الصداقة! 🤝";
-        break;
-      case 'follow':
-        gemsReward = 2;
-        coinsReward = 2;
-        socialPointsReward = 20;
-        message = "حصلت على مكافأة متابعة ملكية! ✨";
-        break;
-    }
-
     try {
-      final userRef = _db.collection('users').doc(userId);
-
-      await _db.runTransaction((tx) async {
-        final userDoc = await tx.get(userRef);
-        if (!userDoc.exists) return;
-
-        // تحديث الرصيد والنقاط الاجتماعية
-        tx.update(userRef, {
-          if (gemsReward > 0) 'points': FieldValue.increment(gemsReward),
-          if (coinsReward > 0) 'stars': FieldValue.increment(coinsReward),
-          if (coinsReward > 0) 'stars': FieldValue.increment(coinsReward),
-          'agentData.friendlyCoins': FieldValue.increment(socialPointsReward),
-        });
-
-        // إضافة سجل في التاريخ الاجتماعي
-        final logRef = userRef.collection('friendly_logs').doc();
-        tx.set(logRef, {
-          'action': actionType,
-          'targetId': targetId,
-          'points': gemsReward,
-          'stars': coinsReward,
-          'points': socialPointsReward,
-          'timestamp': FieldValue.serverTimestamp(),
-          'message': message,
-        });
+      final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('awardSocialReward');
+      final result = await callable.call({
+        'actionType': actionType,
+        if (targetId != null) 'targetId': targetId,
       });
+      final data = result.data;
+      if (data is! Map || data['success'] != true) return;
 
-      // إشعار المستخدم بالمكافأة
-      NotificationsService.sendExtendedNotification(
+      await NotificationsService.sendExtendedNotification(
         userId: userId,
         type: NotificationType.general,
-        title: 'مكافأة اجتماعية 🌟',
-        body: message,
+        title: 'مكافأة اجتماعية',
+        body: (data['message'] as String?) ?? 'حصلت على مكافأة اجتماعية!',
         enablePush: true,
       );
-
-      // إذا كان هناك هدف (Target)، نمنحه نقاط اجتماعية أيضاً لزيادة شعبيته
-      if (targetId != null && _isValidId(targetId)) {
-        await _db.collection('users').doc(targetId).update({
-          'agentData.friendlyCoins': FieldValue.increment(socialPointsReward),
-        });
-      }
     } catch (e) {
       _handleError("_rewardSocialAction", e);
     }
   }
+
 
   Future<void> toggleFollow(String currentUid, String targetUid) async {
     final targetRef = _db.collection('users').doc(targetUid);
@@ -1491,13 +1431,19 @@ class FirestoreService {
       final data = UserModel.fromMap(snap.data() ?? {}, snap.id);
       final friendUids = data.friends;
       if (friendUids.isEmpty) return [];
+
+      final users = <UserModel>[];
+      for (var start = 0; start < friendUids.length; start += 10) {
+      final end = (start + 10).clamp(0, friendUids.length);
       final usersSnap = await _db
-          .collection('users')
-          .where(FieldPath.documentId, whereIn: friendUids.take(10).toList())
-          .get();
-      return usersSnap.docs
-          .map((doc) => UserModel.fromMap(doc.data(), doc.id))
-          .toList();
+        .collection('users')
+        .where(FieldPath.documentId,
+          whereIn: friendUids.sublist(start, end))
+        .get();
+      users.addAll(usersSnap.docs
+        .map((doc) => UserModel.fromMap(doc.data(), doc.id)));
+      }
+      return users;
     });
   }
 
@@ -1524,12 +1470,13 @@ class FirestoreService {
     final roomId = [uidA, uidB]..sort();
     final id = roomId.join('_');
     final ref = _db.collection('chatRooms').doc(id);
-    if (!(await ref.get()).exists) {
-      await ref.set({
-        'participants': roomId,
-        'lastMessageTime': FieldValue.serverTimestamp()
-      });
-    }
+    await ref.set({
+      'participants': roomId,
+      'lastMessage': '',
+      'lastMessageTime': FieldValue.serverTimestamp(),
+      'unreadCounts': {uidA: 0, uidB: 0},
+      'isGroup': false,
+    }, SetOptions(merge: true));
     return id;
   }
 
@@ -1550,5 +1497,257 @@ class FirestoreService {
     }
 
     await userRef.update({'following_rooms': followingRooms});
+  }
+
+  // --- الريلز المنفصلة عن اليوميات ---
+  Stream<List<ReelModel>> streamReels({String? authorId}) {
+    Query<Map<String, dynamic>> query = _db.collection('reels');
+    if (authorId != null && authorId.isNotEmpty) {
+      query = query.where('authorId', isEqualTo: authorId);
+    }
+
+    return query.snapshots().handleError((error) {
+      debugPrint('Error streaming reels: $error');
+    }).map((snapshot) {
+      final reels = snapshot.docs
+          .map((doc) => ReelModel.fromMap(doc.data(), doc.id))
+          .where((reel) => reel.privacy == PrivacyLevel.public)
+          .toList();
+      reels.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return reels;
+    });
+  }
+
+  Stream<List<ReelModel>> streamUserReels(String userId) {
+    if (userId.isEmpty) return Stream.value(const <ReelModel>[]);
+    return _db
+        .collection('reels')
+        .where('authorId', isEqualTo: userId)
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snapshot) => snapshot.docs
+            .map((doc) => ReelModel.fromMap(doc.data(), doc.id))
+            .toList());
+  }
+
+  Future<String> addReel(ReelModel reel) async {
+    final ref = await _db.collection('reels').add(reel.toMap());
+    return ref.id;
+  }
+
+  Future<ReelModel?> getReelById(String reelId) async {
+    if (reelId.isEmpty) return null;
+    final doc = await _db.collection('reels').doc(reelId).get();
+    if (!doc.exists) return null;
+    return ReelModel.fromMap(doc.data()!, doc.id);
+  }
+
+  Future<void> toggleReelLike(String reelId, String userId) async {
+    if (reelId.isEmpty || userId.isEmpty) return;
+    final ref = _db.collection('reels').doc(reelId);
+    
+    // الحصول على بيانات الريلز قبل التعديل
+    final reelDoc = await ref.get();
+    final reelData = reelDoc.data();
+    final reelAuthorId = reelData?['authorId'] as String?;
+    final currentLikes = List<String>.from(reelData?['likes'] ?? const []);
+    final isLiked = currentLikes.contains(userId);
+    
+    await _db.runTransaction((transaction) async {
+      final snapshot = await transaction.get(ref);
+      if (!snapshot.exists) return;
+      final likes = List<String>.from(snapshot.data()?['likes'] ?? const []);
+      transaction.update(ref, {
+        'likes': likes.contains(userId)
+            ? FieldValue.arrayRemove([userId])
+            : FieldValue.arrayUnion([userId]),
+      });
+    });
+    
+    // إرسال إشعار لصاحب الريلز إذا لم يكن هو من أعجب ولم يكن معجباً من قبل
+    if (reelAuthorId != null && reelAuthorId != userId && !isLiked) {
+      // الحصول على بيانات المستخدم الذي أعجب
+      final userDoc = await _db.collection('users').doc(userId).get();
+      final userData = userDoc.data();
+      final likerName = userData?['name'] as String? ?? 'مستخدم';
+      final reelCaption = reelData?['caption'] as String? ?? '';
+      
+      await _db.collection('notifications').doc(reelAuthorId).collection('items').add({
+        'title': 'إعجاب جديد على ريلزك',
+        'message': '$likerName أعجب بريلزك${reelCaption.isNotEmpty ? ': "${reelCaption.length > 50 ? reelCaption.substring(0, 50) : reelCaption}..."' : ''}',
+        'type': 'like',
+        'data': {
+          'reelId': reelId,
+          'likerId': userId,
+          'likerName': likerName,
+        },
+        'timestamp': FieldValue.serverTimestamp(),
+        'read': false,
+      });
+    }
+  }
+
+  Future<void> toggleReelSave(String reelId, String userId) async {
+    if (reelId.isEmpty || userId.isEmpty) return;
+    final ref = _db.collection('reels').doc(reelId);
+    await _db.runTransaction((transaction) async {
+      final snapshot = await transaction.get(ref);
+      if (!snapshot.exists) return;
+      final savedBy = List<String>.from(snapshot.data()?['savedBy'] ?? const []);
+      transaction.update(ref, {
+        'savedBy': savedBy.contains(userId)
+            ? FieldValue.arrayRemove([userId])
+            : FieldValue.arrayUnion([userId]),
+      });
+    });
+  }
+
+  Future<void> incrementReelView(String reelId, String userId) async {
+    if (reelId.isEmpty || userId.isEmpty) return;
+    final ref = _db.collection('reels').doc(reelId);
+    await _db.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      if (!snap.exists) return;
+      final viewers = List<String>.from(snap.data()?['viewers'] ?? const []);
+      if (viewers.contains(userId)) return; // مشاهد سابق — لا نكرر العدّ
+      tx.update(ref, {
+        'viewers': FieldValue.arrayUnion([userId]),
+        'viewCount': FieldValue.increment(1),
+      });
+    });
+  }
+
+  Stream<List<Map<String, dynamic>>> streamReelComments(String reelId) {
+    return _db
+        .collection('reels')
+        .doc(reelId)
+        .collection('comments')
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snapshot) => snapshot.docs
+            .map((doc) => {...doc.data(), 'id': doc.id})
+            .toList());
+  }
+
+  Future<void> addReelComment(String reelId, String userId, String name,
+      String pic, String text, {String? parentId, String? replyToName}) async {
+    if (reelId.isEmpty || userId.isEmpty || text.trim().isEmpty) return;
+    
+    // الحصول على بيانات الريلز لإرسال إشعار للمالك
+    final reelDoc = await _db.collection('reels').doc(reelId).get();
+    final reelData = reelDoc.data();
+    final reelAuthorId = reelData?['authorId'] as String?;
+    
+    await _db.collection('reels').doc(reelId).collection('comments').add({
+      'userId': userId,
+      'userName': name,
+      'userPic': pic,
+      'text': text.trim(),
+      'createdAt': FieldValue.serverTimestamp(),
+      'parentId': parentId,
+      'replyToName': replyToName,
+      'likes': <String>[],
+    });
+    await _db.collection('reels').doc(reelId).update({
+      'commentCount': FieldValue.increment(1),
+    });
+    
+    // إرسال إشعار لصاحب الريلز إذا لم يكن هو من علق
+    if (reelAuthorId != null && reelAuthorId != userId) {
+      final truncatedText = text.length > 50 ? text.substring(0, 50) : text;
+      await _db.collection('notifications').doc(reelAuthorId).collection('items').add({
+        'title': 'تعليق جديد على ريلزك',
+        'message': '$name علق على ريلزك: "$truncatedText..."',
+        'type': 'comment',
+        'data': {
+          'reelId': reelId,
+          'commentAuthorId': userId,
+          'commentAuthorName': name,
+        },
+        'timestamp': FieldValue.serverTimestamp(),
+        'read': false,
+      });
+    }
+  }
+
+  Future<void> toggleReelCommentLike(
+      String reelId, String commentId, String userId) async {
+    if (reelId.isEmpty || commentId.isEmpty || userId.isEmpty) return;
+    final ref = _db
+        .collection('reels')
+        .doc(reelId)
+        .collection('comments')
+        .doc(commentId);
+    final doc = await ref.get();
+    List likes = List.from(doc.data()?['likes'] ?? []);
+    final commentData = doc.data();
+    final commentAuthorId = commentData?['userId'] as String?;
+    final commentAuthorName = commentData?['userName'] as String?;
+    
+    likes.contains(userId)
+        ? await ref.update({
+            'likes': FieldValue.arrayRemove([userId])
+          })
+        : await ref.update({
+            'likes': FieldValue.arrayUnion([userId])
+          });
+    
+    // إرسال إشعار لصاحب التعليق إذا لم يكن هو من أعجب
+    if (commentAuthorId != null && commentAuthorId != userId && !likes.contains(userId)) {
+      // الحصول على بيانات المستخدم الذي أعجب
+      final userDoc = await _db.collection('users').doc(userId).get();
+      final userData = userDoc.data();
+      final likerName = userData?['name'] as String? ?? 'مستخدم';
+      
+      await _db.collection('notifications').doc(commentAuthorId).collection('items').add({
+        'title': 'إعجاب جديد على تعليقك',
+        'message': '$likerName أعجب بتعليقك على ريلز',
+        'type': 'like',
+        'data': {
+          'reelId': reelId,
+          'commentId': commentId,
+          'likerId': userId,
+          'likerName': likerName,
+        },
+        'timestamp': FieldValue.serverTimestamp(),
+        'read': false,
+      });
+    }
+  }
+
+  Future<void> deleteReelComment(String reelId, String commentId) async {
+    if (reelId.isEmpty || commentId.isEmpty) return;
+    await _db
+        .collection('reels')
+        .doc(reelId)
+        .collection('comments')
+        .doc(commentId)
+        .delete();
+    await _db.collection('reels').doc(reelId).update({
+      'commentCount': FieldValue.increment(-1),
+    });
+  }
+
+  Future<void> incrementReelShare(String reelId) async {
+    if (reelId.isEmpty) return;
+    await _db.collection('reels').doc(reelId).update({
+      'shareCount': FieldValue.increment(1),
+    });
+  }
+
+  Future<void> deleteReel(String reelId, String? storagePath) async {
+    if (reelId.isEmpty) return;
+    
+    // حذف من Firestore
+    await _db.collection('reels').doc(reelId).delete();
+    
+    // حذف الفيديو من Storage إذا كان هناك مسار
+    if (storagePath != null && storagePath.isNotEmpty) {
+      try {
+        await StorageService.deleteReelVideo(storagePath);
+      } catch (e) {
+        debugPrint('Error deleting video from storage: $e');
+      }
+    }
   }
 }

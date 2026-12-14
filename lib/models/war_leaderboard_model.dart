@@ -111,7 +111,7 @@ class WarLeaderboardModel {
   // الحصول على الرتبة بناءً على النقاط
   String getRankTitle() {
     if (totalPoints >= 10000) return '👑 إمبراطوري';
-    if (totalPoints >= 5000) return '💎 ملكي';
+    if (totalPoints >= 5000) return '🍎 ملكي';
     if (totalPoints >= 2500) return '🏆 بلاتيني';
     if (totalPoints >= 1000) return '🥇 ذهبي';
     if (totalPoints >= 500) return '🥈 فضي';

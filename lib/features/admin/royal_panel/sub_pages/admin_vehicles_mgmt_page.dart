@@ -77,7 +77,7 @@ class _AdminVehiclesMgmtPageState extends State<AdminVehiclesMgmtPage> {
                 const SizedBox(height: DesignTokens.spacingMd),
                 RoyalTextField(
                   controller: priceController,
-                  labelText: "السعر (كوينز)",
+                  labelText: "السعر (نجوم)",
                   keyboardType: TextInputType.number,
                   hintText: "أدخل السعر",
                 ),

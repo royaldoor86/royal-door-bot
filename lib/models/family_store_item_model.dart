@@ -7,7 +7,7 @@ class FamilyStoreItemModel {
   final String imageUrl;
   final int cost;
   final int? saleCost; // سعر العرض/الخصم
-  final String currency; // 'family_gems', 'family_coins'
+  final String currency; // 'family_points', 'family_stars'
   final String
       type; // 'hand_effect', 'hand_id', 'entertainment', 'perk', 'badge'
   final String?
@@ -54,7 +54,7 @@ class FamilyStoreItemModel {
       imageUrl: data['imageUrl'] ?? '',
       cost: data['cost'] ?? 0,
       saleCost: data['saleCost'],
-      currency: data['currency'] ?? 'family_gems',
+      currency: data['currency'] ?? 'family_points',
       type: data['type'] ?? 'perk',
       category: data['category'],
       effectId: data['effectId'],

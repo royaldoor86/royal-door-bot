@@ -17,8 +17,6 @@ enum AuditEventType {
   harvestDeleted('harvest_deleted'),
   paymentProcessed('payment_processed'),
   paymentFailed('payment_failed'),
-  redemptionRequested('redemption_requested'),
-  redemptionProcessed('redemption_processed'),
   adminAction('admin_action'),
   securityAlert('security_alert'),
   rewardClaimed('reward_claimed'),

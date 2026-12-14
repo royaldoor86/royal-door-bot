@@ -1,10 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import '../../app_theme.dart';
 import '../terms_of_service_page.dart';
 import '../privacy_policy_page.dart';
-import '../../services/notifications_service.dart';
 
 class SignupPage extends StatefulWidget {
   final VoidCallback? onLoginTap;
@@ -99,6 +99,12 @@ class _SignupPageState extends State<SignupPage> {
     final pass = _passController.text.trim();
     final inviteCode = _referralController.text.trim();
 
+    // التحقق من أن الإيميل Gmail فقط
+    if (!email.endsWith('@gmail.com')) {
+      _showSnack("يرجى استخدام حساب Gmail فقط للتسجيل 📧");
+      return;
+    }
+
     if (_birthDate == null) {
       _showSnack("يرجى تحديد تاريخ ميلادك للمتابعة 📅");
       return;
@@ -148,9 +154,9 @@ class _SignupPageState extends State<SignupPage> {
         'name': name,
         'email': email,
         'profilePic': '',
-        'gems': inviteCode.isNotEmpty ? 50 : 0, // مكافأة ترحيبية للمدعو
-        'stars': inviteCode.isNotEmpty ? 50 : 0,
-        'coins': inviteCode.isNotEmpty ? 50 : 0,
+        'gems': 0,
+        'stars': 0,
+        'coins': 0,
         'royalXP': 0,
         'userLevel': 1,
         'accountLevel': 1,
@@ -171,45 +177,12 @@ class _SignupPageState extends State<SignupPage> {
       }, SetOptions(merge: true));
 
       if (inviteCode.isNotEmpty) {
-        final ambassadorQuery = await FirebaseFirestore.instance
-            .collection('users')
-            .where('royalId', isEqualTo: inviteCode)
-            .limit(1)
-            .get();
-
-        if (ambassadorQuery.docs.isNotEmpty) {
-          final ambassadorDoc = ambassadorQuery.docs.first;
-          final ambassadorRef = ambassadorDoc.reference;
-          final ambassadorUid = ambassadorDoc.id;
-
-          await FirebaseFirestore.instance.runTransaction((tx) async {
-            tx.update(ambassadorRef, {
-              'gems': FieldValue.increment(5),
-              'stars': FieldValue.increment(5),
-              'coins': FieldValue.increment(5),
-              'agentData.invitedCount': FieldValue.increment(1),
-              'agentData.referralEarnings':
-                  FieldValue.increment(5), // احتساب الجواهر كمكافأة ربح
-            });
-
-            final referralRef =
-                ambassadorRef.collection('referrals').doc(user.uid);
-            tx.set(referralRef, {
-              'name': name,
-              'joinedAt': FieldValue.serverTimestamp(),
-              'uid': user.uid,
-              'reward': 5,
-            });
-          });
-
-          // إرسال إشعار فوري للسفير
-          NotificationsService.sendNotification(
-            userId: ambassadorUid,
-            title: 'مكافأة سفير ملكي! 👑',
-            message:
-                'لقد انضم صديقك ($name) عن طريقك. حصلت على 5 جواهر و 5 كوينز 💎💰',
-            type: 'referral_reward',
-          );
+        try {
+          await FirebaseFunctions.instanceFor(region: 'us-central1')
+              .httpsCallable('processReferral')
+              .call(<String, dynamic>{'inviteCode': inviteCode});
+        } catch (error) {
+          debugPrint('Referral processing deferred: $error');
         }
       }
 

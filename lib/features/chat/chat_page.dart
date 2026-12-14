@@ -16,6 +16,7 @@ import '../../services/facebook_friend_sync_service.dart';
 import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/foundation.dart';
+import '../../widgets/feature_lock_wrapper.dart';
 
 class ChatsPage extends StatefulWidget {
   const ChatsPage({super.key});
@@ -27,6 +28,7 @@ class ChatsPage extends StatefulWidget {
 class _ChatsPageState extends State<ChatsPage>
   with TickerProviderStateMixin {
   late TabController _tabController;
+  late TabController _subTabController;
   late AnimationController _searchPulseController;
   final FirestoreService _firestoreService = FirestoreService();
   final TextEditingController _searchController = TextEditingController();
@@ -36,15 +38,48 @@ class _ChatsPageState extends State<ChatsPage>
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
+    _subTabController = TabController(length: 3, vsync: this);
     _searchPulseController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 4),
     )..repeat(reverse: true);
+    
+    _tabController.addListener(_handleMainTabChanged);
+    _subTabController.addListener(_handleSubTabChanged);
+  }
+
+  void _handleMainTabChanged() {
+    if (!mounted) return;
+    setState(() {
+      _filter = 'all'; // إعادة تعيين الفلتر عند تغيير التبويب الرئيسي
+      _subTabController.index = 0; // إعادة تعيين التبويب الفرعي
+    });
+  }
+
+  void _handleSubTabChanged() {
+    if (!mounted) return;
+    setState(() {
+      // تحديث الفلتر بناءً على التبويب الفرعي المحدد
+      switch (_subTabController.index) {
+        case 0:
+          _filter = 'all';
+          break;
+        case 1:
+          _filter = 'unread';
+          break;
+        case 2:
+          _filter = 'groups';
+          break;
+      }
+    });
   }
 
   @override
   void dispose() {
+    _tabController.removeListener(_handleMainTabChanged);
+    _subTabController.removeListener(_handleSubTabChanged);
     _tabController.dispose();
+    _subTabController.dispose();
     _searchPulseController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -73,9 +108,11 @@ class _ChatsPageState extends State<ChatsPage>
   @override
   Widget build(BuildContext context) {
     final trans = Translations.of(context);
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
+    return FeatureLockWrapper(
+      lockField: 'isChatLocked',
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
@@ -111,7 +148,7 @@ class _ChatsPageState extends State<ChatsPage>
           child: Column(
             children: [
               _buildSearchBar(trans),
-              _buildFilterChips(trans),
+              if (_tabController.index == 0) _buildSubTabBar(),
               Expanded(
                 child: TabBarView(
                   controller: _tabController,
@@ -126,72 +163,40 @@ class _ChatsPageState extends State<ChatsPage>
             ],
           ),
         ),
+        ),
       ),
     );
   }
 
   void _showCreateGroupDialog() {
-    final TextEditingController nameController = TextEditingController();
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1A1A1A),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Create Royal Group 👑',
-            style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameController,
-              autofocus: true,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                hintText: 'Group Name',
-                hintStyle: const TextStyle(color: Colors.white24),
-                filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.05),
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(15),
-                    borderSide: BorderSide.none),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            style:
-                ElevatedButton.styleFrom(backgroundColor: AppTheme.royalGold),
-            onPressed: () async {
-              final name = nameController.text.trim();
-              if (name.isNotEmpty) {
-                final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
-                final roomRef =
-                    FirebaseFirestore.instance.collection('chatRooms').doc();
-                await roomRef.set({
-                  'groupName': name,
-                  'isGroup': true,
-                  'participants': [uid],
-                  'admins': [uid],
-                  'createdAt': FieldValue.serverTimestamp(),
-                  'lastMessage': 'Group Created',
-                  'lastMessageTime': FieldValue.serverTimestamp(),
-                  'unreadCounts': {uid: 0},
-                });
-                if (ctx.mounted) {
-                  Navigator.pop(ctx);
-                }
-              }
-            },
-            child: const Text('Create',
-                style: TextStyle(
-                    color: Colors.black, fontWeight: FontWeight.bold)),
+      builder: (_) => const _CreateGroupDialog(),
+    );
+  }
+
+  Widget _buildSubTabBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.2),
+        border: Border(
+          bottom: BorderSide(
+            color: AppTheme.royalGold.withValues(alpha: 0.3),
+            width: 1,
           ),
+        ),
+      ),
+      child: TabBar(
+        controller: _subTabController,
+        indicatorColor: AppTheme.royalGold,
+        labelColor: AppTheme.royalGold,
+        unselectedLabelColor: Colors.white38,
+        labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+        unselectedLabelStyle: const TextStyle(fontSize: 12),
+        tabs: const [
+          Tab(text: 'الكل'),
+          Tab(text: 'غير مقروء'),
+          Tab(text: 'المجموعات'),
         ],
       ),
     );
@@ -349,6 +354,93 @@ class _ChatsPageState extends State<ChatsPage>
   }
 }
 
+class _CreateGroupDialog extends StatefulWidget {
+  const _CreateGroupDialog();
+
+  @override
+  State<_CreateGroupDialog> createState() => _CreateGroupDialogState();
+}
+
+class _CreateGroupDialogState extends State<_CreateGroupDialog> {
+  final TextEditingController _nameController = TextEditingController();
+  bool _isSaving = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _createGroup() async {
+    final name = _nameController.text.trim();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (name.isEmpty || uid == null || _isSaving) return;
+
+    setState(() => _isSaving = true);
+    try {
+      final roomRef = FirebaseFirestore.instance.collection('chatRooms').doc();
+      await roomRef.set({
+        'groupName': name,
+        'isGroup': true,
+        'participants': [uid],
+        'admins': [uid],
+        'createdAt': FieldValue.serverTimestamp(),
+        'lastMessage': 'Group Created',
+        'lastMessageTime': FieldValue.serverTimestamp(),
+        'unreadCounts': {uid: 0},
+      });
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر إنشاء المجموعة')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFF1A1A1A),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text('Create Royal Group 👑',
+          style: TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.bold)),
+      content: TextField(
+        controller: _nameController,
+        autofocus: true,
+        style: const TextStyle(color: Colors.white),
+        decoration: InputDecoration(
+          hintText: 'Group Name',
+          hintStyle: const TextStyle(color: Colors.white24),
+          filled: true,
+          fillColor: Colors.white.withValues(alpha: 0.05),
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(15),
+              borderSide: BorderSide.none),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: AppTheme.royalGold),
+          onPressed: _isSaving ? null : _createGroup,
+          child: const Text('Create',
+              style: TextStyle(
+                  color: Colors.black, fontWeight: FontWeight.bold)),
+        ),
+      ],
+    );
+  }
+}
+
 class _ChatTile extends StatelessWidget {
   final ChatRoomModel room;
   final String myUid;
@@ -454,7 +546,7 @@ class _ChatTile extends StatelessWidget {
                                     true)
                             ? CachedNetworkImageProvider(user.profilePic)
                             : null),
-                    if (user.isActive)
+                    if (user.isCurrentlyOnline)
                       Container(
                           width: 14,
                           height: 14,
@@ -591,7 +683,10 @@ class _FriendRequestsList extends StatelessWidget {
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
                   child: AppTheme.glassContainer(
                     opacity: 0.05,
-                    child: ListTile(
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(20),
+                      child: ListTile(
                       leading: CircleAvatar(
                           backgroundImage: (sender.profilePic.isNotEmpty &&
                                   Uri.tryParse(sender.profilePic)
@@ -674,6 +769,7 @@ class _FriendRequestsList extends StatelessWidget {
                               }),
                         ],
                       ),
+                      ),
                     ),
                   ),
                 );
@@ -686,8 +782,49 @@ class _FriendRequestsList extends StatelessWidget {
   }
 }
 
-class _FriendsList extends StatelessWidget {
+class _FriendsList extends StatefulWidget {
   const _FriendsList();
+
+  @override
+  State<_FriendsList> createState() => _FriendsListState();
+}
+
+class _FriendsListState extends State<_FriendsList> with SingleTickerProviderStateMixin {
+  late TabController _friendsTabController;
+  String _friendsFilter = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    _friendsTabController = TabController(length: 3, vsync: this);
+
+    _friendsTabController.addListener(_handleFriendsTabChanged);
+  }
+
+  void _handleFriendsTabChanged() {
+    if (!mounted) return;
+      setState(() {
+        // تحديث الفلتر بناءً على التبويب الفرعي المحدد
+        switch (_friendsTabController.index) {
+          case 0:
+            _friendsFilter = 'all';
+            break;
+          case 1:
+            _friendsFilter = 'unread';
+            break;
+          case 2:
+            _friendsFilter = 'groups';
+            break;
+        }
+      });
+  }
+
+  @override
+  void dispose() {
+    _friendsTabController.removeListener(_handleFriendsTabChanged);
+    _friendsTabController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -705,44 +842,63 @@ class _FriendsList extends StatelessWidget {
       builder: (context, snapshot) {
         final userData = snapshot.data;
 
-        return DefaultTabController(
-          length: 3,
-          child: Column(
-            children: [
-              const TabBar(
-                labelColor: AppTheme.royalGold,
-                unselectedLabelColor: Colors.white38,
-                indicatorColor: AppTheme.royalGold,
-                tabs: [
-                  Tab(text: 'أصدقاء'),
-                  Tab(text: 'متابعة'),
-                  Tab(text: 'معجبون'),
+        return Column(
+          children: [
+            _buildFriendsSubTabBar(),
+            Expanded(
+              child: TabBarView(
+                controller: _friendsTabController,
+                children: [
+                  _UserListStream(
+                    stream: firestoreService.streamFriends(user.uid),
+                    emptyMessage: 'لا يوجد أصدقاء حالياً',
+                    filter: _friendsFilter,
+                  ),
+                  _UserListStream(
+                    stream: firestoreService
+                        .streamUsersFromList(userData?.following ?? []),
+                    emptyMessage: 'لم تقم بمتابعة أحد بعد',
+                    filter: _friendsFilter,
+                  ),
+                  _UserListStream(
+                    stream: firestoreService
+                        .streamUsersFromList(userData?.followers ?? []),
+                    emptyMessage: 'لا يوجد معجبون حالياً',
+                    filter: _friendsFilter,
+                  ),
                 ],
               ),
-              Expanded(
-                child: TabBarView(
-                  children: [
-                    _UserListStream(
-                      stream: firestoreService.streamFriends(user.uid),
-                      emptyMessage: 'لا يوجد أصدقاء حالياً',
-                    ),
-                    _UserListStream(
-                      stream: firestoreService
-                          .streamUsersFromList(userData?.following ?? []),
-                      emptyMessage: 'لم تقم بمتابعة أحد بعد',
-                    ),
-                    _UserListStream(
-                      stream: firestoreService
-                          .streamUsersFromList(userData?.followers ?? []),
-                      emptyMessage: 'لا يوجد معجبون حالياً',
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         );
       },
+    );
+  }
+
+  Widget _buildFriendsSubTabBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.2),
+        border: Border(
+          bottom: BorderSide(
+            color: AppTheme.royalGold.withValues(alpha: 0.3),
+            width: 1,
+          ),
+        ),
+      ),
+      child: TabBar(
+        controller: _friendsTabController,
+        indicatorColor: AppTheme.royalGold,
+        labelColor: AppTheme.royalGold,
+        unselectedLabelColor: Colors.white38,
+        labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+        unselectedLabelStyle: const TextStyle(fontSize: 12),
+        tabs: const [
+          Tab(text: 'الكل'),
+          Tab(text: 'غير مقروء'),
+          Tab(text: 'المجموعات'),
+        ],
+      ),
     );
   }
 }
@@ -754,8 +910,44 @@ class _FacebookFriendsTab extends StatefulWidget {
   State<_FacebookFriendsTab> createState() => _FacebookFriendsTabState();
 }
 
-class _FacebookFriendsTabState extends State<_FacebookFriendsTab> {
+class _FacebookFriendsTabState extends State<_FacebookFriendsTab> with SingleTickerProviderStateMixin {
+  late TabController _facebookTabController;
   String _filter = 'all';
+  User? _currentUser;
+
+  @override
+  void initState() {
+    super.initState();
+    _facebookTabController = TabController(length: 3, vsync: this);
+    _currentUser = FirebaseAuth.instance.currentUser;
+
+    _facebookTabController.addListener(_handleFacebookTabChanged);
+  }
+
+  void _handleFacebookTabChanged() {
+    if (!mounted) return;
+      setState(() {
+        // تحديث الفلتر بناءً على التبويب الفرعي المحدد
+        switch (_facebookTabController.index) {
+          case 0:
+            _filter = 'all';
+            break;
+          case 1:
+            _filter = 'unread';
+            break;
+          case 2:
+            _filter = 'groups';
+            break;
+        }
+      });
+  }
+
+  @override
+  void dispose() {
+    _facebookTabController.removeListener(_handleFacebookTabChanged);
+    _facebookTabController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -784,20 +976,84 @@ class _FacebookFriendsTabState extends State<_FacebookFriendsTab> {
                 .toList() ??
             <Map<String, dynamic>>[];
 
-        return Padding(
-          padding: const EdgeInsets.all(16),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-              if (!facebookLinked)
-                SingleChildScrollView(
-                  child: Card(
-                    color: Colors.white.withValues(alpha: 0.08),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
+        return Column(
+          children: [
+            _buildFacebookSubTabBar(),
+            Expanded(
+              child: _buildFacebookContent(facebookLinked, friendIds, facebookFriends),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildFacebookSubTabBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.2),
+        border: Border(
+          bottom: BorderSide(
+            color: AppTheme.royalGold.withValues(alpha: 0.3),
+            width: 1,
+          ),
+        ),
+      ),
+      child: TabBar(
+        controller: _facebookTabController,
+        indicatorColor: AppTheme.royalGold,
+        labelColor: AppTheme.royalGold,
+        unselectedLabelColor: Colors.white38,
+        labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+        unselectedLabelStyle: const TextStyle(fontSize: 12),
+        tabs: const [
+          Tab(text: 'الكل'),
+          Tab(text: 'غير مقروء'),
+          Tab(text: 'المجموعات'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFacebookContent(bool facebookLinked, List<String> friendIds, List<Map<String, dynamic>> facebookFriends) {
+    return TabBarView(
+      controller: _facebookTabController,
+      children: [
+        _buildFacebookFriendsList(facebookLinked, friendIds, facebookFriends, 'all'),
+        _buildFacebookFriendsList(facebookLinked, friendIds, facebookFriends, 'unread'),
+        _buildFacebookFriendsList(facebookLinked, friendIds, facebookFriends, 'groups'),
+      ],
+    );
+  }
+
+  Widget _buildFacebookFriendsList(bool facebookLinked, List<String> friendIds, List<Map<String, dynamic>> facebookFriends, String filter) {
+    // Apply filtering logic based on the filter parameter
+    List<Map<String, dynamic>> filteredFriends = facebookFriends;
+    
+    if (filter == 'unread') {
+      // Filter friends with unread messages (if you have unread tracking for Facebook friends)
+      // For now, this would be empty since we don't track unread for Facebook friends
+      filteredFriends = [];
+    } else if (filter == 'groups') {
+      // Filter for Facebook groups (if applicable)
+      // For now, this would be empty since we don't have Facebook groups
+      filteredFriends = [];
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!facebookLinked)
+              SingleChildScrollView(
+                child: Card(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      children: [
                         const Icon(Icons.facebook,
                             color: AppTheme.royalGold, size: 36),
                         const SizedBox(height: 12),
@@ -816,344 +1072,344 @@ class _FacebookFriendsTabState extends State<_FacebookFriendsTab> {
                           style: ElevatedButton.styleFrom(
                               backgroundColor: AppTheme.royalGold),
                         ),
-                        ],
-                      ),
+                      ],
                     ),
                   ),
-                )
-              else ...[
-                Row(
-                  children: [
-                    const Icon(Icons.check_circle, color: Colors.greenAccent),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'تم ربط فيسبوك ومزامنة ${friendIds.length} صديقًا.',
-                        style: const TextStyle(color: Colors.white70),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: () async {
-                        await FacebookFriendSyncService.clearFacebookSync();
-                        await FacebookAuth.instance.logOut();
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('تم حذف ربط فيسبوك')),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.link_off, color: Colors.redAccent),
-                      label: const Text('إلغاء الربط',
-                          style: TextStyle(color: Colors.redAccent)),
-                    ),
-                  ],
                 ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilterChip(
-                      label: const Text('الكل'),
-                      selected: _filter == 'all',
-                      selectedColor: AppTheme.royalGold.withValues(alpha: 0.2),
-                      checkmarkColor: AppTheme.royalGold,
-                      labelStyle: TextStyle(
-                        color: _filter == 'all' ? Colors.white : Colors.white70,
-                      ),
-                      onSelected: (_) => setState(() => _filter = 'all'),
+              )
+            else ...[
+              Row(
+                children: [
+                  const Icon(Icons.check_circle, color: Colors.greenAccent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'تم ربط فيسبوك ومزامنة ${friendIds.length} صديقًا.',
+                      style: const TextStyle(color: Colors.white70),
                     ),
-                    FilterChip(
-                      label: const Text('مسجلون'),
-                      selected: _filter == 'registered',
-                      selectedColor: AppTheme.royalGold.withValues(alpha: 0.2),
-                      checkmarkColor: AppTheme.royalGold,
-                      labelStyle: TextStyle(
-                        color: _filter == 'registered'
-                            ? Colors.white
-                            : Colors.white70,
-                      ),
-                      onSelected: (_) => setState(() => _filter = 'registered'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () async {
+                      await FacebookFriendSyncService.clearFacebookSync();
+                      await FacebookAuth.instance.logOut();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('تم حذف ربط فيسبوك')),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.link_off, color: Colors.redAccent),
+                    label: const Text('إلغاء الربط',
+                        style: TextStyle(color: Colors.redAccent)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilterChip(
+                    label: const Text('الكل'),
+                    selected: _filter == 'all',
+                    selectedColor: AppTheme.royalGold.withValues(alpha: 0.2),
+                    checkmarkColor: AppTheme.royalGold,
+                    labelStyle: TextStyle(
+                      color: _filter == 'all' ? Colors.white : Colors.white70,
                     ),
-                    FilterChip(
-                      label: const Text('غير مسجلين'),
-                      selected: _filter == 'unregistered',
-                      selectedColor: AppTheme.royalGold.withValues(alpha: 0.2),
-                      checkmarkColor: AppTheme.royalGold,
-                      labelStyle: TextStyle(
-                        color: _filter == 'unregistered'
-                            ? Colors.white
-                            : Colors.white70,
-                      ),
-                      onSelected: (_) =>
-                          setState(() => _filter = 'unregistered'),
+                    onSelected: (_) => setState(() => _filter = 'all'),
+                  ),
+                  FilterChip(
+                    label: const Text('مسجلون'),
+                    selected: _filter == 'registered',
+                    selectedColor: AppTheme.royalGold.withValues(alpha: 0.2),
+                    checkmarkColor: AppTheme.royalGold,
+                    labelStyle: TextStyle(
+                      color: _filter == 'registered'
+                          ? Colors.white
+                          : Colors.white70,
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 360,
-                  child: friendIds.isEmpty && facebookFriends.isEmpty
-                      ? const Center(
-                          child: Text('لا يوجد أصدقاء متاحون حاليًا من فيسبوك',
-                              style: TextStyle(color: Colors.white24)))
-                      : FutureBuilder<List<Map<String, dynamic>>>(
-                          future: FacebookFriendSyncService
-                              .getRegisteredFacebookFriendsInApp(friendIds),
-                          builder: (context, userSnapshot) {
-                            if (!userSnapshot.hasData) {
-                              return const Center(
-                                  child: CircularProgressIndicator(
-                                      color: AppTheme.royalGold));
-                            }
+                    onSelected: (_) => setState(() => _filter = 'registered'),
+                  ),
+                  FilterChip(
+                    label: const Text('غير مسجلين'),
+                    selected: _filter == 'unregistered',
+                    selectedColor: AppTheme.royalGold.withValues(alpha: 0.2),
+                    checkmarkColor: AppTheme.royalGold,
+                    labelStyle: TextStyle(
+                      color: _filter == 'unregistered'
+                          ? Colors.white
+                          : Colors.white70,
+                    ),
+                    onSelected: (_) =>
+                        setState(() => _filter = 'unregistered'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 360,
+                child: friendIds.isEmpty && facebookFriends.isEmpty
+                    ? const Center(
+                        child: Text('لا يوجد أصدقاء متاحون حاليًا من فيسبوك',
+                            style: TextStyle(color: Colors.white24)))
+                    : FutureBuilder<List<Map<String, dynamic>>>(
+                        future: FacebookFriendSyncService
+                            .getRegisteredFacebookFriendsInApp(friendIds),
+                        builder: (context, userSnapshot) {
+                          if (!userSnapshot.hasData) {
+                            return const Center(
+                                child: CircularProgressIndicator(
+                                    color: AppTheme.royalGold));
+                          }
 
-                            final registeredUsers =
-                                <String, Map<String, dynamic>>{};
-                            for (final appUser in userSnapshot.data ?? []) {
-                              final facebookId =
-                                  appUser['facebookId']?.toString();
-                              if (facebookId != null && facebookId.isNotEmpty) {
-                                registeredUsers[facebookId] = appUser;
+                          final registeredUsers =
+                              <String, Map<String, dynamic>>{};
+                          for (final appUser in userSnapshot.data ?? []) {
+                            final facebookId =
+                                appUser['facebookId']?.toString();
+                            if (facebookId != null && facebookId.isNotEmpty) {
+                              registeredUsers[facebookId] = appUser;
+                            }
+                          }
+
+                          final displayItems = facebookFriends.isEmpty
+                              ? (userSnapshot.data ?? [])
+                                  .whereType<Map<String, dynamic>>()
+                                  .map((appUser) => {
+                                        'facebookId': appUser['facebookId']
+                                                ?.toString() ??
+                                            '',
+                                        'name': appUser['name']?.toString() ??
+                                            'Facebook Friend',
+                                        'pictureUrl': '',
+                                        'appUser': appUser,
+                                      })
+                                  .toList()
+                              : facebookFriends.map((friend) {
+                                  final facebookId =
+                                      friend['facebookId']?.toString() ?? '';
+                                  final appUser = registeredUsers[facebookId];
+                                  return {
+                                    'facebookId': facebookId,
+                                    'name': friend['name']?.toString() ??
+                                        'Facebook Friend',
+                                    'pictureUrl':
+                                        friend['pictureUrl']?.toString() ??
+                                            '',
+                                    'appUser': appUser,
+                                  };
+                                }).toList();
+
+                          final filteredItems = displayItems.where((item) {
+                            final hasAppAccount =
+                                (item['appUser'] as Map<String, dynamic>?) !=
+                                    null;
+                            switch (_filter) {
+                              case 'registered':
+                                return hasAppAccount;
+                              case 'unregistered':
+                                return !hasAppAccount;
+                              default:
+                                return true;
+                            }
+                          }).toList();
+
+                          if (filteredItems.isEmpty) {
+                            return const Center(
+                                child: Text(
+                                    'لا توجد عناصر تطابق هذا الفلتر حالياً',
+                                    style: TextStyle(color: Colors.white24)));
+                          }
+
+                          return ListView.separated(
+                            itemCount: filteredItems.length,
+                            separatorBuilder: (_, __) => const Divider(
+                                color: Colors.white10, height: 20),
+                            itemBuilder: (context, index) {
+                              final item = filteredItems[index];
+                              final appUser =
+                                  item['appUser'] as Map<String, dynamic>?;
+                              final friendName = item['name']?.toString() ??
+                                  'Facebook Friend';
+                              final friendPicture =
+                                  item['pictureUrl']?.toString() ?? '';
+                              final friendId =
+                                  item['facebookId']?.toString() ?? '';
+
+                              if (appUser == null) {
+                                return ListTile(
+                                  leading: CircleAvatar(
+                                    backgroundColor: Colors.white10,
+                                    backgroundImage: friendPicture.isNotEmpty
+                                        ? CachedNetworkImageProvider(
+                                            friendPicture)
+                                        : null,
+                                    child: friendPicture.isEmpty
+                                        ? Text(friendName.isNotEmpty
+                                            ? friendName[0].toUpperCase()
+                                            : 'F')
+                                        : null,
+                                  ),
+                                  title: Text(friendName,
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold)),
+                                  subtitle: const Text(
+                                      'ليس لديه حساب في التطبيق بعد',
+                                      style:
+                                          TextStyle(color: Colors.white38)),
+                                  trailing: TextButton.icon(
+                                    onPressed: () async {
+                                      await _shareAppInvite(
+                                          context, friendName);
+                                    },
+                                    icon: const Icon(Icons.share,
+                                        color: AppTheme.royalGold),
+                                    label: const Text('دعوة',
+                                        style: TextStyle(
+                                            color: AppTheme.royalGold)),
+                                  ),
+                                );
                               }
-                            }
 
-                            final displayItems = facebookFriends.isEmpty
-                                ? (userSnapshot.data ?? [])
-                                    .whereType<Map<String, dynamic>>()
-                                    .map((appUser) => {
-                                          'facebookId': appUser['facebookId']
-                                                  ?.toString() ??
-                                              '',
-                                          'name': appUser['name']?.toString() ??
-                                              'Facebook Friend',
-                                          'pictureUrl': '',
-                                          'appUser': appUser,
-                                        })
-                                    .toList()
-                                : facebookFriends.map((friend) {
-                                    final facebookId =
-                                        friend['facebookId']?.toString() ?? '';
-                                    final appUser = registeredUsers[facebookId];
-                                    return {
-                                      'facebookId': facebookId,
-                                      'name': friend['name']?.toString() ??
-                                          'Facebook Friend',
-                                      'pictureUrl':
-                                          friend['pictureUrl']?.toString() ??
-                                              '',
-                                      'appUser': appUser,
-                                    };
-                                  }).toList();
-
-                            final filteredItems = displayItems.where((item) {
-                              final hasAppAccount =
-                                  (item['appUser'] as Map<String, dynamic>?) !=
-                                      null;
-                              switch (_filter) {
-                                case 'registered':
-                                  return hasAppAccount;
-                                case 'unregistered':
-                                  return !hasAppAccount;
-                                default:
-                                  return true;
-                              }
-                            }).toList();
-
-                            if (filteredItems.isEmpty) {
-                              return const Center(
-                                  child: Text(
-                                      'لا توجد عناصر تطابق هذا الفلتر حالياً',
-                                      style: TextStyle(color: Colors.white24)));
-                            }
-
-                            return ListView.separated(
-                              itemCount: filteredItems.length,
-                              separatorBuilder: (_, __) => const Divider(
-                                  color: Colors.white10, height: 20),
-                              itemBuilder: (context, index) {
-                                final item = filteredItems[index];
-                                final appUser =
-                                    item['appUser'] as Map<String, dynamic>?;
-                                final friendName = item['name']?.toString() ??
-                                    'Facebook Friend';
-                                final friendPicture =
-                                    item['pictureUrl']?.toString() ?? '';
-                                final friendId =
-                                    item['facebookId']?.toString() ?? '';
-
-                                if (appUser == null) {
+                              final friend = UserModel.fromMap(
+                                Map<String, dynamic>.from(appUser),
+                                appUser['uid']?.toString() ?? '',
+                              );
+                              return FutureBuilder<Map<String, dynamic>>(
+                                future: FirestoreService()
+                                    .getFriendshipState(_currentUser!.uid, friend.uid),
+                                builder: (context, stateSnapshot) {
+                                  final state =
+                                      stateSnapshot.data?['status'] ?? 'none';
+                                  final requestId = stateSnapshot
+                                      .data?['requestId']
+                                      ?.toString();
                                   return ListTile(
                                     leading: CircleAvatar(
                                       backgroundColor: Colors.white10,
-                                      backgroundImage: friendPicture.isNotEmpty
-                                          ? CachedNetworkImageProvider(
-                                              friendPicture)
-                                          : null,
-                                      child: friendPicture.isEmpty
-                                          ? Text(friendName.isNotEmpty
-                                              ? friendName[0].toUpperCase()
-                                              : 'F')
+                                      backgroundImage:
+                                          friend.profilePic.isNotEmpty
+                                              ? CachedNetworkImageProvider(
+                                                  friend.profilePic)
+                                              : null,
+                                      child: friend.profilePic.isEmpty
+                                          ? const Icon(Icons.person)
                                           : null,
                                     ),
-                                    title: Text(friendName,
+                                    title: Text(friend.name,
                                         style: const TextStyle(
                                             color: Colors.white,
                                             fontWeight: FontWeight.bold)),
-                                    subtitle: const Text(
-                                        'ليس لديه حساب في التطبيق بعد',
-                                        style:
-                                            TextStyle(color: Colors.white38)),
-                                    trailing: TextButton.icon(
-                                      onPressed: () async {
-                                        await _shareAppInvite(
-                                            context, friendName);
-                                      },
-                                      icon: const Icon(Icons.share,
-                                          color: AppTheme.royalGold),
-                                      label: const Text('دعوة',
-                                          style: TextStyle(
-                                              color: AppTheme.royalGold)),
-                                    ),
-                                  );
-                                }
-
-                                final friend = UserModel.fromMap(
-                                  Map<String, dynamic>.from(appUser),
-                                  appUser['uid']?.toString() ?? '',
-                                );
-                                return FutureBuilder<Map<String, dynamic>>(
-                                  future: FirestoreService()
-                                      .getFriendshipState(user.uid, friend.uid),
-                                  builder: (context, stateSnapshot) {
-                                    final state =
-                                        stateSnapshot.data?['status'] ?? 'none';
-                                    final requestId = stateSnapshot
-                                        .data?['requestId']
-                                        ?.toString();
-                                    return ListTile(
-                                      leading: CircleAvatar(
-                                        backgroundColor: Colors.white10,
-                                        backgroundImage:
-                                            friend.profilePic.isNotEmpty
-                                                ? CachedNetworkImageProvider(
-                                                    friend.profilePic)
-                                                : null,
-                                        child: friend.profilePic.isEmpty
-                                            ? const Icon(Icons.person)
-                                            : null,
-                                      ),
-                                      title: Text(friend.name,
-                                          style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.bold)),
-                                      subtitle: Text(friend.royalId,
-                                          style: const TextStyle(
-                                              color: Colors.white38)),
-                                      trailing: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (state == 'friends')
-                                            TextButton.icon(
-                                              onPressed: () async {
-                                                final roomId =
-                                                    await FirestoreService()
-                                                        .ensureChatRoomExists(
-                                                            user.uid,
-                                                            friend.uid);
-                                                if (!context.mounted) return;
-                                                Navigator.push(
-                                                  context,
-                                                  MaterialPageRoute(
-                                                    builder: (_) =>
-                                                        IndividualChatPage(
-                                                      otherUser: friend,
-                                                      roomId: roomId,
-                                                    ),
+                                    subtitle: Text(friend.royalId,
+                                        style: const TextStyle(
+                                            color: Colors.white38)),
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (state == 'friends')
+                                          TextButton.icon(
+                                            onPressed: () async {
+                                              final roomId =
+                                                  await FirestoreService()
+                                                      .ensureChatRoomExists(
+                                                          _currentUser!.uid,
+                                                          friend.uid);
+                                              if (!context.mounted) return;
+                                              Navigator.push(
+                                                context,
+                                                MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      IndividualChatPage(
+                                                    otherUser: friend,
+                                                    roomId: roomId,
                                                   ),
-                                                );
-                                              },
-                                              icon: const Icon(Icons.chat,
-                                                  color: AppTheme.royalGold),
-                                              label: const Text('دردشة',
-                                                  style: TextStyle(
-                                                      color:
-                                                          AppTheme.royalGold)),
-                                            )
-                                          else if (state == 'pending')
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                const Chip(
-                                                  label: Text('طلب مرسل',
-                                                      style: TextStyle(
-                                                          fontSize: 12)),
-                                                  backgroundColor:
-                                                      Colors.orangeAccent,
                                                 ),
-                                                const SizedBox(width: 6),
-                                                TextButton.icon(
-                                                  onPressed: () async {
-                                                    try {
-                                                      if (requestId == null ||
-                                                          requestId.isEmpty) {
-                                                        if (context.mounted) {
-                                                          ScaffoldMessenger.of(
-                                                                  context)
-                                                              .showSnackBar(
-                                                            const SnackBar(
-                                                                content: Text('معرف الطلب غير صالح'),
-                                                                backgroundColor: Colors.red),
-                                                          );
-                                                        }
-                                                        return;
-                                                      }
-
-                                                      await FirestoreService()
-                                                          .cancelFriendRequest(
-                                                              requestId);
-                                                      if (context.mounted) {
-                                                        ScaffoldMessenger.of(
-                                                                context)
-                                                            .showSnackBar(
-                                                          SnackBar(
-                                                              content: Text(
-                                                                  'تم إلغاء طلب الصداقة إلى ${friend.name}'),
-                                                              backgroundColor: Colors.orange),
-                                                        );
-                                                      }
-                                                    } catch (e) {
-                                                      debugPrint('Error canceling friend request: $e');
+                                              );
+                                            },
+                                            icon: const Icon(Icons.chat,
+                                                color: AppTheme.royalGold),
+                                            label: const Text('دردشة',
+                                                style: TextStyle(
+                                                    color:
+                                                        AppTheme.royalGold)),
+                                          )
+                                        else if (state == 'pending')
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Chip(
+                                                label: Text('طلب مرسل',
+                                                    style: TextStyle(
+                                                        fontSize: 12)),
+                                                backgroundColor:
+                                                    Colors.orangeAccent,
+                                              ),
+                                              const SizedBox(width: 6),
+                                              TextButton.icon(
+                                                onPressed: () async {
+                                                  try {
+                                                    if (requestId == null ||
+                                                        requestId.isEmpty) {
                                                       if (context.mounted) {
                                                         ScaffoldMessenger.of(
                                                                 context)
                                                             .showSnackBar(
                                                           const SnackBar(
-                                                              content: Text('حدث خطأ أثناء إلغاء طلب الصداقة'),
-                                                              backgroundColor: Colors.red),
-                                                        );
-                                                      }
-                                                    }
-                                                  },
-                                                  icon: const Icon(Icons.undo,
-                                                      color: Colors.redAccent),
-                                                  label: const Text('إلغاء',
-                                                      style: TextStyle(
-                                                          color: Colors
-                                                              .redAccent)),
-                                                ),
-                                              ],
-                                            )
-                                          else if (state == 'incoming')
-                                            TextButton.icon(
-                                              onPressed: () async {
-                                                try {
-                                                  if (requestId == null || requestId.isEmpty) {
-                                                    if (context.mounted) {
-                                                      ScaffoldMessenger.of(context)
-                                                          .showSnackBar(
-                                                        const SnackBar(
                                                             content: Text('معرف الطلب غير صالح'),
                                                             backgroundColor: Colors.red),
+                                                        );
+                                                      }
+                                                      return;
+                                                    }
+
+                                                    await FirestoreService()
+                                                        .cancelFriendRequest(
+                                                            requestId);
+                                                    if (context.mounted) {
+                                                      ScaffoldMessenger.of(
+                                                              context)
+                                                          .showSnackBar(
+                                                        SnackBar(
+                                                            content: Text(
+                                                                'تم إلغاء طلب الصداقة إلى ${friend.name}'),
+                                                            backgroundColor: Colors.orange),
+                                                      );
+                                                    }
+                                                  } catch (e) {
+                                                    debugPrint('Error canceling friend request: $e');
+                                                    if (context.mounted) {
+                                                      ScaffoldMessenger.of(
+                                                              context)
+                                                          .showSnackBar(
+                                                        const SnackBar(
+                                                          content: Text('حدث خطأ أثناء إلغاء طلب الصداقة'),
+                                                          backgroundColor: Colors.red),
+                                                      );
+                                                    }
+                                                  }
+                                                },
+                                                icon: const Icon(Icons.undo,
+                                                    color: Colors.redAccent),
+                                                label: const Text('إلغاء',
+                                                    style: TextStyle(
+                                                        color: Colors
+                                                            .redAccent)),
+                                              ),
+                                            ],
+                                          )
+                                        else if (state == 'incoming')
+                                          TextButton.icon(
+                                            onPressed: () async {
+                                              try {
+                                                if (requestId == null || requestId.isEmpty) {
+                                                  if (context.mounted) {
+                                                    ScaffoldMessenger.of(context)
+                                                        .showSnackBar(
+                                                      const SnackBar(
+                                                        content: Text('معرف الطلب غير صالح'),
+                                                        backgroundColor: Colors.red),
                                                       );
                                                     }
                                                     return;
@@ -1163,26 +1419,26 @@ class _FacebookFriendsTabState extends State<_FacebookFriendsTab> {
                                                       .acceptFriendRequest(
                                                     requestId,
                                                     friend.uid,
-                                                    user.uid,
+                                                    _currentUser!.uid,
                                                   );
                                                   
                                                   if (context.mounted) {
                                                     ScaffoldMessenger.of(context)
                                                         .showSnackBar(
                                                       SnackBar(
-                                                          content: Text(
-                                                              'تمت إضافة ${friend.name} إلى قائمة الأصدقاء ✅'),
-                                                          backgroundColor: Colors.green),
-                                                    );
+                                                        content: Text(
+                                                            'تمت إضافة ${friend.name} إلى قائمة الأصدقاء ✅'),
+                                                        backgroundColor: Colors.green),
+                                                  );
                                                   }
                                                 } catch (e) {
                                                   debugPrint('Error accepting friend request: $e');
                                                   if (context.mounted) {
                                                     ScaffoldMessenger.of(context)
                                                         .showSnackBar(
-                                                      const SnackBar(
-                                                          content: Text('حدث خطأ أثناء قبول طلب الصداقة'),
-                                                          backgroundColor: Colors.red),
+                                                      SnackBar(
+                                                        content: Text('حدث خطأ أثناء قبول طلب الصداقة: $e'),
+                                                        backgroundColor: Colors.red),
                                                     );
                                                   }
                                                 }
@@ -1195,61 +1451,59 @@ class _FacebookFriendsTabState extends State<_FacebookFriendsTab> {
                                                       color:
                                                           Colors.greenAccent)),
                                             )
-                                          else
-                                            TextButton.icon(
-                                              onPressed: () async {
-                                                try {
-                                                  if (user.uid == friend.uid) {
-                                                    return;
-                                                  }
-                                                  await FirestoreService()
-                                                      .sendFriendRequest(
-                                                          user.uid, friend.uid);
-                                                  if (context.mounted) {
-                                                    ScaffoldMessenger.of(context)
-                                                        .showSnackBar(
-                                                      SnackBar(
-                                                          content: Text(
-                                                              'تم إرسال طلب صداقة إلى ${friend.name} ✅'),
-                                                          backgroundColor: Colors.green),
-                                                    );
-                                                  }
-                                                } catch (e) {
-                                                  debugPrint('Error sending friend request: $e');
-                                                  if (context.mounted) {
-                                                    ScaffoldMessenger.of(context)
-                                                        .showSnackBar(
-                                                      const SnackBar(
-                                                          content: Text('حدث خطأ أثناء إرسال طلب الصداقة'),
-                                                          backgroundColor: Colors.red),
-                                                    );
-                                                  }
+                                        else
+                                          TextButton.icon(
+                                            onPressed: () async {
+                                              try {
+                                                if (_currentUser!.uid == friend.uid) {
+                                                  return;
                                                 }
-                                              },
-                                              icon: const Icon(
-                                                  Icons.person_add_alt_1,
-                                                  color: AppTheme.royalGold),
-                                              label: const Text('إضافة',
-                                                  style: TextStyle(
-                                                      color:
-                                                          AppTheme.royalGold)),
-                                            ),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                );
-                              },
-                            );
-                          },
-                        ),
+                                                await FirestoreService()
+                                                    .sendFriendRequest(
+                                                        _currentUser!.uid, friend.uid);
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                          'تم إرسال طلب صداقة إلى ${friend.name} ✅'),
+                                                      backgroundColor: Colors.green),
+                                                  );
+                                                }
+                                              } catch (e) {
+                                                debugPrint('Error sending friend request: $e');
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text('حدث خطأ أثناء إرسال طلب الصداقة'),
+                                                      backgroundColor: Colors.red),
+                                                    );
+                                                }
+                                              }
+                                            },
+                                            icon: const Icon(
+                                                Icons.person_add_alt_1,
+                                                color: AppTheme.royalGold),
+                                            label: const Text('إضافة',
+                                                style: TextStyle(
+                                                    color:
+                                                        AppTheme.royalGold)),
+                                          ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              );
+                            },
+                          );
+                        },
+                      ),
                 ),
-              ],
-              ],
-            ),
-          ),
-        );
-      },
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1271,11 +1525,14 @@ Future<void> _shareAppInvite(BuildContext context, String friendName) async {
 
 Future<void> _connectFacebookAndSync(BuildContext context) async {
   try {
+    debugPrint('بدء ربط فيسبوك...');
     final result = await FacebookAuth.instance.login(
-      permissions: const ['public_profile', 'email'],
+      permissions: const ['public_profile', 'email', 'user_friends'],
     );
 
+    debugPrint('نتيجة تسجيل الدخول: ${result.status}');
     if (result.status != LoginStatus.success || result.accessToken == null) {
+      debugPrint('فشل تسجيل الدخول: ${result.status}');
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('تم إلغاء ربط فيسبوك أو فشل الإذن')),
@@ -1284,8 +1541,10 @@ Future<void> _connectFacebookAndSync(BuildContext context) async {
       return;
     }
 
+    debugPrint('بدء مزامنة الأصدقاء...');
     await FacebookFriendSyncService.syncFacebookFriendsToApp(
         result.accessToken!.token);
+    debugPrint('تمت المزامنة بنجاح');
 
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1293,6 +1552,7 @@ Future<void> _connectFacebookAndSync(BuildContext context) async {
       );
     }
   } catch (e) {
+    debugPrint('خطأ في ربط فيسبوك: $e');
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('فشل ربط فيسبوك: $e')),
@@ -1304,10 +1564,12 @@ Future<void> _connectFacebookAndSync(BuildContext context) async {
 class _UserListStream extends StatelessWidget {
   final Stream<List<UserModel>> stream;
   final String emptyMessage;
+  final String filter;
 
   const _UserListStream({
     required this.stream,
     required this.emptyMessage,
+    this.filter = 'all',
   });
 
   @override
@@ -1321,8 +1583,19 @@ class _UserListStream extends StatelessWidget {
         }
 
         final users = snapshot.data ?? [];
+        
+        // Apply filtering based on the filter parameter
+        List<UserModel> filteredUsers = users;
+        if (filter == 'unread') {
+          // Filter users with unread messages (would need unread tracking implementation)
+          // For now, show all users since we don't have unread tracking for friends list
+          filteredUsers = users;
+        } else if (filter == 'groups') {
+          // Filter for groups only - friends list doesn't have groups
+          filteredUsers = [];
+        }
 
-        if (users.isEmpty) {
+        if (filteredUsers.isEmpty) {
           return Center(
               child: Text(emptyMessage,
                   style: const TextStyle(color: Colors.white24)));
@@ -1330,11 +1603,11 @@ class _UserListStream extends StatelessWidget {
 
         return ListView.separated(
           padding: const EdgeInsets.all(16),
-          itemCount: users.length,
+          itemCount: filteredUsers.length,
           separatorBuilder: (context, index) =>
               const Divider(color: Colors.white10, height: 20),
           itemBuilder: (context, index) {
-            final user = users[index];
+            final user = filteredUsers[index];
             return ListTile(
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 12, vertical: 4),

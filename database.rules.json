@@ -1,22 +1,82 @@
 {
   "rules": {
+    ".read": false,
+    ".write": false,
+
     "users": {
       "$uid": {
         ".read": "auth != null",
-        "wallet": {
-          ".write": "false"
-        },
         "profile": {
           ".write": "$uid === auth.uid"
+        },
+        "wallet": {
+          ".write": "root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'developer'"
         },
         "$other": {
           ".write": "$uid === auth.uid || root.child('users').child(auth.uid).child('isAdmin').val() === true"
         }
       }
     },
-    "admin_notifications": {
-      ".read": "root.child('users').child(auth.uid).child('isAdmin').val() === true",
-      ".write": "auth != null"
+
+    "status": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "$uid === auth.uid",
+        ".validate": "newData.hasChildren(['state', 'last_changed'])"
+      }
+    },
+
+    "presence": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && $uid === auth.uid"
+      }
+    },
+
+    "rooms": {
+      ".read": "auth != null",
+      "$room_id": {
+        ".write": "auth != null && (data.child('ownerId').val() === auth.uid || root.child('users').child(auth.uid).child('isAdmin').val() === true || !data.exists())",
+        "online_users": {
+          "$user_uid": {
+            ".write": "auth != null && ($user_uid === auth.uid || data.parent().parent().child('ownerId').val() === auth.uid)"
+          }
+        },
+        "messages": {
+          ".read": "auth != null",
+          "$message_id": {
+            ".write": "auth != null && !data.exists()",
+            ".validate": "newData.hasChildren(['senderId', 'text', 'timestamp'])"
+          }
+        }
+      }
+    },
+
+    "matches": {
+      "$match_id": {
+        ".read": "auth != null",
+        ".write": "auth != null && (data.child('players').hasChild(auth.uid) || !data.exists() || root.child('users').child(auth.uid).child('isAdmin').val() === true)",
+        "moves": {
+          ".write": "auth != null && data.parent().child('players').hasChild(auth.uid) && data.parent().child('status').val() === 'active'"
+        }
+      }
+    },
+
+    "private_chats": {
+      "$chat_id": {
+        ".read": "auth != null && $chat_id.contains(auth.uid)",
+        ".write": "auth != null && $chat_id.contains(auth.uid)",
+        "messages": {
+          "$msg_id": {
+            ".validate": "newData.child('senderId').val() === auth.uid"
+          }
+        }
+      }
+    },
+
+    "system_notifications": {
+      ".read": "auth != null",
+      ".write": "auth != null && root.child('users').child(auth.uid).child('isAdmin').val() === true"
     }
   }
 }

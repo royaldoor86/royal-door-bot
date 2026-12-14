@@ -1,14 +1,8 @@
 import * as functions from "firebase-functions";
 import {RtcTokenBuilder, RtcRole} from "agora-token";
 
-export const generateAgoraToken = functions.https.onCall(async (data, context) => {
-  // التحقق من App Check
-  if (context.app) {
-    console.log('✅ App Check token received:', context.app.appId);
-  } else {
-    console.log('⚠️ No App Check token received (allowed for now)');
-  }
-
+export const generateAgoraToken = functions
+  .https.onCall(async (data, context) => {
   // التحقق من تسجيل الدخول
   if (!context.auth) {
     throw new functions.https.HttpsError(
@@ -18,9 +12,13 @@ export const generateAgoraToken = functions.https.onCall(async (data, context) =
   }
 
   const appId = "2042a5996de7444e9a72babc8527b25e";
-  // ملاحظة: يجب وضع App Certificate الخاص بك هنا ليعمل الأمان
-  // يمكنك الحصول عليه من لوحة تحكم Agora
-  const appCertificate = "4b1952e689234f4fb5eb83a290b37581";
+  const appCertificate = process.env.AGORA_APP_CERTIFICATE || "";
+  if (!appCertificate) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "إعداد Agora السري غير متوفر"
+    );
+  }
 
   const channelName = data.channelName;
   if (!channelName) {
@@ -49,4 +47,4 @@ export const generateAgoraToken = functions.https.onCall(async (data, context) =
   return {
     token: token,
   };
-});
+  });

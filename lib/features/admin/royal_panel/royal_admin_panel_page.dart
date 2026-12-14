@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:intl/intl.dart';
 import 'package:royaldoor/services/presence_service.dart';
 
@@ -20,7 +22,6 @@ import 'package:royaldoor/features/admin/admin_uid_page.dart';
 import 'sub_pages/admin_families_page.dart';
 import 'sub_pages/admin_frames_page.dart';
 import 'sub_pages/admin_entry_effects_page.dart';
-import 'sub_pages/admin_challenges_page.dart';
 import 'sub_pages/admin_economy_grid.dart';
 import 'sub_pages/admin_diaries_page.dart';
 import 'sub_pages/admin_reports_page.dart';
@@ -29,6 +30,7 @@ import 'sub_pages/admin_system_settings_page.dart';
 import 'sub_pages/admin_levels_mgmt_page.dart';
 import 'sub_pages/admin_verification_mgmt_page.dart';
 import 'sub_pages/admin_badges_mgmt_page.dart';
+import 'sub_pages/admin_titles_page.dart';
 import 'sub_pages/admin_vehicles_mgmt_page.dart';
 import 'sub_pages/admin_covers_bubbles_page.dart';
 // import 'sub_pages/admin_advanced_security_page.dart'; // File not found
@@ -38,6 +40,9 @@ import 'sub_pages/admin_covers_bubbles_page.dart';
 // import 'sub_pages/admin_automation_page.dart'; // File not found
 import 'sub_pages/admin_room_themes_page.dart';
 import 'sub_pages/admin_room_pinning_page.dart';
+import 'sub_pages/admin_voice_items_page.dart';
+import 'sub_pages/admin_privileges_page.dart';
+import 'sub_pages/admin_profile_gifs_page.dart';
 
 class RoyalAdminPanelPage extends StatefulWidget {
   const RoyalAdminPanelPage({super.key});
@@ -65,6 +70,156 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
   void dispose() {
     _statsRefreshTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _showGlobalPushDialog() async {
+    final titleController = TextEditingController();
+    final bodyController = TextEditingController();
+    var confirmed = false;
+    var sending = false;
+    String? errorText;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            backgroundColor: const Color(0xFF051211),
+            title: Text('إرسال إشعار لجميع الأجهزة',
+                style: TextStyle(color: royalGold)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'سيصل الإشعار إلى الأجهزة التي سجلت رمز إشعارات صالحًا عند فتح التطبيق. الإرسال Push فقط ولا ينشئ رسالة داخل صندوق الإشعارات.',
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: titleController,
+                      maxLength: 100,
+                      onChanged: (_) => setDialogState(() {}),
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(
+                        labelText: 'عنوان الإشعار',
+                        labelStyle: TextStyle(color: Colors.white54),
+                        counterStyle: TextStyle(color: Colors.white38),
+                      ),
+                    ),
+                    TextField(
+                      controller: bodyController,
+                      maxLength: 1000,
+                      maxLines: 4,
+                      onChanged: (_) => setDialogState(() {}),
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(
+                        labelText: 'محتوى الإشعار',
+                        alignLabelWithHint: true,
+                        labelStyle: TextStyle(color: Colors.white54),
+                        counterStyle: TextStyle(color: Colors.white38),
+                      ),
+                    ),
+                    CheckboxListTile(
+                      value: confirmed,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      activeColor: royalGold,
+                      title: const Text(
+                        'أؤكد إرسال هذا الإشعار لجميع الأجهزة المسجلة',
+                        style: TextStyle(color: Colors.white70, fontSize: 13),
+                      ),
+                      onChanged: sending
+                          ? null
+                          : (value) =>
+                              setDialogState(() => confirmed = value == true),
+                    ),
+                    if (errorText != null)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(errorText!,
+                            style: const TextStyle(color: Colors.redAccent)),
+                      ),
+                    if (sending) ...[
+                      const SizedBox(height: 12),
+                      const LinearProgressIndicator(),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: sending ? null : () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton.icon(
+                onPressed: sending ||
+                        !confirmed ||
+                        titleController.text.trim().isEmpty ||
+                        bodyController.text.trim().isEmpty
+                    ? null
+                    : () async {
+                        setDialogState(() {
+                          sending = true;
+                          errorText = null;
+                        });
+                        try {
+                          final response = await FirebaseFunctions.instanceFor(
+                                  region: 'us-central1')
+                              .httpsCallable('sendGlobalAppNotification')
+                              .call(<String, dynamic>{
+                            'title': titleController.text.trim(),
+                            'body': bodyController.text.trim(),
+                            'confirmAll': true,
+                          });
+                          final result =
+                              Map<String, dynamic>.from(response.data as Map);
+                          if (!mounted || !dialogContext.mounted) return;
+                          Navigator.pop(dialogContext);
+                          final accepted = result['acceptedCount'] ?? 0;
+                          final targeted = result['targetDeviceCount'] ?? 0;
+                          final failed = result['failedCount'] ?? 0;
+                          ScaffoldMessenger.of(dialogContext).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'اكتمل البث: قُبل لدى FCM $accepted من $targeted جهاز، وفشل $failed.',
+                              ),
+                              backgroundColor: Colors.green.shade800,
+                              duration: const Duration(seconds: 6),
+                            ),
+                          );
+                        } on FirebaseFunctionsException catch (error) {
+                          setDialogState(() {
+                            sending = false;
+                            errorText = error.message ?? error.code;
+                          });
+                        } catch (error) {
+                          setDialogState(() {
+                            sending = false;
+                            errorText = 'تعذر إرسال الإشعار: $error';
+                          });
+                        }
+                      },
+                icon: sending
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.campaign_outlined),
+                label: const Text('إرسال للجميع'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      titleController.dispose();
+      bodyController.dispose();
+    }
   }
 
   @override
@@ -101,12 +256,20 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
                       Colors.greenAccent, const AdminEconomyGrid()),
                   _adminTile('إدارة المستويات', Icons.upgrade_rounded,
                       Colors.purpleAccent, const AdminLevelsMgmtPage()),
+                  _adminTile('الامتيازات الملكية', Icons.workspace_premium_rounded,
+                      Colors.amberAccent, const AdminPrivilegesPage()),
                   _adminTile('نظام الخبرة XP', Icons.auto_awesome_rounded,
                       Colors.yellowAccent, const PointsXPSystemPage()),
                 ]),
                 _buildCategory(
                     'المتجر والجماليات', Icons.shopping_bag_outlined),
                 _buildGridSection([
+                  _adminTile(
+                      'إرسال إشعار لجميع الأجهزة',
+                      Icons.campaign_rounded,
+                      Colors.orangeAccent,
+                      const SizedBox.shrink(),
+                      onTap: _showGlobalPushDialog),
                   _adminTile(
                       'الإطارات الملكية',
                       Icons.person_pin_circle_rounded,
@@ -129,14 +292,26 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
                       Icons.chat_bubble_outline_rounded,
                       Colors.tealAccent,
                       const AdminCoversBubblesPage(type: 'bubbles')),
+                  _adminTile(
+                      'عناصر المايك والمقاعد',
+                      Icons.mic_external_on_rounded,
+                      Colors.lightBlueAccent,
+                      const AdminVoiceItemsPage()),
+                  _adminTile(
+                      'زخارف البروفايل GIF',
+                      Icons.gif_rounded,
+                      Colors.pinkAccent,
+                      const AdminProfileGifsPage()),
                   _adminTile('توثيق الحسابات', Icons.verified_rounded,
                       Colors.blueAccent, const AdminVerificationMgmtPage()),
                   _adminTile('إدارة الشارات', Icons.shield_rounded,
                       Colors.orangeAccent, const AdminBadgesMgmtPage()),
+                  _adminTile('الألقاب', Icons.military_tech_rounded,
+                      Colors.amber, const AdminTitlesPage()),
                   _adminTile('المتجر والهدايا', Icons.card_giftcard_rounded,
                       Colors.redAccent, const AdminGiftsPage()),
-                  _adminTile('موضوعات الغرف', Icons.brush_rounded,
-                      Colors.brown, const AdminRoomThemesPage()),
+                  _adminTile('موضوعات الغرف', Icons.brush_rounded, Colors.brown,
+                      const AdminRoomThemesPage()),
                   _adminTile('تثبيت الغرف', Icons.push_pin_rounded,
                       Colors.purpleAccent, const AdminRoomPinningPage()),
                 ]),
@@ -148,10 +323,8 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
                       Colors.green, const AdminDiariesPage()),
                   _adminTile('البلاغات والحظر', Icons.report_problem_rounded,
                       Colors.red, const AdminReportsPage()),
-                  _adminTile('التحديات والمهام', Icons.emoji_events_rounded,
+                  _adminTile('المهام اليومية', Icons.emoji_events_rounded,
                       Colors.deepOrangeAccent, const AdminDailyTasksPage()),
-                  _adminTile('إدارة التحديات', Icons.emoji_events_outlined,
-                      Colors.amber, const AdminChallengesPage()),
                 ]),
                 _buildCategory(
                     'إعدادات السيادة', Icons.settings_suggest_outlined),
@@ -464,31 +637,35 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
         stream: FirebaseFirestore.instance.collection('users').snapshots(),
         builder: (context, userSnap) {
           final users = userSnap.data?.docs ?? [];
-          final dailyActive = users.where((doc) => _isActiveToday(
-              doc.data() as Map<String, dynamic>, startOfToday)).length;
-          final newUsers = users.where((doc) => _isNewUser(
-              doc.data() as Map<String, dynamic>, newUsersCutoff, now)).length;
-          
+          final dailyActive = users
+              .where((doc) => _isActiveToday(
+                  doc.data() as Map<String, dynamic>, startOfToday))
+              .length;
+          final newUsers = users
+              .where((doc) => _isNewUser(
+                  doc.data() as Map<String, dynamic>, newUsersCutoff, now))
+              .length;
+
           return StreamBuilder<int>(
             stream: _presenceService.getOnlineUsersCount(),
             builder: (context, onlineSnap) {
               final onlineCount = onlineSnap.data ?? 0;
-              
+
               return Container(
                 height: 130,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   children: [
-                    _overviewCard('المتصلون الآن',
-                        '$onlineCount',
-                        Icons.bolt, Colors.greenAccent,
+                    _overviewCard('المتصلون الآن', '$onlineCount', Icons.bolt,
+                        Colors.greenAccent,
                         onTap: _showOnlineUsersDialog),
                     _overviewCard('نشط اليوم (DAU)', '$dailyActive',
                         Icons.trending_up, Colors.blueAccent,
                         onTap: _showActiveTodayDialog),
-                    _overviewCard('مستخدمون جدد', '$newUsers',
-                        Icons.person_add, Colors.cyanAccent,
+                    _overviewCard('مستخدمون جدد', '$newUsers', Icons.person_add,
+                        Colors.cyanAccent,
                         onTap: _showNewUsersDialog),
                     _overviewCard('إجمالي المستخدمين', '${users.length}',
                         Icons.group, Colors.white70,
@@ -573,11 +750,12 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
     return card;
   }
 
-  Future<Map<String, Map<String, dynamic>>> _fetchUsersData(List<String> userIds) async {
+  Future<Map<String, Map<String, dynamic>>> _fetchUsersData(
+      List<String> userIds) async {
     final Map<String, Map<String, dynamic>> usersData = {};
-    
+
     if (userIds.isEmpty) return usersData;
-    
+
     try {
       // جلب بيانات المستخدمين على دفعات (10 في كل مرة)
       for (int i = 0; i < userIds.length; i += 10) {
@@ -586,16 +764,227 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
             .collection('users')
             .where(FieldPath.documentId, whereIn: batch)
             .get();
-        
+
         for (final doc in snapshot.docs) {
           usersData[doc.id] = doc.data() as Map<String, dynamic>;
         }
       }
+
+      final incompleteUids = userIds
+          .where((uid) {
+            final data = usersData[uid];
+            if (data == null) return true;
+            final name =
+                (data['name'] ?? data['displayName'] ?? data['username'] ?? '')
+                    .toString()
+                    .trim();
+            final royalId =
+                (data['royalId'] ?? data['shortId'] ?? '').toString().trim();
+            return name.isEmpty ||
+                name == 'مستخدم' ||
+                name == 'مستخدم جديد' ||
+                royalId.isEmpty;
+          })
+          .toSet()
+          .toList();
+
+      for (var i = 0; i < incompleteUids.length; i += 50) {
+        final batch = incompleteUids.skip(i).take(50).toList();
+        final response =
+            await FirebaseFunctions.instanceFor(region: 'us-central1')
+                .httpsCallable('adminRepairUserProfiles')
+                .call(<String, dynamic>{'uids': batch});
+        final repaired =
+            Map<String, dynamic>.from(response.data['users'] as Map? ?? {});
+        repaired.forEach((uid, data) {
+          usersData[uid] = {
+            ...?usersData[uid],
+            ...Map<String, dynamic>.from(data as Map),
+          };
+        });
+      }
     } catch (e) {
       debugPrint('Error fetching users data: $e');
     }
-    
+
     return usersData;
+  }
+
+  String _userDisplayName(Map<String, dynamic>? data, String uid) {
+    for (final key in ['name', 'displayName', 'username']) {
+      final value = data?[key]?.toString().trim();
+      if (value != null && value.isNotEmpty && value != 'مستخدم جديد')
+        return value;
+    }
+    final email = data?['email']?.toString().trim();
+    if (email != null && email.contains('@')) return email.split('@').first;
+    return 'مستخدم ${uid.length > 6 ? uid.substring(0, 6) : uid}';
+  }
+
+  String _userShortId(Map<String, dynamic>? data, String uid) {
+    final value = (data?['shortId'] ?? data?['royalId'])?.toString().trim();
+    return value != null && value.isNotEmpty ? value : uid;
+  }
+
+  void _showUserDetails(String uid, Map<String, dynamic>? data) {
+    final user = data ?? <String, dynamic>{};
+    final createdAt = _userCreatedDate(user);
+    final lastLoginAt = _asDateTime(
+        user['lastLoginAt'] ?? user['lastActive'] ?? user['lastSeen']);
+    final details = <String, String>{
+      'الاسم': _userDisplayName(user, uid),
+      'الآيدي القصير': _userShortId(user, uid),
+      'UID': uid,
+      'البريد الإلكتروني': user['email']?.toString().trim().isNotEmpty == true
+          ? user['email'].toString()
+          : 'غير متوفر',
+      'رقم الهاتف': user['phoneNumber']?.toString().trim().isNotEmpty == true
+          ? user['phoneNumber'].toString()
+          : 'غير متوفر',
+      'مزود الدخول':
+          (user['authProvider'] ?? user['lastAuthProvider'] ?? 'غير متوفر')
+              .toString(),
+      'تاريخ الإنشاء': createdAt == null
+          ? 'غير متوفر'
+          : DateFormat('yyyy-MM-dd HH:mm').format(createdAt),
+      'آخر نشاط': lastLoginAt == null
+          ? 'غير متوفر'
+          : DateFormat('yyyy-MM-dd HH:mm').format(lastLoginAt),
+      'النقاط': (user['points'] ?? 0).toString(),
+      'النجوم': (user['stars'] ?? 0).toString(),
+      'الخبرة': (user['royalXP'] ?? user['xp'] ?? 0).toString(),
+      'المستوى': (user['userLevel'] ?? user['level'] ?? 1).toString(),
+      'الدولة': (user['country'] ?? 'غير متوفر').toString(),
+      'الحالة':
+          user['isBanned'] == true || user['banned'] == true ? 'محظور' : 'نشط',
+    };
+    final profileData = user['profileData'];
+    if (profileData is Map) {
+      const hiddenKeys = {
+        'password',
+        'token',
+        'secret',
+        'credential',
+        'privateKey'
+      };
+      for (final entry in profileData.entries) {
+        final key = entry.key.toString();
+        if (hiddenKeys
+            .any((hidden) => key.toLowerCase().contains(hidden.toLowerCase())))
+          continue;
+        final value = entry.value;
+        details.putIfAbsent(
+          key,
+          () => value is Map || value is List
+              ? jsonEncode(value)
+              : value?.toString() ?? 'غير متوفر',
+        );
+      }
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF051211),
+        title: Text('تفاصيل المستخدم', style: TextStyle(color: royalGold)),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: details.entries
+                  .map((entry) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                                width: 105,
+                                child: Text(entry.key,
+                                    style: const TextStyle(
+                                        color: Colors.white54))),
+                            Expanded(
+                                child: SelectableText(entry.value,
+                                    textAlign: TextAlign.left,
+                                    style:
+                                        const TextStyle(color: Colors.white))),
+                          ],
+                        ),
+                      ))
+                  .toList(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إغلاق')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdminUserRows(List<QueryDocumentSnapshot> documents,
+      {bool includeCreatedAt = false}) {
+    final userIds = documents.map((document) => document.id).toList();
+    return FutureBuilder<Map<String, Map<String, dynamic>>>(
+      future: _fetchUsersData(userIds),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const SizedBox(
+            height: 120,
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final usersData = snapshot.data ?? {};
+        return SizedBox(
+          height: 320,
+          child: ListView.builder(
+            itemCount: documents.length,
+            itemBuilder: (context, index) {
+              final document = documents[index];
+              final userData = usersData[document.id] ??
+                  document.data() as Map<String, dynamic>;
+              final name = _userDisplayName(userData, document.id);
+              final shortId = _userShortId(userData, document.id);
+              final createdAt = _userCreatedDate(userData);
+              final photo = userData['profilePic'] ??
+                  userData['photoURL'] ??
+                  userData['avatarUrl'];
+              final subtitleParts = <String>['ID: $shortId'];
+              final email = userData['email']?.toString().trim();
+              if (email != null && email.isNotEmpty) subtitleParts.add(email);
+              if (includeCreatedAt) {
+                subtitleParts.add(createdAt == null
+                    ? 'الانضمام غير متوفر'
+                    : 'انضم: ${DateFormat('yyyy-MM-dd').format(createdAt)}');
+              }
+              return ListTile(
+                onTap: () => _showUserDetails(document.id, userData),
+                leading: CircleAvatar(
+                  backgroundColor: Colors.white12,
+                  backgroundImage: photo is String && photo.isNotEmpty
+                      ? NetworkImage(photo)
+                      : null,
+                  child: photo is! String || photo.isEmpty
+                      ? const Icon(Icons.person, color: Colors.white54)
+                      : null,
+                ),
+                title: Text(name,
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.bold)),
+                subtitle: Text(subtitleParts.join(' • '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white70)),
+                trailing: const Icon(Icons.chevron_left, color: Colors.white38),
+              );
+            },
+          ),
+        );
+      },
+    );
   }
 
   void _showOnlineUsersDialog() {
@@ -629,7 +1018,8 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
                 }
 
                 return FutureBuilder<Map<String, Map<String, dynamic>>>(
-                  future: _fetchUsersData(onlineUsers.map((u) => u['user_id'] as String).toList()),
+                  future: _fetchUsersData(
+                      onlineUsers.map((u) => u['user_id'] as String).toList()),
                   builder: (context, usersDataSnapshot) {
                     if (!usersDataSnapshot.hasData) {
                       return const SizedBox(
@@ -654,38 +1044,47 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
                                 vertical: 4, horizontal: 0),
                             leading: CircleAvatar(
                               backgroundColor: Colors.white12,
-                              backgroundImage: userData?['profilePic'] != null &&
-                                      userData!['profilePic'].toString().isNotEmpty &&
-                                      Uri.tryParse(userData['profilePic'].toString())
-                                              ?.hasAbsolutePath ==
-                                          true
-                                  ? NetworkImage(userData['profilePic'])
-                                      as ImageProvider
-                                  : null,
+                              backgroundImage:
+                                  userData?['profilePic'] != null &&
+                                          userData!['profilePic']
+                                              .toString()
+                                              .isNotEmpty &&
+                                          Uri.tryParse(userData['profilePic']
+                                                      .toString())
+                                                  ?.hasAbsolutePath ==
+                                              true
+                                      ? NetworkImage(userData['profilePic'])
+                                          as ImageProvider
+                                      : null,
                               child: userData?['profilePic'] == null ||
-                                      userData!['profilePic'].toString().isEmpty ||
-                                      Uri.tryParse(userData['profilePic'].toString())
+                                      userData!['profilePic']
+                                          .toString()
+                                          .isEmpty ||
+                                      Uri.tryParse(userData['profilePic']
+                                                  .toString())
                                               ?.hasAbsolutePath !=
                                           true
-                                  ? const Icon(Icons.person, color: Colors.white54)
+                                  ? const Icon(Icons.person,
+                                      color: Colors.white54)
                                   : null,
                             ),
                             title: Text(
-                              userData?['name'] ?? 'مستخدم',
+                              _userDisplayName(userData, userId),
                               style: const TextStyle(
-                                  color: Colors.white, fontWeight: FontWeight.bold),
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold),
                             ),
                             subtitle: Text(
-                              userData?['royalId'] != null && userData!['royalId'].toString().isNotEmpty
-                                  ? 'الآيدي: ${userData['royalId']}'
-                                  : (userData?['shortId'] != null && userData!['shortId'].toString().isNotEmpty
-                                      ? 'الآيدي: ${userData['shortId']}'
-                                      : 'آيدي غير متوفر'),
+                              'الآيدي: ${_userShortId(userData, userId)}'
+                              '${userData?['email'] == null ? '' : ' • ${userData!['email']}'}',
                               style: const TextStyle(color: Colors.white70),
                             ),
+                            onTap: () => _showUserDetails(userId, userData),
                             trailing: presenceData['online'] == true
-                                ? const Icon(Icons.circle, color: Colors.green, size: 12)
-                                : const Icon(Icons.circle, color: Colors.orange, size: 12),
+                                ? const Icon(Icons.circle,
+                                    color: Colors.green, size: 12)
+                                : const Icon(Icons.circle,
+                                    color: Colors.orange, size: 12),
                           );
                         },
                       ),
@@ -768,41 +1167,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
           );
         }
 
-        return SizedBox(
-          height: 300,
-          child: ListView.builder(
-            itemCount: activeUsers.length,
-            itemBuilder: (context, index) {
-              final data = activeUsers[index].data() as Map<String, dynamic>;
-              return ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(vertical: 4, horizontal: 0),
-                leading: CircleAvatar(
-                  backgroundColor: Colors.white12,
-                  backgroundImage: data['profilePic'] != null &&
-                          data['profilePic'].toString().isNotEmpty
-                      ? NetworkImage(data['profilePic']) as ImageProvider
-                      : null,
-                  child: data['profilePic'] == null ||
-                          data['profilePic'].toString().isEmpty
-                      ? const Icon(Icons.person, color: Colors.white54)
-                      : null,
-                ),
-                title: Text(
-                  data['name'] ?? 'مستخدم',
-                  style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  data['royalId'] != null
-                      ? 'الآيدي: ${data['royalId']}'
-                      : 'آيدي غير متوفر',
-                  style: const TextStyle(color: Colors.white70),
-                ),
-              );
-            },
-          ),
-        );
+        return _buildAdminUserRows(activeUsers);
       },
     );
   }
@@ -837,44 +1202,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
           );
         }
 
-        return SizedBox(
-          height: 300,
-          child: ListView.builder(
-            itemCount: newUsers.length,
-            itemBuilder: (context, index) {
-              final data = newUsers[index].data() as Map<String, dynamic>;
-                final createdAt = _userCreatedDate(data);
-                final createdText = createdAt != null
-                  ? DateFormat('yyyy-MM-dd HH:mm').format(createdAt)
-                  : 'غير متوفر';
-
-              return ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(vertical: 4, horizontal: 0),
-                leading: CircleAvatar(
-                  backgroundColor: Colors.white12,
-                  backgroundImage: data['profilePic'] != null &&
-                          data['profilePic'].toString().isNotEmpty
-                      ? NetworkImage(data['profilePic']) as ImageProvider
-                      : null,
-                  child: data['profilePic'] == null ||
-                          data['profilePic'].toString().isEmpty
-                      ? const Icon(Icons.person_add, color: Colors.white54)
-                      : null,
-                ),
-                title: Text(
-                  data['name'] ?? 'مستخدم جديد',
-                  style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  'الآيدي: ${data['royalId'] ?? 'غير متوفر'} • انضم: $createdText',
-                  style: const TextStyle(color: Colors.white70),
-                ),
-              );
-            },
-          ),
-        );
+        return _buildAdminUserRows(newUsers, includeCreatedAt: true);
       },
     );
   }
@@ -929,103 +1257,20 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
               child: ListView.builder(
                 itemCount: rooms.length,
                 itemBuilder: (context, index) {
-                  final data = rooms[index].data() as Map<String, dynamic>;
+                  final room = rooms[index];
+                  final data = room.data() as Map<String, dynamic>;
                   final title = data['title'] ?? data['name'] ?? 'غرفة صوتية';
-
                   return ListTile(
                     contentPadding: const EdgeInsets.symmetric(vertical: 4),
                     leading: const CircleAvatar(
                       backgroundColor: Colors.white12,
                       child: Icon(Icons.mic, color: Colors.white54),
                     ),
-                    title: Text(
-                      title.toString(),
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold),
-                    ),
-                  );
-                },
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  void _showOnMicDialog() {
-    _showStreamDialog(
-      title: 'المستخدمون على المايك',
-      stream: FirebaseFirestore.instance.collectionGroup('mic_seats').snapshots(),
-      builder: (context, micSeatsSnapshot) {
-        if (!micSeatsSnapshot.hasData) {
-          return const SizedBox(
-            height: 120,
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
-
-        final micUsersByRoom = <String, Set<String>>{};
-        for (final doc in micSeatsSnapshot.data!.docs) {
-          final roomId = _parentRoomId(doc);
-          final userId = (doc.data() as Map<String, dynamic>)['userId']
-              ?.toString();
-          if (roomId != null && userId != null && userId.isNotEmpty) {
-            micUsersByRoom.putIfAbsent(roomId, () => <String>{}).add(userId);
-          }
-        }
-
-        return StreamBuilder<QuerySnapshot>(
-          stream: FirebaseFirestore.instance
-              .collection('rooms')
-              .where('isClosed', isEqualTo: false)
-              .snapshots(),
-          builder: (context, roomsSnapshot) {
-            if (!roomsSnapshot.hasData) {
-              return const SizedBox(
-                height: 120,
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-
-            final activeRooms = roomsSnapshot.data!.docs
-                .where((doc) => micUsersByRoom.containsKey(doc.id))
-                .toList();
-            if (activeRooms.isEmpty) {
-              return const SizedBox(
-                height: 120,
-                child: Center(
-                  child: Text('لا يوجد مستخدمون على المايك حالياً',
-                      style: TextStyle(color: Colors.white70)),
-                ),
-              );
-            }
-
-            return SizedBox(
-              height: 300,
-              child: ListView.builder(
-                itemCount: activeRooms.length,
-                itemBuilder: (context, index) {
-                  final room = activeRooms[index];
-                  final data = room.data() as Map<String, dynamic>;
-                  final roomTitle = data['title'] ?? data['name'] ?? 'غرفة صوتية';
-                  final micCount = micUsersByRoom[room.id]?.length ?? 0;
-
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                    leading: const CircleAvatar(
-                      backgroundColor: Colors.white12,
-                      child: Icon(Icons.mic_none, color: Colors.white54),
-                    ),
-                    title: Text(
-                      roomTitle.toString(),
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      'على المايك: $micCount',
-                      style: const TextStyle(color: Colors.white70),
-                    ),
+                    title: Text(title.toString(),
+                        style: const TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.bold)),
+                    subtitle: Text('UID الغرفة: ${room.id}',
+                        style: const TextStyle(color: Colors.white70)),
                   );
                 },
               ),
@@ -1409,41 +1654,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
           );
         }
 
-        return SizedBox(
-          height: 300,
-          child: ListView.builder(
-            itemCount: users.length,
-            itemBuilder: (context, index) {
-              final data = users[index].data() as Map<String, dynamic>;
-              return ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(vertical: 4, horizontal: 0),
-                leading: CircleAvatar(
-                  backgroundColor: Colors.white12,
-                  backgroundImage: data['profilePic'] != null &&
-                          data['profilePic'].toString().isNotEmpty
-                      ? NetworkImage(data['profilePic']) as ImageProvider
-                      : null,
-                  child: data['profilePic'] == null ||
-                          data['profilePic'].toString().isEmpty
-                      ? const Icon(Icons.person, color: Colors.white54)
-                      : null,
-                ),
-                title: Text(
-                  data['name'] ?? 'مستخدم',
-                  style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  data['royalId'] != null
-                      ? 'الآيدي: ${data['royalId']}'
-                      : 'آيدي غير متوفر',
-                  style: const TextStyle(color: Colors.white70),
-                ),
-              );
-            },
-          ),
-        );
+        return _buildAdminUserRows(users);
       },
     );
   }
@@ -1492,10 +1703,12 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
     );
   }
 
-  Widget _adminTile(String title, IconData icon, Color color, Widget page) {
+  Widget _adminTile(String title, IconData icon, Color color, Widget page,
+      {VoidCallback? onTap}) {
     return GestureDetector(
-      onTap: () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => page)),
+      onTap: onTap ??
+          () =>
+              Navigator.push(context, MaterialPageRoute(builder: (_) => page)),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
         child: BackdropFilter(

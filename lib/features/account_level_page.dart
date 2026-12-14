@@ -16,7 +16,7 @@ class _AccountLevelPageState extends State<AccountLevelPage> {
   final FirestoreService _firestoreService = FirestoreService();
   final String _currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
 
-  // عتبات الخبرة لكل مستوى
+  // عتبات الخبرة لكل مستوى — مطابقة LEVEL_THRESHOLDS في functions/src/levels.ts
   final List<int> _levelThresholds = [
     0,
     1000,
@@ -25,7 +25,7 @@ class _AccountLevelPageState extends State<AccountLevelPage> {
     15000,
     40000,
     100000,
-    300000,
+    250000,
     500000,
     1000000,
     2000000,
@@ -35,9 +35,9 @@ class _AccountLevelPageState extends State<AccountLevelPage> {
     30000000,
     50000000,
     80000000,
-    100000000,
-    110000000,
-    120000000
+    120000000,
+    200000000,
+    350000000
   ];
 
   int _calculateLevel(int xp) {
@@ -81,7 +81,7 @@ class _AccountLevelPageState extends State<AccountLevelPage> {
               }
 
               final userData = snapshot.data!;
-              int currentLevel = _calculateLevel(userData.royalXP);
+              final int currentLevel = userData.userLevel.clamp(1, 20).toInt();
               Color themeColor = _getLevelColor(currentLevel);
 
               return SingleChildScrollView(

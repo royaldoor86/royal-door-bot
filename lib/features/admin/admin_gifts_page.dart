@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:video_compress/video_compress.dart';
 
 class AdminGiftsPage extends StatefulWidget {
   final String initialPlacement; // 'room' or 'chat'
@@ -19,8 +20,9 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
   final TextEditingController _imageUrlCtrl = TextEditingController();
 
   String? _editingGiftId;
-  String _currencyType = 'gems';
+  String _currencyType = 'points';
   String _giftType = 'image'; // 'image', 'gif', 'video'
+  String _thumbnailUrl = '';
 
   // الأقسام الجديدة
   final List<String> _categories = [
@@ -44,7 +46,8 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
     _nameCtrl.text = gift?['name'] ?? '';
     _priceCtrl.text = gift?['price']?.toString() ?? '';
     _imageUrlCtrl.text = gift?['imageUrl'] ?? '';
-    _currencyType = gift?['currencyType'] ?? 'gems';
+    _thumbnailUrl = gift?['thumbnailUrl'] ?? '';
+    _currencyType = gift?['currencyType'] ?? 'points';
     _giftType = gift?['giftType'] ?? 'image';
     _selectedCategory = gift?['category'] ?? 'كلاسيكي';
 
@@ -113,7 +116,7 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
                             _buildChoiceChip('صورة ثابتة', 'image', _giftType,
                                 (v) => setModalState(() => _giftType = v)),
                             const SizedBox(width: 8),
-                            _buildChoiceChip('فيديو', 'video', _giftType,
+                            _buildChoiceChip('فيديو MP4', 'video', _giftType,
                                 (v) => setModalState(() => _giftType = v)),
                           ],
                         ),
@@ -122,12 +125,12 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
                         Row(
                           children: [
                             _buildChoiceChip(
-                                'مجوهرات 💎',
-                                'gems',
+                                'نقاط 🍎',
+                                'points',
                                 _currencyType,
                                 (v) => setModalState(() => _currencyType = v)),
                             const SizedBox(width: 10),
-                            _buildChoiceChip('كوينز', 'coins', _currencyType,
+                            _buildChoiceChip('نجوم', 'stars', _currencyType,
                                 (v) => setModalState(() => _currencyType = v)),
                           ],
                         ),
@@ -235,19 +238,47 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
   }
 
   Future<void> _pickAndUploadFile(Function setModalState) async {
-    FileType type = _giftType == 'video' ? FileType.video : FileType.image;
-    final result = await FilePicker.platform.pickFiles(type: type);
+    final result = _giftType == 'video'
+        ? await FilePicker.platform.pickFiles(
+            type: FileType.custom,
+            allowedExtensions: const ['mp4'],
+          )
+        : await FilePicker.platform.pickFiles(type: FileType.image);
     if (result == null) return;
 
     if (mounted) setState(() => _isSaving = true);
     try {
-      final file = File(result.files.single.path!);
+      final selectedFile = result.files.single;
+      final filePath = selectedFile.path;
+      if (filePath == null) throw Exception('تعذر قراءة الملف المحدد');
+      if (_giftType == 'video' &&
+          !selectedFile.name.toLowerCase().endsWith('.mp4')) {
+        throw Exception('يجب اختيار فيديو بصيغة MP4 فقط');
+      }
+      final file = File(filePath);
       final ref = FirebaseStorage.instance
           .ref()
           .child("gifts/${DateTime.now().millisecondsSinceEpoch}");
-      await ref.putFile(file);
+      await ref.putFile(
+        file,
+        SettableMetadata(
+          contentType: _giftType == 'video' ? 'video/mp4' : 'image/*',
+        ),
+      );
       final url = await ref.getDownloadURL();
       setModalState(() => _imageUrlCtrl.text = url);
+      if (_giftType == 'video') {
+        final thumbnail = await VideoCompress.getFileThumbnail(filePath, quality: 75);
+        final thumbnailRef = FirebaseStorage.instance
+            .ref()
+            .child("gifts/thumbnails/${DateTime.now().millisecondsSinceEpoch}.jpg");
+        await thumbnailRef.putFile(
+          thumbnail,
+          SettableMetadata(contentType: 'image/jpeg'),
+        );
+        final thumbnailUrl = await thumbnailRef.getDownloadURL();
+        setModalState(() => _thumbnailUrl = thumbnailUrl);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -268,6 +299,8 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
       'name': _nameCtrl.text.trim(),
       'price': int.tryParse(_priceCtrl.text) ?? 0,
       'imageUrl': _imageUrlCtrl.text.trim(),
+      'videoUrl': _giftType == 'video' ? _imageUrlCtrl.text.trim() : '',
+      'thumbnailUrl': _giftType == 'video' ? _thumbnailUrl : '',
       'currencyType': _currencyType,
       'giftType': _giftType,
       'category': _selectedCategory, // الحقل الجديد
@@ -397,8 +430,8 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
                 Text("${data['price']} ",
                     style: const TextStyle(color: Colors.amber, fontSize: 12)),
                 Icon(
-                    data['currencyType'] == 'gems'
-                        ? Icons.diamond
+                    data['currencyType'] == 'points'
+                        ? Icons.circle
                         : Icons.stars,
                     size: 10,
                     color: Colors.amber)

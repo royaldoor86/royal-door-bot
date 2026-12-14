@@ -12,7 +12,7 @@ class FamilyInvitationModel {
   final Timestamp createdAt;
   final int totalInvites;
   final int acceptedInvites;
-  final int rewardPerInvite; // 2 gems
+  final int rewardPerInvite; // 2 points
   final bool isActive;
 
   FamilyInvitationModel({

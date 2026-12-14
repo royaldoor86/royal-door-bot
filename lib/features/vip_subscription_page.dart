@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/firestore_service.dart';
 import '../models/user_model.dart';
 import '../services/ad_manager.dart';
-import '../services/vip_privilege_service.dart';
-import '../models/vip_model.dart';
 import 'voice_room_page.dart';
+import '../widgets/purchase_feedback.dart';
 
 class VipSubscriptionPage extends StatefulWidget {
   const VipSubscriptionPage({super.key});
@@ -24,7 +24,7 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
   final List<Map<String, dynamic>> _vipPackages = [
     {
       'name': 'الفيروز',
-      'image': 'assets/vip/turquoise.png',
+      'image': 'assets/vip/turquoise.gif',
       'priceGems': 300000,
       'priceStars': 300000,
       'level': 5,
@@ -51,7 +51,7 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
     },
     {
       'name': 'الزمرد',
-      'image': 'assets/vip/coral.png',
+      'image': 'assets/vip/coral.gif',
       'priceGems': 400000,
       'priceStars': 400000,
       'level': 8,
@@ -78,7 +78,7 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
     },
     {
       'name': 'اللؤلؤ',
-      'image': 'assets/vip/1.png',
+      'image': 'assets/vip/1.gif',
       'priceGems': 500000,
       'priceStars': 500000,
       'level': 10,
@@ -105,7 +105,7 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
     },
     {
       'name': 'الياقوت',
-      'image': 'assets/vip/ruby.png',
+      'image': 'assets/vip/ruby.gif',
       'priceGems': 750000,
       'priceStars': 750000,
       'level': 15,
@@ -134,7 +134,7 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
     },
     {
       'name': 'Royal Door',
-      'image': 'assets/vip/royal.png',
+      'image': 'assets/vip/royal.gif',
       'priceGems': 1000000,
       'priceStars': 1000000,
       'level': 20,
@@ -187,13 +187,13 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
     // نستخدم num للتعامل مع أي نوع رقمي قادم من Firestore ثم نحوله لـ int
     int pGems = (package['priceGems'] as num).toInt();
     int pStars = (package['priceStars'] as num).toInt();
-    int userGems = (userData.gems as num).toInt();
-    int userCoins = (userData.coins as num).toInt();
+    int userGems = (userData.points as num).toInt();
+    int userCoins = (userData.stars as num).toInt();
 
     if (userGems < pGems || userCoins < pStars) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(
-            'رصيد غير كافٍ. تحتاج $pGems جوهرة و $pStars كوينز. رصيدك الحالي: $userGems جوهرة و $userCoins كوينز.'),
+            'رصيد غير كافٍ. تحتاج $pGems نقطة و $pStars نجوم. رصيدك الحالي: $userGems نقطة و $userCoins نجوم.'),
         backgroundColor: Colors.redAccent,
         duration: const Duration(seconds: 4),
       ));
@@ -201,87 +201,11 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
     }
 
     try {
-      await _db.runTransaction((tx) async {
-        final userRef = _db.collection('users').doc(userData.uid);
-        // التحقق مرة أخرى داخل المعاملة لضمان الأمان
-        final userSnap = await tx.get(userRef);
-        int currentGems = (userSnap.data()?['gems'] as num?)?.toInt() ?? 0;
-        int currentStars = ((userSnap.data()?['stars'] ??
-                userSnap.data()?['coins'] ??
-                0) as num)
-            .toInt();
-
-        if (currentGems < pGems || currentStars < pStars) {
-          throw Exception("الرصيد غير كافٍ فعلياً في قاعدة البيانات");
-        }
-
-        // تحديد مدة الاشتراك (3 أشهر)
-        final expiryDate = DateTime.now().add(const Duration(days: 90));
-
-        // تحديد مستوى VIP بناءً على الباقة
-        VIPLevel vipLevel = VIPLevel.none;
-        switch (package['name']) {
-          case 'الفيروز':
-            vipLevel = VIPLevel.bronze;
-            break;
-          case 'الزمرد':
-            vipLevel = VIPLevel.silver;
-            break;
-          case 'اللؤلؤ':
-            vipLevel = VIPLevel.gold;
-            break;
-          case 'الياقوت':
-            vipLevel = VIPLevel.gold;
-            break;
-          case 'Royal Door':
-            vipLevel = VIPLevel.platinum;
-            break;
-        }
-
-        tx.update(userRef, {
-          'gems': currentGems - pGems,
-          'stars': currentStars - pStars,
-          'coins':
-              currentStars - pStars, // Keep coins in sync during transition
-          'vipRank': package['name'],
-          'royalId': package['royalId'],
-          'accountLevel': package['level'],
-          'isVerified': true,
-          'maxFriends': package['friends'],
-          'maxMics': package['mics'],
-          'harvestBoost': package['boost'],
-          'hasAntiKick': package['name'] == 'Royal Door' ||
-              package['name'] == 'الياقوت' ||
-              package['name'] == 'الزمرد',
-          'canBypassLocks': package['name'] == 'Royal Door',
-          'hasGlobalArrival': true,
-          'canSeeInvisible':
-              package['name'] == 'Royal Door' || package['name'] == 'الزمرد',
-          'hasGlowingName':
-              package['name'] == 'Royal Door' || package['name'] == 'الزمرد',
-          'vipExpiryDate': Timestamp.fromDate(expiryDate),
-          'vipActivatedAt': FieldValue.serverTimestamp(),
-          // تحديث vip_status للربط مع VIPPrivilegeService
-          'vip_status': {
-            'level': vipLevel.name,
-            'activatedAt': FieldValue.serverTimestamp(),
-            'expiresAt': Timestamp.fromDate(expiryDate),
-            'totalSpent': FieldValue.increment(pGems + pStars),
-          },
-        });
-
-        // تسجيل في سجل عمليات VIP
-        final vipLogRef = userRef.collection('vip_logs').doc();
-        tx.set(vipLogRef, {
-          'packageName': package['name'],
-          'priceGems': pGems,
-          'priceStars': pStars,
-          'level': package['level'],
-          'activatedAt': FieldValue.serverTimestamp(),
-          'expiresAt': Timestamp.fromDate(expiryDate),
-          'royalId': package['royalId'],
-        });
-      });
+      // الشراء يتم عبر Cloud Function (يتجاوز قيود Rules على حقول VIP)
+      // ويمنح امتيازات royal المرتبطة بالباقة تلقائياً
+      await FirebaseFunctions.instance
+          .httpsCallable('purchaseVipPackage')
+          .call({'packageName': package['name']});
 
       String roomName;
       switch (package['name']) {
@@ -315,9 +239,6 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
         'vipRoomId': roomId,
       });
 
-      // تطبيق الامتيازات تلقائياً بعد الشراء
-      await VIPPrivilegeService.applyVIPPrivileges(userData.uid);
-
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(isSubscribed
@@ -340,8 +261,7 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('فشل التفعيل: ${e.toString()}')));
+        showPurchaseError(context, e, fallback: 'فشل التفعيل');
       }
     }
   }
@@ -376,9 +296,9 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
                     appBar: AppBar(
                       backgroundColor: Colors.transparent,
                       elevation: 0,
-                      title: const FittedBox(
+                        title: const FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text('اشتراكات السيادة الملكية VIP',
+                        child: Text('تفعيل عضوية السيادة الملكية',
                             style: TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold)),
@@ -456,6 +376,15 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
             ),
           ),
           const SizedBox(height: 35),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8),
+            child: Text(
+              'هذه الميزة مجانية بالكامل. تُفعّل باستخدام النقاط والنجوم الافتراضية المكتسبة من نشاطك داخل التطبيق، ولا يوجد دفع أو تحويل مالي.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4),
+            ),
+          ),
+          const SizedBox(height: 24),
           Align(
               alignment: Alignment.centerRight,
               child: Text('قوى السيادة الممنوحة لـ ${p['name']}:',
@@ -467,7 +396,7 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
           _feature('المستوى الملكي: ${p['level']} 🏆', pColor),
           _feature('آيدي ملكي ذهبي: ${p['royalId']} 🔥', pColor),
           _feature(
-              'مكافأة إضافية في المكافآت: +${(((p['boost'] as double) - 1) * 100).toInt()}% 🌟',
+              'مكافأة إضافية في المكافآت: +${((((p['boost'] as num).toDouble()) - 1) * 100).toInt()}% 🌟',
               pColor),
           ...(p['powers'] as List<String>)
               .map((power) => _feature(power, pColor)),
@@ -541,16 +470,16 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
       UserModel userData, Color currentColor, bool isSubscribed) async {
     int pGems = (package['priceGems'] as num).toInt();
     int pStars = (package['priceStars'] as num).toInt();
-    int userGems = (userData.gems as num).toInt();
-    int userCoins = (userData.coins as num).toInt();
+    int userGems = (userData.points as num).toInt();
+    int userCoins = (userData.stars as num).toInt();
 
     final String dialogTitle = isSubscribed
-        ? 'تجديد باقة ${package['name']}'
-        : 'مرسوم السيادة: باقة ${package['name']}';
+      ? 'تجديد تفعيل ${package['name']}'
+      : 'تفعيل عضوية ${package['name']}';
 
     final String dialogMessage = isSubscribed
-        ? 'سعر التجديد: $pGems جوهرة و $pStars كوينز\nمدة الاشتراك: 3 أشهر'
-        : 'سعر الباقة: $pGems جوهرة و $pStars كوينز\nمدة الاشتراك: 3 أشهر';
+      ? 'التكلفة الافتراضية للتجديد: $pGems نقطة و $pStars نجوم\nمدة الاشتراك: 3 أشهر\nلا توجد عملية دفع مالية.'
+      : 'التكلفة الافتراضية للباقة: $pGems نقطة و $pStars نجوم\nمدة الاشتراك: 3 أشهر\nهذه العملات مجانية وغير قابلة للتحويل النقدي.';
 
     await showDialog(
       context: context,
@@ -569,11 +498,11 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
               children: [
                 Expanded(
                   child: _balItem(
-                      userGems.toString(), 'جواهر', Icons.diamond, Colors.blue),
+                      userGems.toString(), 'نقاط', Icons.circle, Colors.blue),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _balItem(userCoins.toString(), 'كوينز',
+                  child: _balItem(userCoins.toString(), 'نجوم',
                       Icons.stars_rounded, Colors.amber),
                 ),
               ],

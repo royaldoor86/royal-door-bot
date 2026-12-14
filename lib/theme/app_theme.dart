@@ -736,8 +736,6 @@ class AppTheme {
 
   /// بناء نظام القوائم
   static ListTileThemeData _buildListTileTheme(bool isDark) => ListTileThemeData(
-        tileColor: isDark ? DesignTokens.backgroundDarkLight : DesignTokens.backgroundLightOverlay,
-        selectedTileColor: DesignTokens.primaryGold.withValues(alpha: 0.1),
         textColor: isDark ? DesignTokens.neutralWhite : DesignTokens.neutralBlack,
         iconColor: isDark ? DesignTokens.neutralGray300 : DesignTokens.neutralGray700,
         selectedColor: DesignTokens.primaryGold,
@@ -1716,7 +1714,7 @@ class AppTheme {
   }
 
   // ============================================
-  // 🔹 أدوات مساعدة للواجهة (UI Utilities)
+  // 🍎 أدوات مساعدة للواجهة (UI Utilities)
   // ============================================
 
   /// إنشاء زر بتدرج لوني

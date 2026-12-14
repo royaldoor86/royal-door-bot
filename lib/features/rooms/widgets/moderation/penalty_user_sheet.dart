@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 class PenaltyUserSheet extends StatelessWidget {
   final String roomId;
@@ -38,9 +39,9 @@ class PenaltyUserSheet extends StatelessWidget {
                     fontSize: 18,
                     fontWeight: FontWeight.bold)),
             const SizedBox(height: 20),
-            _penaltyOption(context, "خصم 100 كوينز ⭐", 100, "coins"),
-            _penaltyOption(context, "خصم 500 كوينز ⭐", 500, "coins"),
-            _penaltyOption(context, "خصم 100 جوهرة 💎", 10, "gems"),
+            _penaltyOption(context, "خصم 100 نجوم ⭐", 100, "stars"),
+            _penaltyOption(context, "خصم 500 نجوم ⭐", 500, "stars"),
+            _penaltyOption(context, "خصم 100 نقطة 🍎", 10, "points"),
           ],
         ),
       ),
@@ -52,75 +53,20 @@ class PenaltyUserSheet extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: ListTile(
-        leading: const Icon(Icons.money_off, color: Colors.redAccent),
+        leading: const Icon(Icons.stars_rounded, color: Colors.redAccent),
         title: Text(title, style: const TextStyle(color: Colors.white)),
         onTap: () async {
           final currentUser = FirebaseAuth.instance.currentUser;
           if (currentUser == null) return;
 
           try {
-            await FirebaseFirestore.instance
-                .runTransaction((transaction) async {
-              // Get room data to find owner
-              final roomRef = FirebaseFirestore.instance.collection('rooms').doc(roomId);
-              final roomSnap = await transaction.get(roomRef);
-              if (!roomSnap.exists) return;
-              
-              final roomData = roomSnap.data() as Map<String, dynamic>;
-              final roomOwnerId = roomData['ownerId'] as String?;
-              
-              // Apply penalty
-              final userRef =
-                  FirebaseFirestore.instance.collection('users').doc(userId);
-              
-              // تحديد الحقول الصحيحة للخصم
-              Map<String, dynamic> updates = {};
-              if (field == 'coins') {
-                // خصم من الكوينز
-                updates['coins'] = FieldValue.increment(-amount);
-                updates['rewardStars'] = FieldValue.increment(-amount);
-              } else if (field == 'gems') {
-                // خصم من الجواهر
-                updates['gems'] = FieldValue.increment(-amount);
-                updates['rewardGems'] = FieldValue.increment(-amount);
-              }
-              
-              transaction.update(userRef, updates);
-
-              // Add deducted amount to room owner's wallet
-              if (roomOwnerId != null && roomOwnerId.isNotEmpty) {
-                final ownerRef = FirebaseFirestore.instance.collection('users').doc(roomOwnerId);
-                Map<String, dynamic> ownerUpdates = {};
-                if (field == 'coins') {
-                  // إضافة للكوينز
-                  ownerUpdates['coins'] = FieldValue.increment(amount);
-                  ownerUpdates['rewardStars'] = FieldValue.increment(amount);
-                } else if (field == 'gems') {
-                  // إضافة للجواهر
-                  ownerUpdates['gems'] = FieldValue.increment(amount);
-                  ownerUpdates['rewardGems'] = FieldValue.increment(amount);
-                }
-                transaction.update(ownerRef, ownerUpdates);
-              }
-
-              // Log the penalty
-              final logRef = FirebaseFirestore.instance
-                  .collection('rooms')
-                  .doc(roomId)
-                  .collection('penalty_logs')
-                  .doc();
-              transaction.set(logRef, {
-                'userId': userId,
-                'userName': userName,
-                'moderatorId': currentUser.uid,
-                'moderatorName': currentUser.displayName ?? 'مستخدم',
-                'penaltyType': field == 'coins' ? 'stars' : 'gems',
-                'amount': amount,
-                'reason': 'عقوبة من المشرف',
-                'timestamp': FieldValue.serverTimestamp(),
-                'roomOwnerId': roomOwnerId,
-                'transferredToOwner': roomOwnerId != null,
-              });
+            await FirebaseFunctions.instance
+                .httpsCallable('applyRoomPenalty')
+                .call({
+              'roomId': roomId,
+              'userId': userId,
+              'field': field,
+              'amount': amount,
             });
 
             if (context.mounted) {

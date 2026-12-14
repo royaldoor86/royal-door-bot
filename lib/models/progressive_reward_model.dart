@@ -7,8 +7,8 @@ class ProgressiveRewardModel {
   final int consecutiveDays; // أيام متتالية
   final int currentStreak; // السلسلة الحالية
   final int maxStreak; // أقصى سلسلة
-  final int baseGems; // الجواهر الأساسية (تبدأ بـ 1)
-  final int currentGems; // الجواهر الحالية
+  final int baseGems; // النقاط الأساسية (تبدأ بـ 1)
+  final int currentGems; // النقاط الحالية
   final int bonusMultiplier; // مضاعف المكافأة
   final Timestamp lastClaimDate;
   final Timestamp nextClaimDate;
@@ -63,15 +63,15 @@ class ProgressiveRewardModel {
     };
   }
 
-  // حساب الجواهر بناءً على السلسلة
+  // حساب النقاط بناءً على السلسلة
   static int calculateGemsForStreak(int streak) {
     // تبدأ بجوهر واحد وتزداد
-    // اليوم 1: 1 جوهرة
-    // اليوم 2: 2 جوهرة
-    // اليوم 3: 3 جواهر
-    // اليوم 7: 7 جواهر
-    // اليوم 30: 30 جوهرة
-    // الحد الأقصى: 100 جوهرة
+    // اليوم 1: 1 نقطة
+    // اليوم 2: 2 نقطة
+    // اليوم 3: 3 نقاط
+    // اليوم 7: 7 نقاط
+    // اليوم 30: 30 نقطة
+    // الحد الأقصى: 100 نقطة
     return (streak + 1).clamp(1, 100);
   }
 
@@ -85,13 +85,13 @@ class ProgressiveRewardModel {
 
   // حساب المكافآت الكاملة
   Map<String, dynamic> calculateFullRewards() {
-    final gems = calculateGemsForStreak(currentStreak);
+    final points = calculateGemsForStreak(currentStreak);
     final multiplier = calculateBonusMultiplier(currentStreak);
-    final totalGems = gems * multiplier;
-    final stars = totalGems * 2; // النجوم ضعف الجواهر
+    final totalGems = points * multiplier;
+    final stars = totalGems * 2; // النجوم ضعف النقاط
 
     return {
-      'gems': totalGems,
+      'points': totalGems,
       'stars': stars,
       'streak': currentStreak,
       'multiplier': multiplier,

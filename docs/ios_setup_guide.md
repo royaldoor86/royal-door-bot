@@ -11,7 +11,7 @@
    - أدخل Bundle ID: `com.royaldoor.live.iOS`
    - انقر على "Register app"
 
-3. **تحميل ملف التكوين**
+3. **تحميل ملف التنجمة**
    - انقر على "Download GoogleService-Info.plist"
    - انقل الملف إلى: `ios/Runner/GoogleService-Info.plist`
 
