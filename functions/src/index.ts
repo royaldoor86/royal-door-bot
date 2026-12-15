@@ -901,11 +901,16 @@ export const searchUserByRoyalId = functions.region("us-central1").https.onCall(
   let match = directMatch.exists ? directMatch : null;
 
   if (!match) {
-    const identifiers = new Set([
+    // بعض الحسابات القديمة قد تخزّن الآيدي كرقم وليس نصاً —
+    // نجرب المطابقة الرقمية أيضاً عند إدخال أرقام فقط
+    const numericValue = /^\d+$/.test(normalizedQuery) ? Number(normalizedQuery) : null;
+    const strippedQuery = normalizedQuery.replace(/[\s\-–—_.]/g, "");
+    const identifiers = new Set<string>([
       normalizedQuery,
       query,
       normalizedQuery.toUpperCase(),
       normalizedQuery.toLowerCase(),
+      ...(strippedQuery && strippedQuery !== normalizedQuery ? [strippedQuery] : []),
     ]);
     for (const identifier of identifiers) {
       const byRoyalId = await db.collection("users")
@@ -924,6 +929,26 @@ export const searchUserByRoyalId = functions.region("us-central1").https.onCall(
       if (!byShortId.empty) {
         match = byShortId.docs[0];
         break;
+      }
+
+      if (numericValue !== null) {
+        const byRoyalIdNum = await db.collection("users")
+          .where("royalId", "==", numericValue)
+          .limit(1)
+          .get();
+        if (!byRoyalIdNum.empty) {
+          match = byRoyalIdNum.docs[0];
+          break;
+        }
+
+        const byShortIdNum = await db.collection("users")
+          .where("shortId", "==", numericValue)
+          .limit(1)
+          .get();
+        if (!byShortIdNum.empty) {
+          match = byShortIdNum.docs[0];
+          break;
+        }
       }
     }
   }

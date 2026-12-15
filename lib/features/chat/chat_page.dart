@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:firebase_auth/firebase_auth.dart';
@@ -32,6 +33,8 @@ class _ChatsPageState extends State<ChatsPage>
   late AnimationController _searchPulseController;
   final FirestoreService _firestoreService = FirestoreService();
   final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  bool _isSearching = false;
   String _filter = 'all';
 
   @override
@@ -80,29 +83,45 @@ class _ChatsPageState extends State<ChatsPage>
     _subTabController.removeListener(_handleSubTabChanged);
     _tabController.dispose();
     _subTabController.dispose();
+    _searchDebounce?.cancel();
     _searchPulseController.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  void _searchAndShowProfile() async {
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    if (value.trim().length < 4) return;
+    _searchDebounce = Timer(const Duration(milliseconds: 800), _searchAndShowProfile);
+  }
+
+  Future<void> _searchAndShowProfile() async {
     final royalId = _searchController.text.trim();
-    if (royalId.isEmpty) return;
-    final targetUser = await _firestoreService.getUserByRoyalId(royalId);
-    if (targetUser == null) {
-      if (mounted) {
+    if (royalId.isEmpty || royalId.length < 4 || _isSearching) return;
+    _searchDebounce?.cancel();
+    setState(() => _isSearching = true);
+    try {
+      final targetUser = await _firestoreService.getUserByRoyalId(royalId);
+      if (!mounted) return;
+      if (targetUser == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('لم يتم العثور على المستخدم')));
+            const SnackBar(content: Text('لم يتم العثور على مستخدم بهذا الآيدي')));
+        return;
       }
-      return;
-    }
-    if (mounted) {
       Navigator.push(
           context,
           MaterialPageRoute(
               builder: (_) => UserDetailsViewPage(user: targetUser)));
+      _searchController.clear();
+    } catch (e) {
+      debugPrint('Search by Royal ID failed: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تعذر البحث الآن، حاول مرة أخرى')));
+      }
+    } finally {
+      if (mounted) setState(() => _isSearching = false);
     }
-    _searchController.clear();
   }
 
   @override
@@ -296,27 +315,44 @@ class _ChatsPageState extends State<ChatsPage>
                       style: const TextStyle(
                           color: Colors.white, fontWeight: FontWeight.w600),
                       decoration: InputDecoration(
-                        hintText: 'Search by Royal ID...',
+                        hintText: 'ابحث بالآيدي الملكي...',
                         border: InputBorder.none,
                         hintStyle: TextStyle(
                             color: Colors.white.withValues(alpha: 0.55),
                             fontSize: 14),
                       ),
+                      onChanged: _onSearchChanged,
                       onSubmitted: (_) => _searchAndShowProfile(),
                     ),
                   ),
-                  Container(
-                    margin: const EdgeInsetsDirectional.only(end: 8),
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: firstColor.withValues(alpha: 0.14),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                          color: firstColor.withValues(alpha: 0.4)),
+                  if (_isSearching)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 10),
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppTheme.royalGold,
+                        ),
+                      ),
+                    )
+                  else
+                    GestureDetector(
+                      onTap: _searchAndShowProfile,
+                      child: Container(
+                        margin: const EdgeInsetsDirectional.only(end: 8),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: firstColor.withValues(alpha: 0.14),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                              color: firstColor.withValues(alpha: 0.4)),
+                        ),
+                        child: Icon(Icons.search,
+                            size: 16, color: firstColor),
+                      ),
                     ),
-                    child: Icon(Icons.auto_awesome,
-                        size: 15, color: firstColor),
-                  ),
                 ],
               ),
             ),
