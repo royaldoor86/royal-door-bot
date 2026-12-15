@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
@@ -7,9 +8,12 @@ import 'package:flutter/foundation.dart';
 class AccountLinkingService {
   static final _firestore = FirebaseFirestore.instance;
   static final _auth = FirebaseAuth.instance;
+  static final _functions =
+      FirebaseFunctions.instanceFor(region: 'us-central1');
 
   /// الحصول على معرف الحساب الموحد بناءً على البيانات المتاحة
   /// يبحث عن حساب موجود بنفس البريد الإلكتروني أو رقم الهاتف
+  /// (عبر Cloud Function — قراءة users/account_linking للآخرين مقيّدة بالقواعد)
   static Future<String?> getUnifiedAccountId({
     String? email,
     String? phoneNumber,
@@ -22,35 +26,23 @@ class AccountLinkingService {
       debugPrint('📱 Phone: $phoneNumber');
       debugPrint('🆔 Social Provider ID: $socialProviderId');
 
-      // أولوية البحث:
-      // 1. البحث بالبريد الإلكتروني
-      if (email != null && email.isNotEmpty) {
-        final accountByPhone = await _findAccountByEmail(email);
-        if (accountByPhone != null) {
-          debugPrint(
-              '✅ تم العثور على حساب بالبريد الإلكتروني: $accountByPhone');
-          return accountByPhone;
-        }
+      if ((email == null || email.isEmpty) &&
+          (phoneNumber == null || phoneNumber.isEmpty) &&
+          (socialProviderId == null || socialProviderId.isEmpty)) {
+        return null;
       }
 
-      // 2. البحث برقم الهاتف
-      if (phoneNumber != null && phoneNumber.isNotEmpty) {
-        final accountByPhone = await _findAccountByPhone(phoneNumber);
-        if (accountByPhone != null) {
-          debugPrint('✅ تم العثور على حساب برقم الهاتف: $accountByPhone');
-          return accountByPhone;
-        }
-      }
-
-      // 3. البحث بمعرف المزود الاجتماعي
-      if (socialProviderId != null && socialProviderId.isNotEmpty) {
-        final accountBySocial =
-            await _findAccountBySocialProvider(socialProviderId);
-        if (accountBySocial != null) {
-          debugPrint(
-              '✅ تم العثور على حساب بمعرف المزود الاجتماعي: $accountBySocial');
-          return accountBySocial;
-        }
+      final result = await _functions
+          .httpsCallable('findUnifiedAccount')
+          .call({
+        'email': email,
+        'phoneNumber': phoneNumber,
+        'providerId': socialProviderId,
+      });
+      final data = result.data;
+      if (data is Map && data['found'] == true && data['primaryUid'] is String) {
+        debugPrint('✅ تم العثور على حساب موحد: ${data['primaryUid']}');
+        return data['primaryUid'] as String;
       }
 
       debugPrint('❌ لم يتم العثور على حساب موحد');
@@ -150,6 +142,7 @@ class AccountLinkingService {
   }
 
   /// ربط طريقة تسجيل دخول جديدة بحساب موجود
+  /// (عبر Cloud Function — كتابة account_linking/users للآخرين مقيّدة)
   static Future<bool> linkAuthProvider({
     required String primaryUid,
     required String providerType, // 'email', 'phone', 'google', 'facebook'
@@ -163,89 +156,20 @@ class AccountLinkingService {
       debugPrint('🆔 Primary UID: $primaryUid');
       debugPrint('🔧 Provider Type: $providerType');
 
-      final linkingRef =
-          _firestore.collection('account_linking').doc(primaryUid);
-      final doc = await linkingRef.get();
-
-      Map<String, dynamic> linkingData = {};
-
-      if (doc.exists) {
-        // تحديث البيانات الموجودة
-        final existingData = doc.data()!;
-        linkingData = Map.from(existingData);
-
-        // تحديث قائمة المزودين
-        final providers = List<String>.from(existingData['providers'] ?? []);
-        if (!providers.contains(providerType)) {
-          providers.add(providerType);
-          linkingData['providers'] = providers;
-        }
-
-        // تحديث قائمة معرفات المزودين
-        if (providerId != null && providerId.isNotEmpty) {
-          final providerIds =
-              List<String>.from(existingData['providerIds'] ?? []);
-          if (!providerIds.contains(providerId)) {
-            providerIds.add(providerId);
-            linkingData['providerIds'] = providerIds;
-          }
-        }
-
-        // تحديث البريد الإلكتروني إذا لم يكن موجوداً
-        if (email != null &&
-            email.isNotEmpty &&
-            (existingData['email'] == null ||
-                existingData['email'].toString().isEmpty)) {
-          linkingData['email'] = email.toLowerCase().trim();
-        }
-
-        // تحديث رقم الهاتف إذا لم يكن موجوداً
-        if (phoneNumber != null &&
-            phoneNumber.isNotEmpty &&
-            (existingData['phoneNumber'] == null ||
-                existingData['phoneNumber'].toString().isEmpty)) {
-          linkingData['phoneNumber'] =
-              phoneNumber.replaceAll(RegExp(r'[\s\-\(\)]'), '');
-        }
-
-        // تحديث التفاصيل الإضافية
-        if (additionalDetails != null) {
-          final details =
-              Map<String, dynamic>.from(existingData['providerDetails'] ?? {});
-          details[providerType] = {
-            ...details[providerType] ?? {},
-            ...additionalDetails
-          };
-          linkingData['providerDetails'] = details;
-        }
-
-        linkingData['updatedAt'] = FieldValue.serverTimestamp();
-
-        await linkingRef.update(linkingData);
-      } else {
-        // إنشاء سجل ربط جديد
-        linkingData = {
-          'primaryUid': primaryUid,
-          'providers': [providerType],
-          'providerIds': providerId != null ? [providerId] : [],
-          'email': email?.toLowerCase().trim(),
-          'phoneNumber': phoneNumber?.replaceAll(RegExp(r'[\s\-\(\)]'), ''),
-          'providerDetails': providerType != null && additionalDetails != null
-              ? {providerType: additionalDetails}
-              : {},
-          'createdAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        };
-
-        await linkingRef.set(linkingData);
-      }
-
-      // تحديث بيانات المستخدم الأساسية
-      await _updateUserPrimaryAccount(
-          primaryUid, providerType, email, phoneNumber);
-
-      debugPrint('✅ تم ربط طريقة تسجيل الدخول بنجاح');
-      return true;
+      final result = await _functions
+          .httpsCallable('linkAuthProviderAccount')
+          .call({
+        'primaryUid': primaryUid,
+        'providerType': providerType,
+        'email': email,
+        'phoneNumber': phoneNumber,
+        'providerId': providerId,
+        'providerDetails': additionalDetails,
+      });
+      final data = result.data;
+      final ok = data is Map && data['success'] == true;
+      debugPrint(ok ? '✅ تم ربط طريقة تسجيل الدخول بنجاح' : '❌ فشل ربط طريقة الدخول');
+      return ok;
     } catch (e) {
       debugPrint('❌ خطأ في ربط طريقة تسجيل الدخول: $e');
       return false;
@@ -387,10 +311,12 @@ class AccountLinkingService {
   static Future<Map<String, dynamic>?> getLinkedAuthProviders(
       String uid) async {
     try {
-      final linkingDoc =
-          await _firestore.collection('account_linking').doc(uid).get();
-      if (linkingDoc.exists) {
-        return linkingDoc.data();
+      final result = await _functions
+          .httpsCallable('getLinkedAuthProvidersAccount')
+          .call({'uid': uid});
+      final data = result.data;
+      if (data is Map && data['data'] is Map) {
+        return Map<String, dynamic>.from(data['data'] as Map);
       }
       return null;
     } catch (e) {
@@ -593,6 +519,7 @@ class AccountLinkingService {
   }
 
   /// التحقق من الحسابات الوهمية والمحظورة
+  /// (عبر Cloud Function — قراءة blacklist مقيّدة بالقواعد)
   static Future<bool> isFakeAccount({
     String? email,
     String? phoneNumber,
@@ -600,37 +527,18 @@ class AccountLinkingService {
     try {
       debugPrint('🔍 AccountLinkingService: التحقق من الحسابات الوهمية');
 
-      // التحقق من القائمة السوداء في Firestore
-      if (email != null && email.isNotEmpty) {
-        final blacklistQuery = await _firestore
-            .collection('blacklist')
-            .where('email', isEqualTo: email.toLowerCase().trim())
-            .limit(1)
-            .get();
-
-        if (blacklistQuery.docs.isNotEmpty) {
-          debugPrint('❌ البريد الإلكتروني في القائمة السوداء');
-          return true;
-        }
+      if ((email == null || email.isEmpty) &&
+          (phoneNumber == null || phoneNumber.isEmpty)) {
+        return false;
       }
 
-      if (phoneNumber != null && phoneNumber.isNotEmpty) {
-        final normalizedPhone =
-            phoneNumber.replaceAll(RegExp(r'[\s\-\(\)]'), '');
-        final blacklistQuery = await _firestore
-            .collection('blacklist')
-            .where('phoneNumber', isEqualTo: normalizedPhone)
-            .limit(1)
-            .get();
-
-        if (blacklistQuery.docs.isNotEmpty) {
-          debugPrint('❌ رقم الهاتف في القائمة السوداء');
-          return true;
-        }
-      }
-
-      debugPrint('✅ الحساب ليس وهمياً');
-      return false;
+      final result = await _functions
+          .httpsCallable('findUnifiedAccount')
+          .call({'email': email, 'phoneNumber': phoneNumber});
+      final data = result.data;
+      final isFake = data is Map && data['isFake'] == true;
+      debugPrint(isFake ? '❌ الحساب وهمي أو محظور' : '✅ الحساب ليس وهمياً');
+      return isFake;
     } catch (e) {
       debugPrint('❌ خطأ في التحقق من الحسابات الوهمية: $e');
       return false;

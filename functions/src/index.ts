@@ -1222,3 +1222,238 @@ export const adminDeleteUser = functions.region("us-central1").https.onCall(asyn
 
 // تصدير وظائف الستوري
 export {onStoryDelete, onNotificationCreate} from "./storyFunctions";
+
+// ============================================================
+// توحيد الحسابات — البحث عن حساب موجود وربط طرق الدخول
+// (العميل لا يستطيع قراءة users/account_linking لمستخدمين آخرين)
+// ============================================================
+
+async function findAccountByContact(
+  db: admin.firestore.Firestore,
+  email?: string,
+  phoneNumber?: string,
+  providerId?: string,
+): Promise<{found: boolean; uid: string | null; isFake: boolean}> {
+  const normEmail = typeof email === "string" ? email.toLowerCase().trim() : "";
+  const rawEmail = typeof email === "string" ? email.trim() : "";
+  const normPhone = typeof phoneNumber === "string"
+    ? phoneNumber.replace(/[\s\-\(\)]/g, "")
+    : "";
+  const result = {found: false, uid: null as string | null, isFake: false};
+
+  // القائمة السوداء
+  if (normEmail) {
+    const bl = await db.collection("blacklist")
+      .where("email", "==", normEmail).limit(1).get();
+    if (!bl.empty) result.isFake = true;
+  }
+  if (!result.isFake && normPhone) {
+    const bl = await db.collection("blacklist")
+      .where("phoneNumber", "==", normPhone).limit(1).get();
+    if (!bl.empty) result.isFake = true;
+  }
+
+  const emailsToTry = [...new Set([normEmail, rawEmail].filter(Boolean))];
+  for (const em of emailsToTry) {
+    if (result.found) break;
+    const byUser = await db.collection("users")
+      .where("email", "==", em).limit(1).get();
+    if (!byUser.empty) {
+      result.found = true;
+      result.uid = byUser.docs[0].id;
+      break;
+    }
+    const byLink = await db.collection("account_linking")
+      .where("email", "==", em).limit(1).get();
+    if (!byLink.empty) {
+      const pu = byLink.docs[0].data()?.primaryUid;
+      if (typeof pu === "string" && pu) {
+        result.found = true;
+        result.uid = pu;
+        break;
+      }
+    }
+  }
+
+  if (!result.found && normPhone) {
+    const byUser = await db.collection("users")
+      .where("phoneNumber", "==", normPhone).limit(1).get();
+    if (!byUser.empty) {
+      result.found = true;
+      result.uid = byUser.docs[0].id;
+    } else {
+      const byLink = await db.collection("account_linking")
+        .where("phoneNumber", "==", normPhone).limit(1).get();
+      if (!byLink.empty) {
+        const pu = byLink.docs[0].data()?.primaryUid;
+        if (typeof pu === "string" && pu) {
+          result.found = true;
+          result.uid = pu;
+        }
+      }
+    }
+  }
+
+  if (!result.found && providerId) {
+    const byProvider = await db.collection("account_linking")
+      .where("providerIds", "array-contains", providerId)
+      .limit(1).get();
+    if (!byProvider.empty) {
+      const pu = byProvider.docs[0].data()?.primaryUid;
+      if (typeof pu === "string" && pu) {
+        result.found = true;
+        result.uid = pu;
+      }
+    }
+  }
+
+  return result;
+}
+
+/// بحث عن حساب موحد — يعمل قبل تسجيل الدخول (لمنع التكرار) وبعده
+export const findUnifiedAccount = functions.region("us-central1").https.onCall(
+  async (data) => {
+    const {email, phoneNumber, providerId} = data ?? {};
+    if (!email && !phoneNumber && !providerId) {
+      return {found: false, primaryUid: null, isFake: false};
+    }
+    const db = admin.firestore();
+    const r = await findAccountByContact(db, email, phoneNumber, providerId);
+    return {found: r.found, primaryUid: r.uid, isFake: r.isFake};
+  },
+);
+
+/// ربط طريقة دخول بالحساب الموحد — يستدعيه العميل بعد تسجيل الدخول
+export const linkAuthProviderAccount = functions.region("us-central1").https.onCall(
+  async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول");
+    }
+    const currentUid = context.auth.uid;
+    const {
+      email, phoneNumber, providerId, providerType, providerDetails, primaryUid: forcedPrimary,
+    } = data ?? {};
+    const provider = typeof providerType === "string" && providerType
+      ? providerType : "unknown";
+    const db = admin.firestore();
+
+    // تحديد الحساب الأساسي: المُمرَّر أو الموجود أو الحالي
+    let primaryUid = typeof forcedPrimary === "string" && forcedPrimary
+      ? forcedPrimary : null;
+    if (!primaryUid) {
+      const r = await findAccountByContact(db, email, phoneNumber, providerId);
+      if (r.isFake) {
+        throw new functions.https.HttpsError("permission-denied", "الحساب محظور");
+      }
+      primaryUid = (r.found && r.uid && r.uid !== currentUid) ? r.uid : currentUid;
+    }
+    if (primaryUid === currentUid) {
+      // المستخدم هو الأساسي — لا حاجة لتعليم الربط
+    }
+
+    const normEmail = typeof email === "string" ? email.toLowerCase().trim() : "";
+    const normPhone = typeof phoneNumber === "string"
+      ? phoneNumber.replace(/[\s\-\(\)]/g, "") : "";
+
+    // upsert account_linking/{primaryUid}
+    const linkingRef = db.collection("account_linking").doc(primaryUid);
+    const linkingDoc = await linkingRef.get();
+    const linkingData: Record<string, unknown> = {
+      primaryUid,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    };
+    const providers: string[] = [];
+    const providerIds: string[] = [];
+    let existingEmail = "";
+    let existingPhone = "";
+    const detailsMap: Record<string, unknown> = {};
+    if (linkingDoc.exists) {
+      const ed = linkingDoc.data() || {};
+      if (Array.isArray(ed.providers)) providers.push(...ed.providers);
+      if (Array.isArray(ed.providerIds)) providerIds.push(...ed.providerIds);
+      existingEmail = typeof ed.email === "string" ? ed.email : "";
+      existingPhone = typeof ed.phoneNumber === "string" ? ed.phoneNumber : "";
+      if (ed.providerDetails && typeof ed.providerDetails === "object") {
+        Object.assign(detailsMap, ed.providerDetails);
+      }
+    }
+    if (!providers.includes(provider)) providers.push(provider);
+    if (providerId && !providerIds.includes(providerId)) providerIds.push(providerId);
+    linkingData.providers = providers;
+    linkingData.providerIds = providerIds;
+    linkingData.email = existingEmail || normEmail;
+    linkingData.phoneNumber = existingPhone || normPhone;
+    if (providerDetails && typeof providerDetails === "object") {
+      detailsMap[provider] = {
+        ...(detailsMap[provider] && typeof detailsMap[provider] === "object"
+          ? detailsMap[provider] as Record<string, unknown> : {}),
+        ...providerDetails,
+      };
+    }
+    linkingData.providerDetails = detailsMap;
+    if (!linkingDoc.exists) {
+      linkingData.createdAt = admin.firestore.FieldValue.serverTimestamp();
+    }
+    await linkingRef.set(linkingData, {merge: true});
+
+    // تحديث وثيقة المستخدم الأساسي ببيانات الدخول
+    const primaryRef = db.collection("users").doc(primaryUid);
+    const primarySnap = await primaryRef.get();
+    if (primarySnap.exists) {
+      const ud = primarySnap.data() || {};
+      const authProviders: string[] = Array.isArray(ud.authProviders)
+        ? [...ud.authProviders] : [];
+      const userUpdates: Record<string, unknown> = {
+        authProvider: provider,
+        lastAuthProvider: provider,
+        lastAuthAt: admin.firestore.FieldValue.serverTimestamp(),
+      };
+      if (!authProviders.includes(provider)) {
+        authProviders.push(provider);
+        userUpdates.authProviders = authProviders;
+      }
+      if (normEmail && !ud.email) userUpdates.email = normEmail;
+      if (normPhone && !ud.phoneNumber) userUpdates.phoneNumber = normPhone;
+      await primaryRef.update(userUpdates);
+    }
+
+    // إذا كان المستخدم الحالي حساباً ثانوياً — علّمه كمربوط
+    if (primaryUid !== currentUid) {
+      await db.collection("users").doc(currentUid).set({
+        primaryAccountId: primaryUid,
+        isPrimaryAccount: false,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, {merge: true});
+    }
+
+    return {
+      success: true,
+      primaryUid,
+      linked: primaryUid !== currentUid,
+    };
+  },
+);
+
+/// معلومات ربط الحساب — للعرض في الإعدادات/الأدمن
+export const getLinkedAuthProvidersAccount = functions.region("us-central1").https.onCall(
+  async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول");
+    }
+    const targetUid = typeof data?.uid === "string" && data.uid
+      ? data.uid : context.auth.uid;
+    if (targetUid !== context.auth.uid) {
+      const requester = await admin.firestore()
+        .collection("users").doc(context.auth.uid).get();
+      const rd = requester.data() || {};
+      const isAdmin = rd.isOwner === true || rd.isAdmin === true || rd.role === "admin";
+      if (!isAdmin) {
+        throw new functions.https.HttpsError("permission-denied", "غير مصرح");
+      }
+    }
+    const snap = await admin.firestore()
+      .collection("account_linking").doc(targetUid).get();
+    return {success: true, data: snap.exists ? snap.data() : null};
+  },
+);
+
