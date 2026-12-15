@@ -104,6 +104,13 @@ class _ChatsPageState extends State<ChatsPage>
     _searchDebounce?.cancel();
     setState(() => _isSearching = true);
     try {
+      if (FirebaseAuth.instance.currentUser == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('يجب تسجيل الدخول أولاً')));
+        }
+        return;
+      }
       final targetUser = await _firestoreService.getUserByRoyalId(royalId);
       if (!mounted) return;
       if (targetUser == null) {
@@ -118,9 +125,10 @@ class _ChatsPageState extends State<ChatsPage>
       _searchController.clear();
     } catch (e) {
       debugPrint('Search by Royal ID failed: $e');
+      final msg = e.toString();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تعذر البحث الآن، حاول مرة أخرى')));
+            SnackBar(content: Text('خطأ البحث: ${msg.length > 120 ? msg.substring(0, 120) : msg}')));
       }
     } finally {
       if (mounted) setState(() => _isSearching = false);

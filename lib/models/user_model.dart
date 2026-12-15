@@ -210,6 +210,29 @@ class UserModel {
       return 0;
     }
 
+    // يتعامل مع Timestamp من Firestore، والخرائط المتسلسلة من Cloud Functions
+    // ({_seconds,_nanoseconds} أو {seconds,nanoseconds})، والأرقام والنصوص
+    DateTime? parseDate(dynamic value) {
+      if (value == null) return null;
+      if (value is DateTime) return value;
+      if (value is Timestamp) return value.toDate();
+      if (value is Map) {
+        final seconds = value['_seconds'] ?? value['seconds'];
+        final nanos = value['_nanoseconds'] ?? value['nanoseconds'] ?? 0;
+        if (seconds is num) {
+          return DateTime.fromMillisecondsSinceEpoch(
+            seconds.toInt() * 1000 + (nanos is num ? nanos.toInt() ~/ 1000000 : 0),
+          );
+        }
+        return null;
+      }
+      if (value is num) {
+        return DateTime.fromMillisecondsSinceEpoch(value.toInt());
+      }
+      if (value is String) return DateTime.tryParse(value);
+      return null;
+    }
+
     return UserModel(
       uid: documentId,
       royalId: data['royalId']?.toString() ??
@@ -240,14 +263,9 @@ class UserModel {
       blockedUsers:
           (data['blockedUsers'] as List?)?.whereType<String>().toList() ?? [],
       tags: (data['tags'] as List?)?.whereType<String>().toList() ?? [],
-      birthDate: data['birthDate'] != null
-          ? (data['birthDate'] as Timestamp).toDate()
-          : null,
-      createdAt: data['createdAt'] != null
-          ? (data['createdAt'] as Timestamp).toDate()
-          : (data['joinDate'] != null
-              ? (data['joinDate'] as Timestamp).toDate()
-              : null),
+      birthDate: parseDate(data['birthDate']),
+      createdAt: parseDate(data['createdAt']) ??
+          parseDate(data['joinDate']),
       charm: safeParseInt(data['charm']),
       contribution: safeParseInt(data['contribution']),
       nobleLevel: data['nobleLevel'] ?? 'N1',
@@ -262,11 +280,8 @@ class UserModel {
       soundEnabled: data['soundEnabled'] ?? true,
       isActive: data['isActive'] ?? true,
       isOnline: data['isOnline'] ?? false,
-      lastSeen: data['lastSeen'] != null
-          ? (data['lastSeen'] as Timestamp).toDate()
-          : (data['lastActive'] != null
-              ? (data['lastActive'] as Timestamp).toDate()
-              : null),
+      lastSeen: parseDate(data['lastSeen']) ??
+          parseDate(data['lastActive']),
       currentFrame: data['currentFrame'],
       entryEffect: data['entryEffect'],
       profileCover: data['profileCover'],
@@ -303,9 +318,7 @@ class UserModel {
       authProviders:
           (data['authProviders'] as List?)?.whereType<String>().toList(),
       lastAuthProvider: data['lastAuthProvider'],
-      lastAuthAt: data['lastAuthAt'] != null
-          ? (data['lastAuthAt'] as Timestamp).toDate()
-          : null,
+      lastAuthAt: parseDate(data['lastAuthAt']),
       // معلومات توحيد الحسابات
       primaryAccountId: data['primaryAccountId'],
       linkedAccounts:
@@ -329,9 +342,7 @@ class UserModel {
       voiceRoomWins: safeParseInt(data['voiceRoomWins']),
       voiceRoomLosses: safeParseInt(data['voiceRoomLosses']),
       vipRank: data['vipRank'],
-      vipExpiryDate: data['vipExpiryDate'] != null
-          ? (data['vipExpiryDate'] as Timestamp).toDate()
-          : null,
+      vipExpiryDate: parseDate(data['vipExpiryDate']),
     );
   }
 
