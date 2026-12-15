@@ -156,15 +156,22 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   }
 
   void _subscribeToUserData() {
-    _userDataSub = FirebaseFirestore.instance
-        .collection('users')
-        .doc(widget.user.uid)
-        .snapshots()
-        .listen((snapshot) {
-      if (!snapshot.exists || snapshot.data() == null || !mounted) return;
-      setState(
-          () => _liveUser = UserModel.fromMap(snapshot.data()!, snapshot.id));
-    });
+    // قراءة docs/users للآخرين مقيّدة بالمالك/الأدمن — نجلب الملف العام عبر Cloud Function
+    if (_currentUserId == widget.user.uid) {
+      _userDataSub = FirebaseFirestore.instance
+          .collection('users')
+          .doc(widget.user.uid)
+          .snapshots()
+          .listen((snapshot) {
+        if (!snapshot.exists || snapshot.data() == null || !mounted) return;
+        setState(
+            () => _liveUser = UserModel.fromMap(snapshot.data()!, snapshot.id));
+      });
+      return;
+    }
+    _firestoreService.getPublicUserProfile(widget.user.uid).then((user) {
+      if (user != null && mounted) setState(() => _liveUser = user);
+    }).catchError((_) {});
   }
 
   Future<void> _checkProfileAccess() async {
@@ -298,14 +305,13 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     if (widget.user.friends.isNotEmpty) {
       try {
         final partnerIds = widget.user.friends.take(4).toList();
-        final partnersSnap = await FirebaseFirestore.instance
-            .collection('users')
-            .where(FieldPath.documentId, whereIn: partnerIds)
-            .get();
+        final profiles =
+            await _firestoreService.getPublicUserProfiles(partnerIds);
         if (mounted) {
           setState(() {
-            _partners = partnersSnap.docs
-                .map((doc) => UserModel.fromMap(doc.data(), doc.id))
+            _partners = partnerIds
+                .map((id) => profiles[id])
+                .whereType<UserModel>()
                 .toList();
           });
         }
@@ -317,26 +323,39 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
   Future<void> _fetchBadgesGiftsAndVehicles() async {
     try {
-      final badgesSnap = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(widget.user.uid)
-          .collection('badges')
-          .get();
+      // الشارات والمركبات عبر Cloud Function — قراءة subcollections للآخرين مقيّدة
+      final showcaseFuture = widget.user.uid == _currentUserId
+          ? null
+          : _firestoreService.getPublicUserShowcase(widget.user.uid);
+      final badgesSnap = widget.user.uid == _currentUserId
+          ? await FirebaseFirestore.instance
+              .collection('users')
+              .doc(widget.user.uid)
+              .collection('badges')
+              .get()
+          : null;
       final giftsSnap = await FirebaseFirestore.instance
           .collection('sent_gifts')
           .where('receiverId', isEqualTo: widget.user.uid)
           .get();
-      final inventorySnap = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(widget.user.uid)
-          .collection('inventory')
-          .where('type', isEqualTo: 'vehicle')
-          .get();
+      final inventorySnap = widget.user.uid == _currentUserId
+          ? await FirebaseFirestore.instance
+              .collection('users')
+              .doc(widget.user.uid)
+              .collection('inventory')
+              .where('type', isEqualTo: 'vehicle')
+              .get()
+          : null;
+      final showcase = await showcaseFuture;
 
       if (mounted) {
         setState(() {
-          _userBadges = badgesSnap.docs.map((d) => d.data()).toList();
-          _userVehicles = inventorySnap.docs.map((d) => d.data()).toList();
+          _userBadges = badgesSnap != null
+              ? badgesSnap.docs.map((d) => d.data()).toList()
+              : (showcase?['badges'] ?? []);
+          _userVehicles = inventorySnap != null
+              ? inventorySnap.docs.map((d) => d.data()).toList()
+              : (showcase?['vehicles'] ?? []);
           Map<String, Map<String, dynamic>> groupedGifts = {};
           for (var doc in giftsSnap.docs) {
             final data = doc.data();
@@ -988,20 +1007,10 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         Positioned(
           top: MediaQuery.of(context).size.height * 0.27,
           left: 20,
-          child: StreamBuilder<DocumentSnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('users')
-                  .doc(widget.user.uid)
-                  .snapshots(),
-              builder: (context, snapshot) {
-                int charm = widget.user.charm;
-                bool isLiked = false;
-                if (snapshot.hasData && snapshot.data!.exists) {
-                  final data = snapshot.data!.data() as Map<String, dynamic>;
-                  charm = data['charm'] ?? 0;
-                  isLiked =
-                      (data['profileLikes'] ?? []).contains(_currentUserId);
-                }
+          child: Builder(builder: (context) {
+                int charm = _liveUser.charm;
+                bool isLiked =
+                    (_liveUser.profileLikes).contains(_currentUserId);
                 return GestureDetector(
                   onTap: _handleProfileLike,
                   child: Container(
@@ -1170,12 +1179,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                                   color:
                                       Colors.greenAccent.withValues(alpha: 0.2),
                                   borderRadius: BorderRadius.circular(10)),
-                              child: StreamBuilder<DocumentSnapshot>(
-                                  stream: FirebaseFirestore.instance
-                                      .collection('users')
-                                      .doc(widget.user.uid)
-                                      .snapshots(),
-                                  builder: (context, snapshot) {
+                              child: Builder(builder: (context) {
                                     if (_hasPrivilege('hide_last_seen') ||
                                         _liveUser.vipIncognito) {
                                       return const Text('مخفي',
@@ -1183,18 +1187,16 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                                               color: Colors.white38,
                                               fontSize: 11));
                                     }
-                                    if (!snapshot.hasData) {
+                                    if (_liveUser.isCurrentlyOnline) {
                                       return const Text('نشط الآن',
                                           style: TextStyle(
                                               color: Colors.greenAccent,
                                               fontSize: 11));
                                     }
-                                    final lastActive = (snapshot.data!.data()
-                                        as Map?)?['lastActive'] as Timestamp?;
+                                    final lastSeen = _liveUser.lastSeen;
                                     return Text(
-                                        lastActive != null
-                                            ? _formatLastSeen(
-                                                lastActive.toDate())
+                                        lastSeen != null
+                                            ? _formatLastSeen(lastSeen)
                                             : 'نشط الآن',
                                         style: const TextStyle(
                                             color: Colors.greenAccent,
@@ -1846,31 +1848,29 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         }
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
-              children: docs
-                  .map((doc) => FutureBuilder<DocumentSnapshot>(
-                      future: FirebaseFirestore.instance
-                          .collection('users')
-                          .doc(doc.id)
-                          .get(),
-                      builder: (context, userSnap) {
-                        if (!userSnap.hasData) return const SizedBox.shrink();
-                        final pic =
-                            (userSnap.data!.data() as Map?)?['profilePic'] ??
-                                '';
-                        return Padding(
-                            padding: const EdgeInsets.only(left: 8),
-                            child: CircleAvatar(
-                                radius: 22,
-                                backgroundColor: Colors.white10,
-                                backgroundImage:
-                                    pic.isNotEmpty ? NetworkImage(pic) : null,
-                                child: pic.isEmpty
-                                    ? const Icon(Icons.person,
-                                        size: 20, color: Colors.white38)
-                                    : null));
-                      }))
-                  .toList()),
+          child: FutureBuilder<Map<String, UserModel>>(
+              future: _firestoreService.getPublicUserProfiles(
+                  docs.map((d) => d.id).toList()),
+              builder: (context, profilesSnap) {
+                final profiles = profilesSnap.data ?? {};
+                return Row(
+                    children: docs
+                        .map((doc) {
+                          final pic = profiles[doc.id]?.profilePic ?? '';
+                          return Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: CircleAvatar(
+                                  radius: 22,
+                                  backgroundColor: Colors.white10,
+                                  backgroundImage:
+                                      pic.isNotEmpty ? NetworkImage(pic) : null,
+                                  child: pic.isEmpty
+                                      ? const Icon(Icons.person,
+                                          size: 20, color: Colors.white38)
+                                      : null));
+                        })
+                        .toList());
+              }),
         );
       },
     );

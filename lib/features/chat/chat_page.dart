@@ -495,7 +495,7 @@ class _ChatTile extends StatelessWidget {
     final otherUid =
         room.participants.firstWhere((id) => id != myUid, orElse: () => '');
     return StreamBuilder<UserModel>(
-      stream: fs.streamUserData(otherUid),
+      stream: fs.streamPublicUserData(otherUid),
       builder: (context, snap) {
         if (!snap.hasData) return const SizedBox.shrink();
         final user = snap.data!;
@@ -674,7 +674,7 @@ class _FriendRequestsList extends StatelessWidget {
           itemBuilder: (context, i) {
             final r = reqs[i];
             return StreamBuilder<UserModel>(
-              stream: fs.streamUserData(r['senderId']),
+              stream: fs.streamPublicUserData(r['senderId']),
               builder: (context, uSnap) {
                 if (!uSnap.hasData) return const SizedBox();
                 final sender = uSnap.data!;

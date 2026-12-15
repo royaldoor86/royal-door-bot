@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../app_theme.dart';
+import '../../../services/firestore_service.dart';
 import '../../../services/royal_privilege_service.dart';
 
 class LeaderboardSheet extends StatefulWidget {
@@ -94,31 +95,25 @@ class _LeaderboardSheetState extends State<LeaderboardSheet>
         }
       }
 
-      // جلب بيانات المستخدمين دفعة واحدة: الصورة + امتياز إخفاء الترتيب
-      await Future.wait(supporters.values.map((supporter) =>
-          FirebaseFirestore.instance
-              .collection('users')
-              .doc(supporter['senderId'])
-              .get()
-              .then((userDoc) {
-        if (userDoc.exists) {
-          final d = userDoc.data() ?? <String, dynamic>{};
-          if (supporter['senderPhotoUrl'] == null ||
-              (supporter['senderPhotoUrl'] as String).isEmpty) {
-            supporter['senderPhotoUrl'] = d['profilePic'];
-          }
-          final lvl = (d['userLevel'] ?? d['level'] ?? 1) is num
-              ? ((d['userLevel'] ?? d['level']) as num).toInt()
-              : 1;
-          supporter['hideRank'] = RoyalPrivilegeService.hasPrivilege(
-            userLevel: lvl,
-            privilegeSettings:
-                Map<String, dynamic>.from(d['privilegeSettings'] as Map? ?? {}),
-            privileges: d['privileges'] as List? ?? const [],
-            id: 'hide_rank',
-          );
+      // جلب بيانات المستخدمين دفعة واحدة عبر Cloud Function
+      // (قراءة docs/users للآخرين مقيّدة بالمالك/الأدمن)
+      final profiles = await FirestoreService().getPublicUserProfiles(
+          supporters.keys.toList());
+      for (final supporter in supporters.values) {
+        final u = profiles[supporter['senderId']];
+        if (u == null) continue;
+        if (supporter['senderPhotoUrl'] == null ||
+            (supporter['senderPhotoUrl'] as String).isEmpty) {
+          supporter['senderPhotoUrl'] = u.profilePic;
         }
-      })));
+        supporter['hideRank'] = RoyalPrivilegeService.hasPrivilege(
+          userLevel: u.userLevel,
+          privilegeSettings:
+              Map<String, dynamic>.from(u.privilegeSettings),
+          privileges: const [],
+          id: 'hide_rank',
+        );
+      }
 
       final sortedSupporters = supporters.values
           .where((s) => s['hideRank'] != true)

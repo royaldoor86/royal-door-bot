@@ -88,7 +88,15 @@ class _UserProfilePageState extends State<UserProfilePage> {
   }
 
   Future<void> _loadActiveVehicle() async {
-    final vehicle = await CustomCarService.getActiveCar(widget.userId);
+    Map<String, dynamic>? vehicle;
+    if (widget.userId == _currentUserId) {
+      vehicle = await CustomCarService.getActiveCar(widget.userId);
+    } else {
+      // قراءة docs/users للآخرين مقيّدة — نأخذ activeCar من الملف العام
+      final data = await _firestoreService.getPublicUserProfileData(widget.userId);
+      final car = data?['activeCar'];
+      if (car is Map) vehicle = Map<String, dynamic>.from(car);
+    }
     if (mounted) {
       setState(() {
         _activeVehicle = vehicle;
@@ -131,13 +139,15 @@ class _UserProfilePageState extends State<UserProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<DocumentSnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('users')
-          .doc(widget.userId)
-          .snapshots(),
+    final isOwnProfile = widget.userId == _currentUserId;
+    // لملفات الآخرين: الملف العام عبر Cloud Function (قراءة users مقيّدة بالمالك/الأدمن)
+    return StreamBuilder<UserModel?>(
+      stream: isOwnProfile
+          ? _firestoreService.streamUserData(widget.userId)
+          : Stream.fromFuture(
+              _firestoreService.getPublicUserProfile(widget.userId)),
       builder: (context, snapshot) {
-        if (!snapshot.hasData) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
           if (!widget.useScaffold) {
             return const Center(
                 child: CircularProgressIndicator(color: AppTheme.royalGold));
@@ -148,7 +158,8 @@ class _UserProfilePageState extends State<UserProfilePage> {
                 child: CircularProgressIndicator(color: AppTheme.royalGold)),
           );
         }
-        if (!snapshot.data!.exists) {
+        final user = snapshot.data;
+        if (user == null) {
           if (!widget.useScaffold) {
             return const Center(
                 child: Text('عذراً، لم يتم العثور على المستخدم',
@@ -162,9 +173,6 @@ class _UserProfilePageState extends State<UserProfilePage> {
                     style: TextStyle(color: Colors.white))),
           );
         }
-
-        final user = UserModel.fromMap(
-            snapshot.data!.data() as Map<String, dynamic>, snapshot.data!.id);
 
         if (widget.userId != _currentUserId && !_blockStateLoaded) {
           return _buildRestrictedView('جارٍ التحقق من صلاحيات عرض الملف');

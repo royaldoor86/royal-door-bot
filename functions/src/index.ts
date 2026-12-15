@@ -890,12 +890,23 @@ export const searchUserByRoyalId = functions.region("us-central1").https.onCall(
     throw new functions.https.HttpsError("invalid-argument", "المعرّف غير صالح");
   }
 
+  // تطبيع الأرقام العربية/الفارسية إلى لاتينية — لوحة المفاتيح العربية
+  // تُدخل ٠-٩ أو ۰-۹ بينما الآيدي مخزّن بأرقام لاتينية
+  const normalizedQuery = query
+    .replace(/[٠-٩]/g, (c) => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
+    .replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c)));
+
   const db = admin.firestore();
-  const directMatch = await db.collection("users").doc(query).get();
+  const directMatch = await db.collection("users").doc(normalizedQuery).get();
   let match = directMatch.exists ? directMatch : null;
 
   if (!match) {
-    const identifiers = new Set([query, query.toUpperCase(), query.toLowerCase()]);
+    const identifiers = new Set([
+      normalizedQuery,
+      query,
+      normalizedQuery.toUpperCase(),
+      normalizedQuery.toLowerCase(),
+    ]);
     for (const identifier of identifiers) {
       const byRoyalId = await db.collection("users")
         .where("royalId", "==", identifier)
@@ -922,30 +933,124 @@ export const searchUserByRoyalId = functions.region("us-central1").https.onCall(
   if (user.isBanned === true || user.banned === true || user.isActive === false) return null;
 
   const requesterSnapshot = await db.collection("users").doc(context.auth.uid).get();
-  const requester = requesterSnapshot.data() || {};
-  const requesterBlocked = Array.isArray(requester.blockedUsers) ? requester.blockedUsers : [];
+  const requesterBlocked = Array.isArray(requesterSnapshot.data()?.blockedUsers)
+    ? requesterSnapshot.data()!.blockedUsers as string[]
+    : [];
   const targetBlocked = Array.isArray(user.blockedUsers) ? user.blockedUsers : [];
   if (requesterBlocked.includes(match.id) || targetBlocked.includes(context.auth.uid)) return null;
 
-  const isFriend = Array.isArray(user.friends) && user.friends.includes(context.auth.uid);
-  if (user.isPrivate === true && !isFriend) return null;
-
-  const publicFields = [
-    "name", "displayName", "royalId", "shortId", "profilePic", "photo",
-    "bio", "country", "gender", "zodiac", "userLevel", "accountLevel",
-    "points", "stars", "charm", "contribution", "nobleLevel", "voiceBioUrl",
-    "honoraryTitle", "isOwner", "isAgent", "isVerified", "isPrivate", "isActive",
-    "currentFrame", "entryEffect", "profileCover", "chatBubble", "familyId",
-    "familyRole", "verificationColor", "activeBadge", "activeTitleId",
-    "activeTitleName", "activeTitleImageUrl", "activeVehicleUrl", "activeVehicleType",
-  ];
-  const profile: Record<string, unknown> = {};
-  for (const field of publicFields) {
-    if (user[field] !== undefined) profile[field] = user[field];
-  }
-  if (isFriend) profile.isPrivate = false;
+  const profile = buildPublicProfile(match.id, user, context.auth.uid, requesterBlocked);
+  if (user.isPrivate === true && profile.isFriend !== true) return null;
+  if (profile.isFriend === true) profile.isPrivate = false;
 
   return {uid: match.id, profile};
+});
+
+const PUBLIC_PROFILE_FIELDS = [
+  "name", "displayName", "royalId", "shortId", "profilePic", "photo",
+  "bio", "country", "gender", "zodiac", "userLevel", "accountLevel",
+  "points", "stars", "charm", "contribution", "nobleLevel", "voiceBioUrl",
+  "royalXP", "totalExp",
+  "honoraryTitle", "isOwner", "isAgent", "isVerified", "isPrivate", "isActive",
+  "currentFrame", "entryEffect", "profileCover", "chatBubble", "familyId",
+  "familyRole", "verificationColor", "activeBadge", "activeTitleId",
+  "activeTitleName", "activeTitleImageUrl", "activeVehicleUrl", "activeVehicleType",
+  "activeCar",
+  "eliteFrameGif", "militaryFrameGif", "animatedProfileGif", "profileDecoGif",
+  "currentMicFrame", "currentRoyalSeat", "micAccentColor",
+  "isOnline", "lastSeen", "vipRank", "vipExpiryDate", "vipIncognito", "createdAt",
+  "privilegeSettings", "privileges",
+  "friends", "following", "followers", "profileLikes",
+];
+
+function buildPublicProfile(
+  uid: string,
+  user: FirebaseFirestore.DocumentData,
+  requesterUid: string,
+  requesterBlocked: string[],
+): Record<string, unknown> {
+  const profile: Record<string, unknown> = {};
+  for (const field of PUBLIC_PROFILE_FIELDS) {
+    if (user[field] !== undefined) profile[field] = user[field];
+  }
+  const targetBlocked = Array.isArray(user.blockedUsers) ? user.blockedUsers : [];
+  profile.isFriend = Array.isArray(user.friends) && user.friends.includes(requesterUid);
+  profile.blockedByMe = requesterBlocked.includes(uid);
+  profile.blockedMe = targetBlocked.includes(requesterUid);
+  return profile;
+}
+
+export const getPublicUserProfiles = functions.region("us-central1").https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول");
+  }
+
+  const rawUids = Array.isArray(data?.uids) ? data.uids : (data?.uid ? [data.uid] : []);
+  const uids = [...new Set<string>(
+    rawUids.filter((u: unknown): u is string => typeof u === "string" && u.trim().length > 0 && u.trim().length <= 128)
+      .map((u: string) => u.trim()),
+  )].slice(0, 50);
+  if (uids.length === 0) {
+    throw new functions.https.HttpsError("invalid-argument", "معرفات المستخدمين مطلوبة");
+  }
+
+  const db = admin.firestore();
+  const requesterSnap = await db.collection("users").doc(context.auth.uid).get();
+  const requesterBlocked = Array.isArray(requesterSnap.data()?.blockedUsers)
+    ? requesterSnap.data()!.blockedUsers as string[]
+    : [];
+
+  const refs = uids.map((u) => db.collection("users").doc(u));
+  const snaps = await db.getAll(...refs);
+  const profiles: Record<string, Record<string, unknown>> = {};
+  for (const snap of snaps) {
+    if (!snap.exists) continue;
+    const user = snap.data() || {};
+    if (user.isBanned === true || user.banned === true || user.isActive === false) continue;
+    if (requesterBlocked.includes(snap.id) ||
+        (Array.isArray(user.blockedUsers) && user.blockedUsers.includes(context.auth.uid))) continue;
+    profiles[snap.id] = buildPublicProfile(snap.id, user, context.auth.uid, requesterBlocked);
+  }
+  return {profiles};
+});
+
+// ====== عرض المعرض العام: شارات + مركبات مستخدم آخر ======
+export const getPublicUserShowcase = functions.region("us-central1").https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول");
+  }
+  const uid = typeof data?.uid === "string" ? data.uid.trim() : "";
+  if (!uid || uid.length > 128) {
+    throw new functions.https.HttpsError("invalid-argument", "معرف المستخدم مطلوب");
+  }
+
+  const db = admin.firestore();
+  const [userSnap, badgesSnap, inventorySnap] = await Promise.all([
+    db.collection("users").doc(uid).get(),
+    db.collection("users").doc(uid).collection("badges").get(),
+    db.collection("users").doc(uid).collection("inventory").where("type", "==", "vehicle").get(),
+  ]);
+  if (!userSnap.exists) {
+    throw new functions.https.HttpsError("not-found", "المستخدم غير موجود");
+  }
+  const user = userSnap.data() || {};
+  if (user.isBanned === true || user.banned === true || user.isActive === false) {
+    throw new functions.https.HttpsError("not-found", "المستخدم غير موجود");
+  }
+
+  const requesterSnap = await db.collection("users").doc(context.auth.uid).get();
+  const requesterBlocked = Array.isArray(requesterSnap.data()?.blockedUsers)
+    ? requesterSnap.data()!.blockedUsers as string[]
+    : [];
+  const targetBlocked = Array.isArray(user.blockedUsers) ? user.blockedUsers : [];
+  if (requesterBlocked.includes(uid) || targetBlocked.includes(context.auth.uid)) {
+    throw new functions.https.HttpsError("permission-denied", "غير مسموح");
+  }
+
+  return {
+    badges: badgesSnap.docs.map((d) => d.data()),
+    vehicles: inventorySnap.docs.map((d) => d.data()),
+  };
 });
 
 export const getMyBlockedUsers = functions.region("us-central1").https.onCall(async (_data, context) => {

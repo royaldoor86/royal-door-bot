@@ -312,6 +312,92 @@ class FirestoreService {
     return UserModel.fromMap(profile, response['uid'] as String);
   }
 
+  /// جلب ملفات تعريف عامة لمستخدمين آخرين عبر Cloud Function
+  /// (قراءة docs/users مباشرة مقيّدة بالمالك/الأدمن فقط)
+  Future<Map<String, UserModel>> getPublicUserProfiles(
+      List<String> uids) async {
+    final unique = uids
+        .map((u) => u.trim())
+        .where((u) => u.isNotEmpty && u.length <= 128)
+        .toSet()
+        .toList();
+    if (unique.isEmpty || FirebaseAuth.instance.currentUser == null) {
+      return {};
+    }
+
+    final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('getPublicUserProfiles');
+    final result = <String, UserModel>{};
+    for (var i = 0; i < unique.length; i += 50) {
+      final chunk = unique.sublist(i, i + 50 > unique.length ? unique.length : i + 50);
+      final response = await callable.call({'uids': chunk});
+      final data = response.data;
+      if (data is! Map || data['profiles'] is! Map) continue;
+      final profiles = data['profiles'] as Map;
+      for (final entry in profiles.entries) {
+        final uid = entry.key.toString();
+        final profile = entry.value;
+        if (profile is Map) {
+          result[uid] =
+              UserModel.fromMap(Map<String, dynamic>.from(profile), uid);
+        }
+      }
+    }
+    return result;
+  }
+
+  /// نفس getPublicUserProfile لكن تُرجع الخريطة الخام (لمن يحتاج حقولاً خارج UserModel)
+  Future<Map<String, dynamic>?> getPublicUserProfileData(String uid) async {
+    final trimmed = uid.trim();
+    if (trimmed.isEmpty || FirebaseAuth.instance.currentUser == null) {
+      return null;
+    }
+    final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('getPublicUserProfiles')
+        .call({'uids': [trimmed]});
+    final data = result.data;
+    if (data is! Map || data['profiles'] is! Map) return null;
+    final profile = (data['profiles'] as Map)[trimmed];
+    if (profile is! Map) return null;
+    return Map<String, dynamic>.from(profile);
+  }
+
+  /// جلب المعرض العام (شارات + مركبات) لمستخدم آخر عبر Cloud Function
+  Future<Map<String, List<Map<String, dynamic>>>> getPublicUserShowcase(
+      String uid) async {
+    final trimmed = uid.trim();
+    if (trimmed.isEmpty || FirebaseAuth.instance.currentUser == null) {
+      return {'badges': [], 'vehicles': []};
+    }
+    final response = await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('getPublicUserShowcase')
+        .call({'uid': trimmed});
+    final data = response.data;
+    List<Map<String, dynamic>> toList(dynamic v) => v is List
+        ? v.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : <Map<String, dynamic>>[];
+    if (data is! Map) return {'badges': [], 'vehicles': []};
+    return {
+      'badges': toList(data['badges']),
+      'vehicles': toList(data['vehicles']),
+    };
+  }
+
+  Future<UserModel?> getPublicUserProfile(String uid) async {
+    final trimmed = uid.trim();
+    if (trimmed.isEmpty || FirebaseAuth.instance.currentUser == null) {
+      return null;
+    }
+    final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('getPublicUserProfiles')
+        .call({'uids': [trimmed]});
+    final data = result.data;
+    if (data is! Map || data['profiles'] is! Map) return null;
+    final profile = (data['profiles'] as Map)[trimmed];
+    if (profile is! Map) return null;
+    return UserModel.fromMap(Map<String, dynamic>.from(profile), trimmed);
+  }
+
   Future<Map<String, dynamic>?> getUserData(String uid) async {
     if (!_isValidId(uid)) return null;
     final doc = await _db.collection('users').doc(uid).get();
@@ -325,6 +411,15 @@ class FirestoreService {
         .doc(uid)
         .snapshots()
         .map((snap) => UserModel.fromMap(snap.data() ?? {}, snap.id));
+  }
+
+  /// بث ملف عام لمستخدم آخر عبر Cloud Function (للقوائم والعروض).
+  /// لا يُصدر شيئاً إذا لم يوجد المستخدم أو كان محظوراً/معطلاً.
+  Stream<UserModel> streamPublicUserData(String uid) {
+    if (!_isValidId(uid)) return const Stream.empty();
+    return Stream.fromFuture(getPublicUserProfile(uid))
+        .where((u) => u != null)
+        .cast<UserModel>();
   }
 
   Future<void> saveUser(UserModel user) async {
@@ -1405,6 +1500,7 @@ class FirestoreService {
         .snapshots()
         .asyncMap((snap) async {
       List<UserModel> users = [];
+      final visitorIds = <String>[];
       final now = DateTime.now();
       final twentyFourHoursAgo = now.subtract(const Duration(hours: 24));
 
@@ -1416,10 +1512,16 @@ class FirestoreService {
           final visitTime = timestamp.toDate();
           // فلترة الزوار الذين زاروا خلال آخر 24 ساعة فقط
           if (visitTime.isAfter(twentyFourHoursAgo)) {
-            var u = await _db.collection('users').doc(d.id).get();
-            if (u.exists) users.add(UserModel.fromMap(u.data()!, u.id));
+            visitorIds.add(d.id);
           }
         }
+      }
+      if (visitorIds.isEmpty) return users;
+      // الملفات العامة عبر Cloud Function — قراءة docs/users للآخرين مقيّدة
+      final profiles = await getPublicUserProfiles(visitorIds);
+      for (final id in visitorIds) {
+        final u = profiles[id];
+        if (u != null) users.add(u);
       }
       return users;
     });
@@ -1427,35 +1529,29 @@ class FirestoreService {
 
   Stream<List<UserModel>> streamFriends(String uid) {
     return _db.collection('users').doc(uid).snapshots().asyncMap((snap) async {
-      if (!snap.exists) return [];
+      if (!snap.exists) return <UserModel>[];
       final data = UserModel.fromMap(snap.data() ?? {}, snap.id);
       final friendUids = data.friends;
-      if (friendUids.isEmpty) return [];
+      if (friendUids.isEmpty) return <UserModel>[];
 
-      final users = <UserModel>[];
-      for (var start = 0; start < friendUids.length; start += 10) {
-      final end = (start + 10).clamp(0, friendUids.length);
-      final usersSnap = await _db
-        .collection('users')
-        .where(FieldPath.documentId,
-          whereIn: friendUids.sublist(start, end))
-        .get();
-      users.addAll(usersSnap.docs
-        .map((doc) => UserModel.fromMap(doc.data(), doc.id)));
-      }
-      return users;
+      // الملفات العامة عبر Cloud Function — قراءة docs/users للآخرين مقيّدة
+      final profiles = await getPublicUserProfiles(friendUids);
+      return friendUids
+          .map((id) => profiles[id])
+          .whereType<UserModel>()
+          .toList();
     });
   }
 
   Stream<List<UserModel>> streamUsersFromList(List<String> uids) {
-    if (uids.isEmpty) return Stream.value([]);
-    return _db
-        .collection('users')
-        .where(FieldPath.documentId, whereIn: uids.take(10).toList())
-        .snapshots()
-        .map((snap) => snap.docs
-            .map((doc) => UserModel.fromMap(doc.data(), doc.id))
-            .toList());
+    final unique = uids
+        .map((u) => u.trim())
+        .where((u) => u.isNotEmpty)
+        .toSet()
+        .toList();
+    if (unique.isEmpty) return Stream.value([]);
+    return Stream.fromFuture(getPublicUserProfiles(unique))
+        .map((profiles) => profiles.values.toList());
   }
 
   Future<Map<String, dynamic>> getDailyRewardStatus(String uid) async {

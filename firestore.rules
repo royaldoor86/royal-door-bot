@@ -474,7 +474,12 @@ service cloud.firestore {
               ])) ||
               (isOwner(userId) &&
                request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['friends', 'followers', 'following']));
+                 .hasOnly(['friends', 'followers', 'following'])) ||
+          // التفاعل الاجتماعي المتبادل: مسموح بتعديل مصفوفات العلاقات فقط
+          // على وثائق الآخرين (إضافة/إزالة صديق أو متابع) دون باقي الحقول
+          (isSignedIn() &&
+           request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['friends', 'followers', 'following', 'profileLikes']));
 
       // إعدادات الإشعارات والخصوصية - يمكن للمستخدم تحديث إعداداته الخاصة
       match /settings/{all=**} {
@@ -1068,7 +1073,7 @@ service cloud.firestore {
     match /notifications/{userId}/items/{itemId} {
       allow read: if isOwner(userId) || isAdmin();
       allow update, delete: if isOwner(userId) || isAdmin();
-      allow create: if isAdmin();
+      allow create: if isSignedIn();
     }
     match /admin_settings/{id} {
       allow read: if isSignedIn();

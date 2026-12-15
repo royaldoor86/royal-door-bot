@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'mic_modes_sheet.dart';
+import '../../../services/firestore_service.dart';
+import '../../../models/user_model.dart';
 
 class RoomSettingsSheet extends StatefulWidget {
   final String roomId;
@@ -631,7 +633,12 @@ class _RemoveMembersScreenState extends State<_RemoveMembersScreen> {
                       child: Text('لا يوجد أعضاء حالياً',
                           style: TextStyle(color: Colors.black54)));
                 }
-                return ListView.builder(
+                return FutureBuilder<Map<String, UserModel>>(
+                  future: FirestoreService().getPublicUserProfiles(
+                      members.map((d) => d.id).toList()),
+                  builder: (context, profilesSnap) {
+                    final profiles = profilesSnap.data ?? {};
+                    return ListView.builder(
                   padding: const EdgeInsets.all(10),
                   itemCount: members.length,
                   itemBuilder: (context, index) {
@@ -639,18 +646,14 @@ class _RemoveMembersScreenState extends State<_RemoveMembersScreen> {
                     if (uid == FirebaseAuth.instance.currentUser?.uid) {
                       return const SizedBox.shrink();
                     }
-                    return FutureBuilder<DocumentSnapshot>(
-                      future: FirebaseFirestore.instance
-                          .collection('users')
-                          .doc(uid)
-                          .get(),
-                      builder: (context, userSnap) {
-                        if (!userSnap.hasData) {
-                          return const SizedBox(height: 70);
-                        }
-                        final userData =
-                            userSnap.data!.data() as Map<String, dynamic>? ??
-                                {};
+                    {
+                        final p = profiles[uid];
+                        final userData = <String, dynamic>{
+                          'name': p?.name ?? 'مستخدم ملكي',
+                          'profilePic': p?.profilePic ?? '',
+                          'accountLevel': p?.accountLevel ?? 1,
+                          'gender': p?.gender ?? 'ذكر',
+                        };
                         final name = userData['name'] ?? 'مستخدم ملكي';
                         final avatar = userData['profilePic'] ?? '';
                         final level = userData['accountLevel'] ?? 1;
@@ -727,10 +730,11 @@ class _RemoveMembersScreenState extends State<_RemoveMembersScreen> {
                             ),
                           ),
                         );
-                      },
-                    );
-                  },
-                );
+                      }
+                    },
+                  );
+                },
+              );
               },
             ),
           ),
@@ -877,23 +881,24 @@ class _BanListScreenState extends State<_BanListScreen> {
                       child: Text('قائمة الحظر فارغة 🕊️',
                           style: TextStyle(color: Colors.black45)));
                 }
-                return ListView.builder(
+                return FutureBuilder<Map<String, UserModel>>(
+                  future: FirestoreService().getPublicUserProfiles(
+                      bannedDocs.map((d) => d.id).toList()),
+                  builder: (context, profilesSnap) {
+                    final profiles = profilesSnap.data ?? {};
+                    return ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   itemCount: bannedDocs.length,
                   itemBuilder: (context, index) {
                     final uid = bannedDocs[index].id;
-                    return FutureBuilder<DocumentSnapshot>(
-                      future: FirebaseFirestore.instance
-                          .collection('users')
-                          .doc(uid)
-                          .get(),
-                      builder: (context, userSnap) {
-                        if (!userSnap.hasData) {
-                          return const SizedBox(height: 70);
-                        }
-                        final userData =
-                            userSnap.data!.data() as Map<String, dynamic>? ??
-                                {};
+                    {
+                        final p = profiles[uid];
+                        final userData = <String, dynamic>{
+                          'name': p?.name ?? 'مستخدم محظور',
+                          'profilePic': p?.profilePic ?? '',
+                          'accountLevel': p?.accountLevel ?? 0,
+                          'gender': p?.gender ?? 'ذكر',
+                        };
                         final name = userData['name'] ?? 'مستخدم محظور';
                         final avatar = userData['profilePic'] ?? '';
                         final level = userData['accountLevel'] ?? 0;
@@ -955,10 +960,11 @@ class _BanListScreenState extends State<_BanListScreen> {
                             ),
                           ),
                         );
-                      },
-                    );
-                  },
-                );
+                      }
+                    },
+                  );
+                },
+              );
               },
             ),
           ),

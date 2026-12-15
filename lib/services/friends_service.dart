@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import '../models/user_model.dart';
+import 'firestore_service.dart';
 
 /// خدمة إدارة الأصدقاء باستخدام مجموعة friendRequests
 /// Friends service using friendRequests collection
@@ -134,34 +135,40 @@ class FriendsService {
         .where('status', isEqualTo: 'accepted')
         .snapshots()
         .asyncMap((snapshot) async {
-      final friends = <Map<String, dynamic>>[];
-      
+      final friendIds = <String>[];
+      final requestByFriend = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+      final dataByFriend = <String, Map<String, dynamic>>{};
+
       for (var doc in snapshot.docs) {
         final data = doc.data();
         final senderId = data['senderId'] as String;
         final receiverId = data['receiverId'] as String;
-        
-        // تحديد معرف الصديق
         final friendId = senderId == userId ? receiverId : senderId;
-        
-        // جلب بيانات الصديق من users
-        try {
-          final userDoc = await _firestore.collection('users').doc(friendId).get();
-          if (userDoc.exists) {
-            final userData = userDoc.data() as Map<String, dynamic>;
-            friends.add({
-              'id': friendId,
-              'name': userData['name'] ?? userData['displayName'] ?? 'Unknown',
-              'email': userData['email'] ?? '',
-              'photo': userData['photo'] ?? userData['profilePic'] ?? userData['avatar'] ?? '',
-              'fcmToken': userData['fcmToken'] ?? '',
-              'requestId': doc.id,
-              'timestamp': data['timestamp'],
-            });
-          }
-        } catch (e) {
-          debugPrint('Error fetching friend data: $e');
-        }
+        friendIds.add(friendId);
+        requestByFriend[friendId] = doc;
+        dataByFriend[friendId] = data;
+      }
+
+      // جلب البيانات العامة دفعة واحدة عبر Cloud Function
+      // (قراءة docs/users للآخرين مقيّدة بالمالك/الأدمن)
+      final profiles = await FirestoreService()
+          .getPublicUserProfiles(friendIds.toSet().toList());
+
+      final friends = <Map<String, dynamic>>[];
+      for (final friendId in friendIds.toSet()) {
+        final user = profiles[friendId];
+        if (user == null) continue;
+        final data = dataByFriend[friendId] ?? {};
+        friends.add({
+          'id': friendId,
+          'name': user.name.isNotEmpty ? user.name : 'Unknown',
+          'email': '',
+          'photo': user.profilePic,
+          'fcmToken': '',
+          'requestId': requestByFriend[friendId]?.id ?? '',
+          'timestamp': data['timestamp'],
+          'royalId': user.royalId,
+        });
       }
       
       // ترتيب حسب الوقت
@@ -190,31 +197,31 @@ class FriendsService {
         .orderBy('timestamp', descending: true)
         .snapshots()
         .asyncMap((snapshot) async {
+      final senderIds = snapshot.docs
+          .map((doc) => doc.data()['senderId'] as String? ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList();
+      final profiles = await FirestoreService()
+          .getPublicUserProfiles(senderIds);
+
       final requests = <Map<String, dynamic>>[];
-      
       for (var doc in snapshot.docs) {
         final data = doc.data();
         final senderId = data['senderId'] as String;
-        
-        // جلب بيانات المرسل
-        try {
-          final userDoc = await _firestore.collection('users').doc(senderId).get();
-          if (userDoc.exists) {
-            final userData = userDoc.data() as Map<String, dynamic>;
-            requests.add({
-              'id': doc.id,
-              'senderId': senderId,
-              'name': userData['name'] ?? userData['displayName'] ?? 'Unknown',
-              'email': userData['email'] ?? '',
-              'photo': userData['photo'] ?? userData['profilePic'] ?? userData['avatar'] ?? '',
-              'timestamp': data['timestamp'],
-            });
-          }
-        } catch (e) {
-          debugPrint('Error fetching sender data: $e');
-        }
+        final user = profiles[senderId];
+        if (user == null) continue;
+        requests.add({
+          'id': doc.id,
+          'senderId': senderId,
+          'name': user.name.isNotEmpty ? user.name : 'Unknown',
+          'email': '',
+          'photo': user.profilePic,
+          'royalId': user.royalId,
+          'timestamp': data['timestamp'],
+        });
       }
-      
+
       return requests;
     });
   }
@@ -231,31 +238,31 @@ class FriendsService {
         .orderBy('timestamp', descending: true)
         .snapshots()
         .asyncMap((snapshot) async {
+      final receiverIds = snapshot.docs
+          .map((doc) => doc.data()['receiverId'] as String? ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList();
+      final profiles = await FirestoreService()
+          .getPublicUserProfiles(receiverIds);
+
       final requests = <Map<String, dynamic>>[];
-      
       for (var doc in snapshot.docs) {
         final data = doc.data();
         final receiverId = data['receiverId'] as String;
-        
-        // جلب بيانات المستقبل
-        try {
-          final userDoc = await _firestore.collection('users').doc(receiverId).get();
-          if (userDoc.exists) {
-            final userData = userDoc.data() as Map<String, dynamic>;
-            requests.add({
-              'id': doc.id,
-              'receiverId': receiverId,
-              'name': userData['name'] ?? userData['displayName'] ?? 'Unknown',
-              'email': userData['email'] ?? '',
-              'photo': userData['photo'] ?? userData['profilePic'] ?? userData['avatar'] ?? '',
-              'timestamp': data['timestamp'],
-            });
-          }
-        } catch (e) {
-          debugPrint('Error fetching receiver data: $e');
-        }
+        final user = profiles[receiverId];
+        if (user == null) continue;
+        requests.add({
+          'id': doc.id,
+          'receiverId': receiverId,
+          'name': user.name.isNotEmpty ? user.name : 'Unknown',
+          'email': '',
+          'photo': user.profilePic,
+          'royalId': user.royalId,
+          'timestamp': data['timestamp'],
+        });
       }
-      
+
       return requests;
     });
   }

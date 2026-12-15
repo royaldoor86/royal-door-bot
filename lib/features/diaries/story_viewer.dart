@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import '../../models/story_model.dart';
+import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
 import '../../services/privacy_service.dart';
 import '../../models/chat_model.dart';
@@ -888,14 +889,22 @@ class _StoryViewerState extends State<StoryViewer> {
                       fontSize: 16,
                       fontWeight: FontWeight.bold))),
           Expanded(
-            child: ListView.builder(
+            child: FutureBuilder<Map<String, UserModel>>(
+              future: _fs.getPublicUserProfiles(_currentStory.viewers),
+              builder: (context, profilesSnap) {
+                if (profilesSnap.connectionState == ConnectionState.waiting) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: Colors.white54),
+                  );
+                }
+                final profiles = profilesSnap.data ?? {};
+                return ListView.builder(
               itemCount: _currentStory.viewers.length,
-              itemBuilder: (context, i) => StreamBuilder(
-                stream: _fs.streamUserData(_currentStory.viewers[i]),
-                builder: (context, snap) {
-                  if (!snap.hasData) return const SizedBox();
-                  final viewer = snap.data!;
-                  return ListTile(
+              itemBuilder: (context, i) {
+                final viewerId = _currentStory.viewers[i];
+                final viewer = profiles[viewerId];
+                if (viewer == null) return const SizedBox();
+                return ListTile(
                     leading: CircleAvatar(
                       backgroundImage: (viewer.profilePic.isNotEmpty &&
                               Uri.tryParse(viewer.profilePic)
@@ -919,9 +928,10 @@ class _StoryViewerState extends State<StoryViewer> {
                         ? const Icon(Icons.favorite_rounded,
                             color: Colors.redAccent, size: 20)
                         : null,
-                  );
-                },
-              ),
+                );
+              },
+                );
+              },
             ),
           ),
           const SizedBox(height: 20),

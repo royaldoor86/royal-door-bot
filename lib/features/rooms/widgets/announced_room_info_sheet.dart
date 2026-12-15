@@ -21,7 +21,7 @@ class _AnnouncedRoomInfoSheetState extends State<AnnouncedRoomInfoSheet> {
   final FirestoreService _firestoreService = FirestoreService();
 
   DocumentSnapshot? _roomData;
-  DocumentSnapshot? _ownerData;
+  String? _ownerName;
   bool _isLoading = true;
   bool _isFollowing = false;
   bool _isFan = false;
@@ -42,9 +42,11 @@ class _AnnouncedRoomInfoSheetState extends State<AnnouncedRoomInfoSheet> {
 
       final roomData = roomSnap.data() as Map<String, dynamic>;
       final ownerId = roomData['ownerId'];
-      DocumentSnapshot? ownerSnap;
+      String? ownerName;
       if (ownerId != null) {
-        ownerSnap = await _db.collection('users').doc(ownerId).get();
+        // قراءة docs/users للآخرين مقيّدة — الملف العام عبر Cloud Function
+        final ownerUser = await _firestoreService.getPublicUserProfile(ownerId);
+        ownerName = ownerUser?.name;
       }
 
       final userSnap = await _db.collection('users').doc(_currentUserId).get();
@@ -61,7 +63,7 @@ class _AnnouncedRoomInfoSheetState extends State<AnnouncedRoomInfoSheet> {
       if (mounted) {
         setState(() {
           _roomData = roomSnap;
-          _ownerData = ownerSnap;
+          _ownerName = ownerName;
           _isFollowing = followingRooms[widget.roomId] == true;
           _isFan = fanSnap.exists;
           _isLoading = false;
@@ -104,7 +106,7 @@ class _AnnouncedRoomInfoSheetState extends State<AnnouncedRoomInfoSheet> {
     }
 
     final room = _roomData!.data() as Map<String, dynamic>;
-    final owner = _ownerData?.data() as Map<String, dynamic>?;
+
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -134,8 +136,8 @@ class _AnnouncedRoomInfoSheetState extends State<AnnouncedRoomInfoSheet> {
                   color: Colors.white,
                   fontSize: 20,
                   fontWeight: FontWeight.bold)),
-          if (owner != null)
-            Text('بواسطة: ${owner['name'] ?? ''}',
+          if (_ownerName != null)
+            Text('بواسطة: ${_ownerName ?? ''}',
                 style: const TextStyle(color: Colors.white70, fontSize: 14)),
           const SizedBox(height: 8),
           Text(

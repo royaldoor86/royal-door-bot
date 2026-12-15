@@ -1689,11 +1689,9 @@ class _FamilyPageState extends State<FamilyPage>
                           subtitle: family.creatorId.isEmpty
                               ? const Text('مستخدم غير معروف',
                                   style: TextStyle(color: Colors.white70))
-                              : StreamBuilder<DocumentSnapshot>(
-                                  stream: _db
-                                      .collection('users')
-                                      .doc(family.creatorId)
-                                      .snapshots(),
+                              : StreamBuilder<UserModel>(
+                                  stream: FirestoreService()
+                                      .streamPublicUserData(family.creatorId),
                                   builder: (context, userSnap) {
                                     if (userSnap.connectionState ==
                                         ConnectionState.waiting) {
@@ -1701,17 +1699,16 @@ class _FamilyPageState extends State<FamilyPage>
                                           style:
                                               TextStyle(color: Colors.white24));
                                     }
-                                    if (userSnap.hasError ||
-                                        !userSnap.hasData ||
-                                        !userSnap.data!.exists) {
+                                    final creatorUser = userSnap.data;
+                                    if (creatorUser == null) {
                                       return const Text('مستخدم غير معروف',
                                           style:
                                               TextStyle(color: Colors.white70));
                                     }
-                                    final data = userSnap.data!.data()
-                                        as Map<String, dynamic>?;
                                     final String name =
-                                        data?['name'] ?? 'بدون اسم';
+                                        creatorUser.name.isNotEmpty
+                                            ? creatorUser.name
+                                            : 'بدون اسم';
                                     return Text(name,
                                         style: const TextStyle(
                                             color: Colors.white70));
@@ -1764,22 +1761,16 @@ class _FamilyPageState extends State<FamilyPage>
               return const SizedBox.shrink();
             }
             final docs = snapshot.data!.docs;
-            // جلب جميع بيانات المستخدمين دفعة واحدة لتجنب الرعشة
-            return FutureBuilder<List<Map<String, dynamic>>>(
-              future: Future.wait(docs.map((doc) async {
-                final memberData = doc.data() as Map<String, dynamic>;
-                final uid = memberData['uid'];
-                final userDoc = await _db.collection('users').doc(uid).get();
-                final userData = userDoc.data();
-                return {
-                  'uid': uid,
-                  'name': userData?['name'] ?? userData?['displayName'] ?? uid,
-                  'photoUrl': userData?['photoUrl'] ?? userData?['avatarUrl'],
-                  'contribution': memberData['totalContribution'] ?? 0,
-                };
-              })),
-              builder: (context, usersSnapshot) {
-                if (!usersSnapshot.hasData) {
+            // جلب جميع بيانات المستخدمين دفعة واحدة عبر Cloud Function
+            // (قراءة docs/users للآخرين مقيّدة بالمالك/الأدمن)
+            return FutureBuilder<Map<String, UserModel>>(
+              future: FirestoreService().getPublicUserProfiles(docs
+                  .map((doc) =>
+                      (doc.data() as Map<String, dynamic>)['uid'] as String? ??
+                      doc.id)
+                  .toList()),
+              builder: (context, profilesSnap) {
+                if (!profilesSnap.hasData) {
                   return const SizedBox(
                       height: 60,
                       child: Center(
@@ -1789,7 +1780,18 @@ class _FamilyPageState extends State<FamilyPage>
                               child:
                                   CircularProgressIndicator(strokeWidth: 2))));
                 }
-                final usersData = usersSnapshot.data!;
+                final profiles = profilesSnap.data!;
+                final usersData = docs.map((doc) {
+                  final memberData = doc.data() as Map<String, dynamic>;
+                  final uid = memberData['uid'];
+                  final p = profiles[uid];
+                  return {
+                    'uid': uid,
+                    'name': p?.name ?? uid,
+                    'photoUrl': p?.profilePic,
+                    'contribution': memberData['totalContribution'] ?? 0,
+                  };
+                }).toList();
                 return ListView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
@@ -1927,15 +1929,42 @@ class _FamilyPageState extends State<FamilyPage>
   }
 
   Widget _buildMembersList(FamilyModel family, UserModel currentUser) =>
-      StreamBuilder<QuerySnapshot>(
+      StreamBuilder<List<Map<String, dynamic>>>(
+        // قراءة users.where(membida) مقيّدة — نجلب الأعضاء من members subcollection
+        // (قراءة عامة) ثم ندمج ملفاتهم العامة عبر Cloud Function
         stream: _db
-            .collection('users')
-            .where('familyId', isEqualTo: family.id)
-            .snapshots(),
+            .collection('families')
+            .doc(family.id)
+            .collection('members')
+            .snapshots()
+            .asyncMap((snap) async {
+          final memberDocs = snap.docs;
+          final uids = memberDocs
+              .map((d) => (d.data()['uid'] as String?) ?? d.id)
+              .toList();
+          final profiles = await FirestoreService()
+              .getPublicUserProfiles(uids);
+          return memberDocs.map((d) {
+            final m = Map<String, dynamic>.from(d.data());
+            final uid = (m['uid'] as String?) ?? d.id;
+            final p = profiles[uid];
+            return {
+              ...m,
+              'uid': uid,
+              'name': p?.name ?? m['name'],
+              'displayName': p?.name ?? m['displayName'],
+              'profilePic': p?.profilePic ?? m['profilePic'],
+              'photo': p?.profilePic ?? m['photo'],
+              'isActive': p?.isOnline ?? false,
+              'familyRole': m['role'] ?? m['familyRole'],
+            };
+          }).toList();
+        }),
         builder: (context, snap) {
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
+          final members = snap.data!;
           return GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -1945,16 +1974,16 @@ class _FamilyPageState extends State<FamilyPage>
               mainAxisSpacing: 10,
               childAspectRatio: 0.75,
             ),
-            itemCount: snap.data!.docs.length,
+            itemCount: members.length,
             itemBuilder: (context, i) {
-              final m = snap.data!.docs[i].data() as Map<String, dynamic>;
+              final m = members[i];
               return _MemberGridItem(
                 memberData: m,
                 familyId: family.id,
                 creatorId: family.creatorId,
                 currentUser: currentUser,
                 onTap: () {
-                  final String? targetUid = m['uid'] ?? snap.data!.docs[i].id;
+                  final String? targetUid = m['uid']?.toString();
                   if (targetUid != null) {
                     Navigator.push(
                       context,

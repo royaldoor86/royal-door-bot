@@ -53,6 +53,10 @@ class _GroupChatPageState extends State<GroupChatPage>
   String _searchQuery = "";
   bool _isSearching = false;
   late ChatRoomModel _currentRoom;
+
+  // كاش ملفات المرسلين العامة (القراءة المباشرة مقيّدة بالمالك/الأدمن)
+  final Map<String, UserModel> _senderProfileCache = {};
+  final Set<String> _senderProfileLoading = {};
   String? _playingAudioUrl;
   Duration _audioPosition = Duration.zero;
   VideoPlayerController? _pipController;
@@ -556,6 +560,32 @@ class _GroupChatPageState extends State<GroupChatPage>
     );
   }
 
+  /// يجلب ملفات المرسلين العامة دفعة واحدة عند ظهور مرسلين جدد
+  void _ensureSenderProfiles(List<MessageModel> messages) {
+    final missing = messages
+        .map((m) => m.senderId)
+        .where((id) =>
+            id.isNotEmpty &&
+            id != _currentUserId &&
+            !_senderProfileCache.containsKey(id) &&
+            !_senderProfileLoading.contains(id))
+        .toSet()
+        .toList();
+    if (missing.isEmpty) return;
+    for (final id in missing) {
+      _senderProfileLoading.add(id);
+    }
+    _firestoreService.getPublicUserProfiles(missing).then((profiles) {
+      if (!mounted) return;
+      setState(() {
+        _senderProfileCache.addAll(profiles);
+        _senderProfileLoading.removeAll(missing);
+      });
+    }).catchError((_) {
+      if (mounted) _senderProfileLoading.removeAll(missing);
+    });
+  }
+
   Widget _buildMessagesList() {
     return StreamBuilder<List<MessageModel>>(
       stream: _firestoreService.streamMessages(_currentRoom.id,
@@ -570,6 +600,7 @@ class _GroupChatPageState extends State<GroupChatPage>
           messages =
               messages.where((m) => m.text.contains(_searchQuery)).toList();
         }
+        _ensureSenderProfiles(messages);
 
         return ListView.builder(
           controller: _scrollController,
@@ -579,29 +610,17 @@ class _GroupChatPageState extends State<GroupChatPage>
           itemBuilder: (context, index) {
             final message = messages[index];
             final isMe = message.senderId == _currentUserId;
+            final senderProfile = _senderProfileCache[message.senderId];
+            final avatar = senderProfile?.profilePic;
+            final name = senderProfile?.name;
+            final chatBubble = senderProfile?.chatBubble;
 
             return FutureBuilder<DocumentSnapshot>(
               future: FirebaseFirestore.instance
                   .collection('users')
-                  .doc(message.senderId)
+                  .doc(_currentUserId)
                   .get(),
-              builder: (context, userSnap) {
-                String? avatar;
-                String? name;
-                String? chatBubble;
-                if (userSnap.hasData && userSnap.data!.exists) {
-                  final data = userSnap.data!.data() as Map<String, dynamic>?;
-                  avatar = data?['profilePic'];
-                  name = data?['name'];
-                  chatBubble = data?['chatBubble'];
-                }
-
-                return FutureBuilder<DocumentSnapshot>(
-                  future: FirebaseFirestore.instance
-                      .collection('users')
-                      .doc(_currentUserId)
-                      .get(),
-                  builder: (context, currentUserSnap) {
+              builder: (context, currentUserSnap) {
                     String? myChatBubble;
                     if (currentUserSnap.hasData &&
                         currentUserSnap.data!.exists) {
@@ -657,8 +676,6 @@ class _GroupChatPageState extends State<GroupChatPage>
                           ? _audioPosition
                           : null,
                     );
-                  },
-                );
               },
             );
           },
@@ -1153,7 +1170,7 @@ class _GroupInfoSheet extends StatelessWidget {
   Widget _buildMemberTile(String uid, bool canManage) {
     bool isMemberAdmin = room.admins?.contains(uid) ?? false;
     return StreamBuilder<UserModel>(
-      stream: firestoreService.streamUserData(uid),
+      stream: firestoreService.streamPublicUserData(uid),
       builder: (context, snap) {
         if (!snap.hasData) return const SizedBox.shrink();
         final user = snap.data!;

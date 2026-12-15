@@ -20,6 +20,7 @@ class UserModel {
   final String zodiac;
   final String phoneNumber;
   final List<String> friends;
+  final List<String> profileLikes;
   final List<String> following;
   final List<String> followers;
   final List<String> blockedUsers;
@@ -133,6 +134,7 @@ class UserModel {
     this.zodiac = '',
     this.phoneNumber = '',
     this.friends = const [],
+    this.profileLikes = const [],
     this.following = const [],
     this.followers = const [],
     this.blockedUsers = const [],
@@ -230,6 +232,7 @@ class UserModel {
       zodiac: data['zodiac'] ?? '',
       phoneNumber: data['phoneNumber'] ?? '',
       friends: (data['friends'] as List?)?.whereType<String>().toList() ?? [],
+      profileLikes: (data['profileLikes'] as List?)?.whereType<String>().toList() ?? [],
       following:
           (data['following'] as List?)?.whereType<String>().toList() ?? [],
       followers:
@@ -352,6 +355,7 @@ class UserModel {
       'zodiac': zodiac,
       'phoneNumber': phoneNumber,
       'friends': friends,
+      'profileLikes': profileLikes,
       'following': following,
       'followers': followers,
       'blockedUsers': blockedUsers,

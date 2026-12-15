@@ -388,9 +388,9 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
       for (var doc in membersSnap.docs) {
         if (doc.id == FirebaseAuth.instance.currentUser?.uid) continue;
         final notifRef = FirebaseFirestore.instance
-            .collection('users')
-            .doc(doc.id)
             .collection('notifications')
+            .doc(doc.id)
+            .collection('items')
             .doc();
         batch.set(notifRef, {
           'type': 'room_call',

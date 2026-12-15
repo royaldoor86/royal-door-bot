@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../../services/privilege_service.dart';
+import '../../../../services/firestore_service.dart';
 
 class MuteUserSheet extends StatelessWidget {
   final String roomId;
@@ -40,10 +41,11 @@ class MuteUserSheet extends StatelessWidget {
               try {
                 final me = FirebaseAuth.instance.currentUser?.uid ?? '';
                 if (me.isNotEmpty && me != userId) {
-                  final target = await FirebaseFirestore.instance
-                      .collection('users').doc(userId).get();
+                  // قراءة docs/users للآخرين مقيّدة — الملف العام عبر Cloud Function
+                  final targetData = await FirestoreService()
+                      .getPublicUserProfileData(userId);
                   if (PrivilegeService.hasPrivilegeInData(
-                      target.data() ?? <String, dynamic>{}, 'anti_mute')) {
+                      targetData ?? <String, dynamic>{}, 'anti_mute')) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
                         content: Text('هذا المستخدم محمي بامتياز منع الحظر 🛡️'),

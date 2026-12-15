@@ -327,8 +327,10 @@ class _PostCardState extends State<PostCard> {
 
   void _navigateToUser(String uid) async {
     try {
-      final user = await _firestoreService.streamUserData(uid).first;
-      if (mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => UserDetailsViewPage(user: user)));
+      final user = await _firestoreService.getPublicUserProfile(uid);
+      if (user != null && mounted) {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => UserDetailsViewPage(user: user)));
+      }
     } catch (e) {
       debugPrint('Error navigating to user: $e');
     }

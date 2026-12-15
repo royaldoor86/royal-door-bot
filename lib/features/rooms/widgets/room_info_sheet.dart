@@ -4,10 +4,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../services/storage_service.dart';
+import '../../../services/firestore_service.dart';
 import 'room_level_details_page.dart';
 import '../../../app_theme.dart';
 import '../../diaries/widgets/post_card.dart';
 import '../../../models/post_model.dart';
+import '../../../models/user_model.dart';
 
 class RoomInfoSheet extends StatefulWidget {
   final String roomId;
@@ -744,7 +746,13 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
               child: Text("لا يوجد أعضاء في النادي حالياً",
                   style: TextStyle(color: Colors.white38)));
         }
-        return ListView.builder(
+        // جلب ملفات الأعضاء العامة دفعة واحدة (قراءة users للآخرين مقيّدة)
+        return FutureBuilder<Map<String, UserModel>>(
+          future: FirestoreService().getPublicUserProfiles(
+              members.map((d) => d.id).toList()),
+          builder: (context, profilesSnap) {
+            final profiles = profilesSnap.data ?? {};
+            return ListView.builder(
           padding: const EdgeInsets.all(10),
           itemCount: members.length,
           itemBuilder: (context, index) {
@@ -752,16 +760,11 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
             final uid = members[index].id;
             final role = memberData['role'] ?? 'member';
             final int? mNumber = memberData['memberNumber'];
+            final memberProfile = profiles[uid];
 
-            return FutureBuilder<DocumentSnapshot>(
-              future: _db.collection('users').doc(uid).get(),
-              builder: (context, userSnap) {
-                if (!userSnap.hasData) return const SizedBox(height: 70);
-                final userData =
-                    userSnap.data!.data() as Map<String, dynamic>? ?? {};
-                return Material(
-                  color: Colors.transparent,
-                  child: Container(
+            return Material(
+              color: Colors.transparent,
+              child: Container(
                     margin: const EdgeInsets.only(bottom: 10),
                     decoration: BoxDecoration(
                         color: const Color(0xFF11212D),
@@ -769,16 +772,16 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
                     child: ListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
                       leading: CircleAvatar(
-                          backgroundImage: userData['profilePic'] != null
-                              ? NetworkImage(userData['profilePic'])
+                          backgroundImage: (memberProfile?.profilePic.isNotEmpty ?? false)
+                              ? NetworkImage(memberProfile!.profilePic)
                               : null,
                           backgroundColor: Colors.grey[800],
-                          child: userData['profilePic'] == null
+                          child: (memberProfile?.profilePic.isEmpty ?? true)
                               ? const Icon(Icons.person, color: Colors.white)
                               : null),
                       title: Row(children: [
                         Flexible(
-                          child: Text(userData['name'] ?? 'مستخدم ملكي',
+                          child: Text(memberProfile?.name ?? 'مستخدم ملكي',
                               style: const TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.bold,

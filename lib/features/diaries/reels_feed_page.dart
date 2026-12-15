@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../app_theme.dart';
 import '../../models/reel_model.dart';
+import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
 import '../profile/user_details_view_page.dart';
 import 'create_reel_page.dart';
@@ -340,29 +341,32 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                           child: Text('لا يوجد مشاهدون بعد',
                               style: TextStyle(color: Colors.white38)),
                         )
-                      : ListView.builder(
+                      : FutureBuilder<Map<String, UserModel>>(
+                          future: widget.firestore.getPublicUserProfiles(
+                              reel.viewers),
+                          builder: (context, profilesSnap) {
+                            if (profilesSnap.connectionState ==
+                                ConnectionState.waiting) {
+                              return const Center(
+                                child: SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppTheme.royalGold,
+                                  ),
+                                ),
+                              );
+                            }
+                            final profiles = profilesSnap.data ?? {};
+                            return ListView.builder(
                           itemCount: reel.viewers.length,
                           itemBuilder: (context, i) {
                             final viewerId = reel.viewers[i];
-                            return StreamBuilder(
-                              stream: widget.firestore.streamUserData(viewerId),
-                              builder: (context, snap) {
-                                if (!snap.hasData) {
-                                  return const SizedBox(
-                                    height: 56,
-                                    child: Center(
-                                      child: SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: AppTheme.royalGold,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }
-                                final viewer = snap.data!;
+                            final viewer = profiles[viewerId];
+                            if (viewer == null) {
+                              return const SizedBox(height: 56);
+                            }
                                 final hasPic = viewer.profilePic.isNotEmpty &&
                                     (Uri.tryParse(viewer.profilePic)
                                             ?.host
@@ -407,7 +411,7 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                                           );
                                         },
                                 );
-                              },
+                          },
                             );
                           },
                         ),
@@ -654,7 +658,8 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                       onTap: () async {
                         try {
                           final navigator = Navigator.of(context);
-                          final user = await widget.firestore.streamUserData(reel.authorId).first;
+                          final user = await widget.firestore.getPublicUserProfile(reel.authorId);
+                          if (user == null) return;
                           navigator.push(
                             MaterialPageRoute(builder: (_) => UserDetailsViewPage(user: user)),
                           );

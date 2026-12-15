@@ -94,7 +94,8 @@ Future<void> _initializeBackendServices() async {
     if (kReleaseMode) {
       try {
         if (kIsWeb) {
-          final siteKey = dotenv.env['RECAPTCHA_SITE_KEY']?.trim();
+          final siteKey = dotenv.env['RECAPTCHA_SITE_KEY']?.trim() ??
+              dotenv.env['RECAPTCHA_V3_SITE_KEY']?.trim();
           if (siteKey != null && siteKey.isNotEmpty && siteKey != 'YOUR_SITE_KEY') {
             await FirebaseAppCheck.instance.activate(
               webProvider: ReCaptchaV3Provider(siteKey),

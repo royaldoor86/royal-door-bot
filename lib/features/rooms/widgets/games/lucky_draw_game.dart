@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:ui';
 import '../../../../theme/design_tokens.dart';
+import '../../../../services/firestore_service.dart';
 
 class LuckyDrawGame extends StatefulWidget {
   final String roomId;
@@ -309,8 +310,9 @@ class _LuckyDrawGameState extends State<LuckyDrawGame> with SingleTickerProvider
     }
 
     final winnerId = participants[Random().nextInt(participants.length)];
-    final userSnap = await FirebaseFirestore.instance.collection('users').doc(winnerId).get();
-    final winnerName = userSnap.data()?['name'] ?? 'مستخدم';
+    // قراءة docs/users للآخرين مقيّدة — الملف العام عبر Cloud Function
+    final winnerUser = await FirestoreService().getPublicUserProfile(winnerId);
+    final winnerName = winnerUser?.name ?? 'مستخدم';
 
     await FirebaseFirestore.instance.collection('rooms').doc(widget.roomId).update({
       'activeGame.status': 'ended',

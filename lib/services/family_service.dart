@@ -803,13 +803,19 @@ class FamilyService {
   }
 
   Future<void> addMemberByShortId(String familyId, String shortId) async {
-    final userQuery = await _db
-        .collection('users')
-        .where('shortId', isEqualTo: shortId)
-        .limit(1)
-        .get();
-    if (userQuery.docs.isEmpty) throw 'المستخدم غير موجود';
-    await acceptJoinRequest(familyId, userQuery.docs.first.id);
+    // البحث المباشر في users مقيّد — نستخدم searchUserByRoyalId (يطابق royalId/shortId)
+    final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('searchUserByRoyalId')
+        .call({'query': shortId.trim()});
+    final data = result.data;
+    String? targetUid;
+    if (data is Map && data['uid'] is String) {
+      targetUid = data['uid'] as String;
+    }
+    if (targetUid == null || targetUid.isEmpty) {
+      throw 'المستخدم غير موجود';
+    }
+    await acceptJoinRequest(familyId, targetUid);
   }
 
   Stream<List<FamilyModel>> searchFamilies(String query) {
@@ -1871,9 +1877,9 @@ class FamilyService {
 
     // إرسال إشعار للقائد
     await _db
-        .collection('users')
-        .doc(leaderId)
         .collection('notifications')
+        .doc(leaderId)
+        .collection('items')
         .add({
       'title': '🎉 ترقية العائلة!',
       'body':
@@ -1901,9 +1907,9 @@ class FamilyService {
       if (memberId == leaderId) continue; // تم إرسال إشعار للقائد بالفعل
 
       await _db
-          .collection('users')
-          .doc(memberId)
           .collection('notifications')
+          .doc(memberId)
+          .collection('items')
           .add({
         'title': '🎉 ترقية العائلة!',
         'body':
@@ -5383,17 +5389,42 @@ class FamilyService {
     if (!familySnap.exists) return {};
 
     final family = familySnap.data()!;
+    // قراءة users.where(familyId) مقيّدة — نستخدم members subcollection (قراءة عامة)
+    // ثم نجلب الملفات العامة عبر Cloud Function
     final membersSnap = await _db
-        .collection('users')
-        .where('familyId', isEqualTo: familyId)
+        .collection('families')
+        .doc(familyId)
+        .collection('members')
         .get();
 
-    final members = membersSnap.docs;
+    final memberUids = membersSnap.docs
+        .map((d) => (d.data()['uid'] as String?) ?? d.id)
+        .toList();
+    final profiles = <String, Map<String, dynamic>>{};
+    if (memberUids.isNotEmpty && _auth.currentUser != null) {
+      try {
+        final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+            .httpsCallable('getPublicUserProfiles');
+        for (var i = 0; i < memberUids.length; i += 50) {
+          final chunk = memberUids.sublist(
+              i, i + 50 > memberUids.length ? memberUids.length : i + 50);
+          final res = await callable.call({'uids': chunk});
+          final data = res.data;
+          if (data is Map && data['profiles'] is Map) {
+            (data['profiles'] as Map).forEach((k, v) {
+              if (v is Map) profiles[k.toString()] = Map<String, dynamic>.from(v);
+            });
+          }
+        }
+      } catch (_) {}
+    }
+
+    final members = memberUids;
     final totalMembers = members.length;
     final totalExp = members.fold<int>(0,
-        (total, doc) => total + (doc.data()['totalExp'] as num? ?? 0).toInt());
+        (total, uid) => total + ((profiles[uid]?['totalExp'] as num?)?.toInt() ?? 0));
     final totalGems = members.fold<int>(
-        0, (total, doc) => total + (doc.data()['points'] as num? ?? 0).toInt());
+        0, (total, uid) => total + ((profiles[uid]?['points'] as num?)?.toInt() ?? 0));
 
     // حساب النشاط الشهري
     final now = DateTime.now();
