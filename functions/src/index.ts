@@ -902,8 +902,10 @@ export const searchUserByRoyalId = functions.region("us-central1").https.onCall(
 
   if (!match) {
     // بعض الحسابات القديمة قد تخزّن الآيدي كرقم وليس نصاً —
-    // نجرب المطابقة الرقمية أيضاً عند إدخال أرقام فقط
-    const numericValue = /^\d+$/.test(normalizedQuery) ? Number(normalizedQuery) : null;
+    // نجرب المطابقة الرقمية أيضاً (تشمل الأعداد العشرية مثل 1.2)
+    const numericValue = /^-?\d+(\.\d+)?$/.test(normalizedQuery)
+      ? Number(normalizedQuery)
+      : null;
     const strippedQuery = normalizedQuery.replace(/[\s\-–—_.]/g, "");
     const identifiers = new Set<string>([
       normalizedQuery,
@@ -1001,7 +1003,9 @@ export const searchUserByRoyalId = functions.region("us-central1").https.onCall(
     }
   }
 
-  if (user.isBanned === true || user.banned === true || user.isActive === false) return null;
+  // نُخفي المحظورين فقط — الحسابات غير النشطة تبقى قابلة للعثور
+  // (المستخدم قد يكون صديقاً قديماً بحساب موقوف مؤقتاً)
+  if (user.isBanned === true || user.banned === true) return null;
 
   const requesterSnapshot = await db.collection("users").doc(context.auth.uid).get();
   const requesterBlocked = Array.isArray(requesterSnapshot.data()?.blockedUsers)
