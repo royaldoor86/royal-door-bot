@@ -91,13 +91,16 @@ class _ChatsPageState extends State<ChatsPage>
 
   void _onSearchChanged(String value) {
     _searchDebounce?.cancel();
+    // البحث التلقائي من 4 خانات فأكثر فقط — حتى لا ينقلك
+    // حرف واحد إلى ملف شخصي خاطئ أثناء الكتابة
     if (value.trim().length < 4) return;
     _searchDebounce = Timer(const Duration(milliseconds: 800), _searchAndShowProfile);
   }
 
   Future<void> _searchAndShowProfile() async {
     final royalId = _searchController.text.trim();
-    if (royalId.isEmpty || royalId.length < 4 || _isSearching) return;
+    // البحث اليدوي (زر/إدخال) يقبل أي طول — حتى آيدي من حرف واحد
+    if (royalId.isEmpty || _isSearching) return;
     _searchDebounce?.cancel();
     setState(() => _isSearching = true);
     try {

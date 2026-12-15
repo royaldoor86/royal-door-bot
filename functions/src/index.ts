@@ -953,8 +953,54 @@ export const searchUserByRoyalId = functions.region("us-central1").https.onCall(
     }
   }
 
+  // بعض الحسابات القديمة لا تملك royalId/shortId — التطبيق يعرض
+  // أول 8 خانات من uid كآيدي، لذا نبحث بالبادئة على معرف المستند
+  if (!match && normalizedQuery.length >= 4) {
+    const byDocIdPrefix = await db.collection("users")
+      .where(
+        admin.firestore.FieldPath.documentId(),
+        ">=",
+        normalizedQuery,
+      )
+      .where(
+        admin.firestore.FieldPath.documentId(),
+        "<=",
+        `${normalizedQuery}\uf8ff`,
+      )
+      .limit(5)
+      .get();
+    if (!byDocIdPrefix.empty) {
+      match = byDocIdPrefix.docs.find((d) => d.id === normalizedQuery)
+        ?? byDocIdPrefix.docs[0];
+    }
+  }
+
   if (!match) return null;
   const user = match.data() || {};
+
+  // حسابات قديمة بلا آيدي ملكي — نولّد واحداً ونخزنه نهائياً
+  // (هذا ما كان يجعل التطبيق يعرض بادئة uid كآيدي وهمي)
+  if (user.royalId == null && user.shortId == null) {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const candidate = (10000000 + Math.floor(Math.random() * 90000000)).toString();
+      const [clashRoyal, clashShort] = await Promise.all([
+        db.collection("users").where("royalId", "==", candidate).limit(1).get(),
+        db.collection("users").where("shortId", "==", candidate).limit(1).get(),
+      ]);
+      if (clashRoyal.empty && clashShort.empty) {
+        await match.ref.set({
+          royalId: candidate,
+          shortId: candidate,
+          royalIdAssignedAt: admin.firestore.FieldValue.serverTimestamp(),
+          royalIdAssignmentType: "auto_backfill",
+        }, {merge: true});
+        user.royalId = candidate;
+        user.shortId = candidate;
+        break;
+      }
+    }
+  }
+
   if (user.isBanned === true || user.banned === true || user.isActive === false) return null;
 
   const requesterSnapshot = await db.collection("users").doc(context.auth.uid).get();
@@ -965,7 +1011,8 @@ export const searchUserByRoyalId = functions.region("us-central1").https.onCall(
   if (requesterBlocked.includes(match.id) || targetBlocked.includes(context.auth.uid)) return null;
 
   const profile = buildPublicProfile(match.id, user, context.auth.uid, requesterBlocked);
-  if (user.isPrivate === true && profile.isFriend !== true) return null;
+  // نُرجع الملف حتى لو كان خاصاً — isPrivate يبقى مرفوعاً
+  // لتتعامل الواجهة معه (إخفاء المحتوى لا إخفاء الوجود)
   if (profile.isFriend === true) profile.isPrivate = false;
 
   return {uid: match.id, profile};
