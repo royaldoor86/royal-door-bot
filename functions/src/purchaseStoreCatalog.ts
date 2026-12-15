@@ -187,8 +187,29 @@ export const purchaseCatalogItem = functions
       const typeMap: Record<string, string> = {
         titles: "title", frames: "frame", bubbles: "chat_bubble",
       };
+      let invType = typeMap[collection] ?? collection;
+      let itemKey = "";
+      if (collection === "profile_gifs") {
+        // زخارف البروفايل: النوع = kind (elite_frame|military_frame|...)
+        const kind = String(d.kind ?? "");
+        const kinds = new Set([
+          "elite_frame", "military_frame",
+          "animated_profile", "profile_deco",
+        ]);
+        if (!kinds.has(kind)) {
+          throw new functions.https.HttpsError(
+            "failed-precondition", "نوع الزخرفة غير صالح");
+        }
+        invType = kind;
+        itemKey = String(d.imageUrl ?? d.url ?? "");
+        if (!itemKey) {
+          throw new functions.https.HttpsError(
+            "failed-precondition", "رابط الزخرفة غير موجود");
+        }
+      }
       tx.set(inventoryRef, {
-        type: typeMap[collection] ?? collection,
+        type: invType,
+        ...(itemKey.length > 0 ? {itemKey} : {}),
         itemId,
         titleId: collection === "titles" ? itemId : null,
         name: d.name ?? "عنصر ملكي",

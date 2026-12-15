@@ -47,7 +47,7 @@ class _StorePageState extends State<StorePage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 10, vsync: this);
+    _tabController = TabController(length: 11, vsync: this);
     _idCategoryTabController =
         TabController(length: _idCategories.length, vsync: this);
     _idCategoryTabController.addListener(() {
@@ -108,6 +108,7 @@ class _StorePageState extends State<StorePage>
                             Tab(text: 'موضوعات الغرف'),
                             Tab(text: 'تثبيت الغرف'),
                             Tab(text: 'المايك والفقاعات والمقاعد'),
+                            Tab(text: 'زخارف البروفايل'),
                           ],
                         ),
                       ),
@@ -155,6 +156,10 @@ class _StorePageState extends State<StorePage>
                           Padding(
                             padding: const EdgeInsets.only(bottom: 80),
                             child: RoyalVoiceStoreTab(userData: userData),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 80),
+                            child: _buildProfileGifsSection(userData),
                           ),
                         ],
                       ),
@@ -1204,6 +1209,301 @@ class _StorePageState extends State<StorePage>
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text('تعذر شراء اللقب: $error'),
             backgroundColor: Colors.red));
+      }
+    }
+  }
+
+  /// قسم زخارف البروفايل المتحركة (GIF) — مجموعة profile_gifs
+  /// تُصنّف حسب kind: elite_frame | military_frame | animated_profile | profile_deco
+  Widget _buildProfileGifsSection(UserModel? userData) {
+    const kindLabels = {
+      'elite_frame': 'إطار النخبة',
+      'military_frame': 'الإطار العسكري',
+      'animated_profile': 'بروفايل متحرك',
+      'profile_deco': 'زخارف البروفايل',
+    };
+    final uid = userData?.uid ?? FirebaseAuth.instance.currentUser?.uid ?? '';
+    return StreamBuilder<QuerySnapshot>(
+      stream: _db.collection('profile_gifs').snapshots(),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(
+              child: CircularProgressIndicator(color: Colors.amber));
+        }
+        if (snap.hasError) return _buildErrorState();
+        final docs = (snap.data?.docs ?? [])
+            .where((d) => (d.data() as Map<String, dynamic>)['isActive'] != false)
+            .toList();
+        if (docs.isEmpty) {
+          return _buildEmptyState('لا توجد زخارف متاحة حالياً');
+        }
+        // مفاتيح الملكية: type|itemKey أو type|imageUrl
+        return StreamBuilder<QuerySnapshot>(
+          stream: _db
+              .collection('users')
+              .doc(uid)
+              .collection('inventory')
+              .where('type', whereIn: kindLabels.keys.toList())
+              .snapshots(),
+          builder: (context, invSnap) {
+            final owned = <String>{};
+            for (final d in invSnap.data?.docs ?? []) {
+              final m = d.data() as Map<String, dynamic>;
+              final t = (m['type'] ?? '').toString();
+              final k = (m['itemKey'] ?? m['imageUrl'] ?? '').toString();
+              if (k.isNotEmpty) owned.add('$t|$k');
+            }
+            // تجميع حسب النوع
+            final byKind = <String, List<QueryDocumentSnapshot>>{};
+            for (final d in docs) {
+              final kind =
+                  ((d.data() as Map<String, dynamic>)['kind'] ?? '')
+                      .toString();
+              if (!kindLabels.containsKey(kind)) continue;
+              byKind.putIfAbsent(kind, () => []).add(d);
+            }
+            return ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                for (final entry in kindLabels.entries) ...[
+                  if ((byKind[entry.key] ?? []).isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 8),
+                      child: Text(entry.value,
+                          style: const TextStyle(
+                              color: DesignTokens.primaryGold,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        childAspectRatio: 0.72,
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 10,
+                      ),
+                      itemCount: byKind[entry.key]!.length,
+                      itemBuilder: (context, i) => _buildProfileGifCard(
+                          byKind[entry.key]![i], entry.key, owned),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                ],
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildProfileGifCard(QueryDocumentSnapshot doc, String kind,
+      Set<String> owned) {
+    final d = doc.data() as Map<String, dynamic>;
+    final name = (d['name'] ?? 'زخرفة').toString();
+    final imageUrl =
+        (d['imageUrl'] ?? d['url'] ?? '').toString();
+    final price = (d['price'] ?? d['coinsPrice'] ?? 0).toInt();
+    final isOwned = owned.contains('$kind|$imageUrl');
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => _showProfileGifPreview(doc, kind, isOwned),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.04),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (imageUrl.isNotEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: CachedNetworkImage(
+                  imageUrl: imageUrl,
+                  width: 64,
+                  height: 64,
+                  fit: BoxFit.cover,
+                  placeholder: (_, __) => const SizedBox(
+                      width: 64,
+                      height: 64,
+                      child: Center(
+                          child: CircularProgressIndicator(
+                              color: Colors.amber, strokeWidth: 2))),
+                  errorWidget: (_, __, ___) => const Icon(
+                      Icons.broken_image_outlined,
+                      color: Colors.white24,
+                      size: 40),
+                ),
+              )
+            else
+              const Icon(Icons.emoji_events_outlined,
+                  color: Colors.white24, size: 40),
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Text(name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(height: 2),
+            Text('$price نقطة',
+                style: const TextStyle(
+                    color: DesignTokens.primaryGold,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: RoyalButton(
+                  height: 26,
+                  fontSize: 10,
+                  onPressed: isOwned
+                      ? null
+                      : () => _purchaseProfileGif(doc, kind),
+                  label: isOwned ? 'مملوك ✅' : 'شراء',
+                  gradient: isOwned
+                      ? [
+                          DesignTokens.semanticDisabled,
+                          DesignTokens.semanticDisabled
+                              .withValues(alpha: 0.6)
+                        ]
+                      : null,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showProfileGifPreview(
+      QueryDocumentSnapshot doc, String kind, bool isOwned) {
+    final d = doc.data() as Map<String, dynamic>;
+    final name = (d['name'] ?? 'زخرفة').toString();
+    final imageUrl = (d['imageUrl'] ?? d['url'] ?? '').toString();
+    final price = (d['price'] ?? d['coinsPrice'] ?? 0).toInt();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF12121E),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+              top: Radius.circular(DesignTokens.borderRadiusXl3))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2)),
+              ),
+              const SizedBox(height: 16),
+              Text(name,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              Text('$price نقطة',
+                  style: const TextStyle(
+                      color: DesignTokens.primaryGold,
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 20),
+              // معاينة حية: GIF داخل إطار دائري كصورة البروفايل
+              Container(
+                width: 140,
+                height: 140,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                      color: DesignTokens.primaryGold.withValues(alpha: 0.6),
+                      width: 4),
+                  boxShadow: [
+                    BoxShadow(
+                        color: DesignTokens.primaryGold.withValues(alpha: 0.3),
+                        blurRadius: 20,
+                        spreadRadius: 2)
+                  ],
+                ),
+                child: ClipOval(
+                  child: imageUrl.isNotEmpty
+                      ? CachedNetworkImage(
+                          imageUrl: imageUrl,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => const Center(
+                              child: CircularProgressIndicator(
+                                  color: Colors.amber)),
+                          errorWidget: (_, __, ___) => const Icon(
+                              Icons.broken_image_outlined,
+                              color: Colors.white24,
+                              size: 50),
+                        )
+                      : const Icon(Icons.person,
+                          color: Colors.white24, size: 50),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text('هكذا ستظهر على صورتك الشخصية',
+                  style: TextStyle(color: Colors.white38, fontSize: 11)),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: RoyalButton(
+                  height: 46,
+                  fontSize: 14,
+                  onPressed: isOwned
+                      ? null
+                      : () {
+                          Navigator.pop(ctx);
+                          _purchaseProfileGif(doc, kind);
+                        },
+                  label: isOwned ? 'مملوك ✅' : 'شراء الزخرفة',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _purchaseProfileGif(
+      QueryDocumentSnapshot doc, String kind) async {
+    try {
+      await _functions.httpsCallable('purchaseCatalogItem').call({
+        'collection': 'profile_gifs',
+        'itemId': doc.id,
+        'currency': 'points',
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('تم الشراء — جهّزها من صفحة مظهري ✨'),
+            backgroundColor: Colors.green));
+      }
+    } catch (e) {
+      if (mounted) {
+        showPurchaseError(context, e, fallback: 'خطأ في الشراء');
       }
     }
   }
