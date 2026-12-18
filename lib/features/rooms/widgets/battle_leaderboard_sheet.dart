@@ -132,27 +132,37 @@ class _BattleLeaderboardSheetState extends State<BattleLeaderboardSheet> {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 10, vertical: 5),
                                   decoration: BoxDecoration(
-                                    color: winnerTeam == 'red'
-                                        ? Colors.red.withValues(alpha: 0.3)
-                                        : Colors.blue.withValues(alpha: 0.3),
+                                    color: winnerTeam == 'draw'
+                                        ? Colors.amber.withValues(alpha: 0.3)
+                                        : winnerTeam == 'red'
+                                            ? Colors.red.withValues(alpha: 0.3)
+                                            : Colors.blue.withValues(alpha: 0.3),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Row(
                                     children: [
                                       Icon(
                                         Icons.emoji_events,
-                                        color: winnerTeam == 'red'
-                                            ? Colors.red
-                                            : Colors.blue,
+                                        color: winnerTeam == 'draw'
+                                            ? Colors.amber
+                                            : winnerTeam == 'red'
+                                                ? Colors.red
+                                                : Colors.blue,
                                         size: 16,
                                       ),
                                       const SizedBox(width: 5),
                                       Text(
-                                        winnerTeam == 'red' ? 'الأحمر' : 'الأزرق',
+                                        winnerTeam == 'draw'
+                                            ? 'تعادل'
+                                            : winnerTeam == 'red'
+                                                ? 'الأحمر'
+                                                : 'الأزرق',
                                         style: TextStyle(
-                                            color: winnerTeam == 'red'
-                                                ? Colors.red
-                                                : Colors.blue,
+                                            color: winnerTeam == 'draw'
+                                                ? Colors.amber
+                                                : winnerTeam == 'red'
+                                                    ? Colors.red
+                                                    : Colors.blue,
                                             fontSize: 12,
                                             fontWeight: FontWeight.bold),
                                       ),

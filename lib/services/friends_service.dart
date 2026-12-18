@@ -55,10 +55,33 @@ class FriendsService {
   /// Accept friend request
   Future<void> acceptFriendRequest(String requestId) async {
     try {
-      await _firestore.collection('friendRequests').doc(requestId).update({
+      final requestRef = _firestore.collection('friendRequests').doc(requestId);
+      final requestDoc = await requestRef.get();
+      final data = requestDoc.data();
+      if (!requestDoc.exists || data == null) {
+        throw Exception('Friend request not found');
+      }
+      if (data['status'] != 'pending') {
+        throw Exception('Friend request is not pending');
+      }
+      final senderId = data['senderId'] as String?;
+      final receiverId = data['receiverId'] as String?;
+
+      final batch = _firestore.batch();
+      batch.update(requestRef, {
         'status': 'accepted',
-        'timestamp': FieldValue.serverTimestamp(),
+        'acceptedAt': FieldValue.serverTimestamp(),
       });
+      // مزامنة مصفوفة friends في وثائق المستخدمين (تُستخدم في الإحصائيات والشركاء)
+      if (senderId != null && receiverId != null) {
+        batch.update(_firestore.collection('users').doc(senderId), {
+          'friends': FieldValue.arrayUnion([receiverId])
+        });
+        batch.update(_firestore.collection('users').doc(receiverId), {
+          'friends': FieldValue.arrayUnion([senderId])
+        });
+      }
+      await batch.commit();
     } catch (e) {
       debugPrint('Error accepting friend request: $e');
       throw Exception('Failed to accept friend request: $e');
@@ -112,9 +135,22 @@ class FriendsService {
           ))
           .get();
 
+      final batch = _firestore.batch();
       for (var doc in requests.docs) {
-        await doc.reference.delete();
+        final data = doc.data();
+        final senderId = data['senderId'] as String?;
+        final receiverId = data['receiverId'] as String?;
+        if (userId != null && senderId != null && receiverId != null) {
+          batch.update(_firestore.collection('users').doc(userId!), {
+            'friends': FieldValue.arrayRemove([friendId])
+          });
+          batch.update(_firestore.collection('users').doc(friendId), {
+            'friends': FieldValue.arrayRemove([userId])
+          });
+        }
+        batch.delete(doc.reference);
       }
+      await batch.commit();
     } catch (e) {
       debugPrint('Error removing friend: $e');
       throw Exception('Failed to remove friend: $e');

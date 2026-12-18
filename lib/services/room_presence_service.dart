@@ -1,19 +1,21 @@
 import 'package:flutter/material.dart';
 
-class RoomPresenceService {
+class RoomPresenceService with WidgetsBindingObserver {
   static final RoomPresenceService _instance = RoomPresenceService._internal();
   factory RoomPresenceService() => _instance;
   RoomPresenceService._internal();
 
   OverlayEntry? _overlayEntry;
+  VoidCallback? _onAppPaused;
 
   bool get isMinimized => _overlayEntry != null;
 
   void minimizeRoom(
       BuildContext context, String roomId, String roomName, String? roomImage,
-      {required VoidCallback onRoomTap}) {
+      {required VoidCallback onRoomTap, VoidCallback? onAppPaused}) {
     if (_overlayEntry != null) return;
 
+    _onAppPaused = onAppPaused;
     _overlayEntry = OverlayEntry(
       builder: (context) => _MinimizedRoomFloatingIcon(
         roomId: roomId,
@@ -27,11 +29,27 @@ class RoomPresenceService {
     );
 
     Overlay.of(context).insert(_overlayEntry!);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   void closeMinimized() {
     _overlayEntry?.remove();
     _overlayEntry = null;
+    _onAppPaused = null;
+    WidgetsBinding.instance.removeObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_overlayEntry == null) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      // وضع التطبيق في الخلفية: طرد كامل من الغرفة حتى في وضع الاحتفاظ
+      final callback = _onAppPaused;
+      closeMinimized();
+      callback?.call();
+    }
   }
 }
 

@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:math';
+import '../core/royal_id_key.dart';
 import 'account_linking_service.dart';
 import 'ad_manager.dart';
 
@@ -148,11 +149,14 @@ class UserBootstrapService {
       } else {
         // إنشاء مستخدم جديد كلياً
         final randomRoyalId = (10000000 + Random().nextInt(90000000)).toString();
+        final ridKey = royalIdKey(randomRoyalId);
 
         await ref.set({
           'uid': uid,
           'royalId': randomRoyalId,
           'shortId': randomRoyalId, // مزامنة الحقلين منذ البداية
+          'royalIdKey': ridKey,
+          'shortIdKey': ridKey,
           'name': name ?? 'مستخدم ملكي جديد',
           'email': email ?? '',
           'phoneNumber': phoneNumber ?? '',
@@ -200,9 +204,18 @@ class UserBootstrapService {
       if (data['royalId'] == null || data['royalId'].toString().isEmpty) {
         final randomRoyalId = (10000000 + Random().nextInt(90000000)).toString();
         updates['royalId'] = randomRoyalId;
+        updates['royalIdKey'] = royalIdKey(randomRoyalId);
         if (data['shortId'] == null) {
           updates['shortId'] = randomRoyalId;
+          updates['shortIdKey'] = royalIdKey(randomRoyalId);
         }
+      }
+      // مزامنة المفاتيح المطبّعة للوثائق القديمة
+      if (data['royalId'] != null && data['royalIdKey'] == null) {
+        updates['royalIdKey'] = royalIdKey(data['royalId']);
+      }
+      if (data['shortId'] != null && data['shortIdKey'] == null) {
+        updates['shortIdKey'] = royalIdKey(data['shortId']);
       }
 
       if (data['agentData'] == null) {

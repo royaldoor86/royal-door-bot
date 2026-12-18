@@ -34,8 +34,21 @@ class _PartnerItemState extends State<PartnerItem>
     super.dispose();
   }
 
+  /// صورة شارة VIP المطابقة لاسم الباقة (vipRank)
+  static const Map<String, String> _vipBadgeAssets = {
+    'الفيروز': 'assets/vip/turquoise.gif',
+    'الزمرد': 'assets/vip/coral.gif',
+    'اللؤلؤ': 'assets/vip/1.gif',
+    'الياقوت': 'assets/vip/ruby.gif',
+    'Royal Door': 'assets/vip/royal.gif',
+  };
+
   @override
   Widget build(BuildContext context) {
+    final vipAsset = widget.partner.isVipActive
+        ? _vipBadgeAssets[widget.partner.vipRank ?? '']
+        : null;
+    final isOnline = widget.isOnline || widget.partner.isOnline;
     return GestureDetector(
       onTap: () {
         HapticFeedback.mediumImpact();
@@ -83,17 +96,18 @@ class _PartnerItemState extends State<PartnerItem>
                           height: 14,
                           decoration: BoxDecoration(
                             color:
-                                widget.isOnline ? Colors.green : Colors.red,
+                                isOnline ? Colors.green : Colors.red,
                             shape: BoxShape.circle,
                             border: Border.all(color: Colors.white, width: 2),
                           ),
                         ),
                         const SizedBox(width: 4),
-                        // استخدام صور الـ VIP الموجودة فعلياً في مجلد assets/vip/
-                        if (widget.partner.userLevel >= 1)
-                          Image.asset('assets/vip/1.png',
-                              width: 18, height: 18, 
-                              errorBuilder: (context, error, stackTrace) => const SizedBox.shrink()),
+                        // شارة VIP الحقيقية حسب الباقة المشتراة
+                        if (vipAsset != null)
+                          Image.asset(vipAsset,
+                              width: 18, height: 18,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  const SizedBox.shrink()),
                       ],
                     ),
                   ),
@@ -114,11 +128,17 @@ class _PartnerItemState extends State<PartnerItem>
             ],
           ),
           const SizedBox(height: 8),
-          Text(widget.partner.name,
-              style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87))
+          SizedBox(
+            width: 86,
+            child: Text(widget.partner.name,
+                style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center),
+          )
         ]),
       ),
     );

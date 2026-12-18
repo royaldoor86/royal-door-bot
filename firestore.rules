@@ -630,7 +630,11 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
             request.resource.data.get('text', '').size() <= 4000 &&
           request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
-        allow update, delete: if isAdmin() ||
+        // الإعجاب على تعليق ليس تعديلاً على التعليق نفسه — نسمح بتغيير حقل likes فقط
+        allow update: if isAdmin() ||
+          (isSignedIn() && (resource.data.get('userId', '') == request.auth.uid ||
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])));
+        allow delete: if isAdmin() ||
           (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
         }
     }
@@ -642,7 +646,11 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
           request.resource.data.get('userId', request.auth.uid) == request.auth.uid &&
           request.resource.data.get('privacy', 'public') in ['public', 'friendsOnly', 'friendsOfFriends', 'private'];
-      allow update, delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin() ||
+          // المشاهدون يمكنهم تسجيل مشاهدتهم والإعجاب فقط — لا تعديل على بقية الحقول
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers']) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']));
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
         match /replies/{id} {
         allow read: if canViewUserContent(get(/databases/$(database)/documents/stories/$(storyId)).data.get('userId', ''), get(/databases/$(database)/documents/stories/$(storyId)).data.get('privacy', 'public'));
         allow create: if isSignedIn() &&
@@ -669,7 +677,11 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
             request.resource.data.get('text', '').size() <= 4000 &&
             request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
-        allow update, delete: if isAdmin() ||
+        // الإعجاب على تعليق ليس تعديلاً على التعليق نفسه — نسمح بتغيير حقل likes فقط
+        allow update: if isAdmin() ||
+            (isSignedIn() && (resource.data.get('userId', '') == request.auth.uid ||
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])));
+        allow delete: if isAdmin() ||
             (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
       }
     }
@@ -786,8 +798,49 @@ service cloud.firestore {
     }
     match /rooms/{roomId} {
       allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isSignedIn() && (
+      // الأنماط المدفوعة لا يمكن إنشاؤها مباشرة — تُفعَّل عبر purchaseMicMode فقط
+      allow create: if isSignedIn() &&
+        request.resource.data.get('micMode', '4-4') in
+          ['chat-5', 'broadcast-5', '4-4', 'grid'] &&
+        request.resource.data.get('maxSeats', 8) >= 1 &&
+        request.resource.data.get('maxSeats', 8) <= 50;
+      allow update: if isSignedIn() && (
+        request.auth.uid == resource.data.ownerId ||
+        (resource.data.admins != null && request.auth.uid in resource.data.admins) ||
+        (resource.data.moderators != null && request.auth.uid in resource.data.moderators) ||
+        isAdmin()
+      ) && (
+        !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['micMode', 'maxSeats', 'purchasedMicModes']) ||
+        (
+          // purchasedMicModes لا تُكتب من العميل أبداً — السيرفر فقط
+          !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['purchasedMicModes']) &&
+          (request.resource.data.get('micMode', '') ==
+              resource.data.get('micMode', '') ||
+           request.resource.data.get('micMode', '') in
+              ['chat-5', 'broadcast-5', '4-4', 'grid'] ||
+           request.resource.data.get('micMode', '') in
+              resource.data.get('purchasedMicModes', [])) &&
+          request.resource.data.get('maxSeats', 0) >= 1 &&
+          request.resource.data.get('maxSeats', 0) <= 50
+        )
+      ) && (
+        // المشرفون لا يستطيعون تعديل الحقول الحساسة (الهوية، الصلاحيات، المشتريات)
+        request.auth.uid == resource.data.ownerId ||
+        (resource.data.admins != null && request.auth.uid in resource.data.admins) ||
+        isAdmin() ||
+        (
+          !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['ownerId', 'admins', 'moderators', 'moderatorPermissions',
+                       'isLockPurchased', 'isRoyalWatchPurchased']) &&
+          // كلمة مرور الغرفة تُدار من العميل فقط بعد شراء القفل (الشراء عبر Cloud Function)
+          (!request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(['password']) ||
+           resource.data.get('isLockPurchased', false) == true)
+        )
+      );
+      allow delete: if isSignedIn() && (
         request.auth.uid == resource.data.ownerId ||
         (resource.data.admins != null && request.auth.uid in resource.data.admins) ||
         (resource.data.moderators != null && request.auth.uid in resource.data.moderators) ||
@@ -863,6 +916,31 @@ service cloud.firestore {
                (room.admins != null && request.auth.uid in room.admins) ||
                (room.moderators != null && request.auth.uid in room.moderators) ||
                isAdmin();
+      }
+
+      function canControlRoyalWatch(rId) {
+        let room = get(/databases/$(database)/documents/rooms/$(rId)).data;
+        let perms = room.get('moderatorPermissions', {});
+        return room.get('isRoyalWatchPurchased', false) == true &&
+               (isAdmin() ||
+               request.auth.uid == room.ownerId ||
+               (room.admins != null && request.auth.uid in room.admins) ||
+               (room.moderators != null && request.auth.uid in room.moderators &&
+                (perms.get('canControlWatch', false) == true ||
+                 perms.get('canManageActivities', false) == true)));
+      }
+
+      // Royal Watch: المشاهدة الجماعية المتزامنة داخل الغرفة.
+      match /royal_watch/{document} {
+        allow read: if isSignedIn();
+        allow create, delete: if isSignedIn() && canControlRoyalWatch(roomId);
+        allow update: if isSignedIn() &&
+          (canControlRoyalWatch(roomId) ||
+           (resource.data.get('grantedControllerIds', []).hasAny([request.auth.uid]) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'isPlaying', 'positionMs', 'durationMs', 'updatedAt',
+             'lastCommand', 'lastCommandId', 'lastCommandBy'
+           ])));
       }
 
       // طلبات المايك: العضو ينشئ طلبه، ومديرو الغرفة يديرون الطابور.
@@ -1152,7 +1230,12 @@ service cloud.firestore {
 
     // --- 14. تتبع الجلسات والزوار ---
     match /session_tracking/{id} { allow read, write: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); }
-    match /users/{userId}/visitors/{visitorId} { allow read, write: if isSignedIn(); }
+    match /users/{userId}/visitors/{visitorId} {
+      // قراءة الزوار للمالك/الأدمن فقط — الزائر يكتب وثيقته الخاصة فقط
+      allow read: if isOwner(userId) || isAdmin();
+      allow create, update: if isSignedIn() && request.auth.uid == visitorId;
+      allow delete: if isOwner(userId) || isAdmin();
+    }
     match /blocked_users/{id} { allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); allow write: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()); }
 
     // --- 15. الهدايا والمؤثرات ---
@@ -1168,6 +1251,12 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create: if isSignedIn() &&
           request.resource.data.get('senderId', request.auth.uid) == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    match /battle_history/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+          request.resource.data.get('roomId', '') is string;
       allow update, delete: if isAdmin();
     }
     match /rooms/{roomId}/gift_events/{eventId} {

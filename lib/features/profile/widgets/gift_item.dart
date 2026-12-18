@@ -53,12 +53,17 @@ class _GiftItemState extends State<GiftItem> with SingleTickerProviderStateMixin
       onTap: widget.onTap,
       child: ScaleTransition(
         scale: _scaleAnimation,
-        child: Stack(
+        child: LayoutBuilder(builder: (context, constraints) {
+          // حجم ديناميكي: لا يتجاوز عرض الخلية في الشبكة
+          final size = constraints.maxWidth < 75
+              ? constraints.maxWidth
+              : 75.0;
+          return Stack(
           clipBehavior: Clip.none,
           children: [
             Container(
-              height: 75,
-              width: 75,
+              height: size,
+              width: size,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
@@ -84,23 +89,27 @@ class _GiftItemState extends State<GiftItem> with SingleTickerProviderStateMixin
                   if (widget.imageUrl != null && widget.imageUrl!.isNotEmpty)
                     Image.network(
                       widget.imageUrl!,
-                      width: 40,
-                      height: 40,
+                      width: size * 0.55,
+                      height: size * 0.55,
                       fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) => Icon(widget.icon ?? Icons.card_giftcard, color: widget.color, size: 35),
+                      errorBuilder: (context, error, stackTrace) => Icon(widget.icon ?? Icons.card_giftcard, color: widget.color, size: size * 0.5),
                     )
                   else
-                    Icon(widget.icon ?? Icons.card_giftcard, color: widget.color, size: 35),
+                    Icon(widget.icon ?? Icons.card_giftcard, color: widget.color, size: size * 0.5),
                   const SizedBox(height: 4),
-                  Text(
-                    widget.index < 0 ? "" : widget.name,
-                    style: TextStyle(
-                      fontSize: 8,
-                      color: widget.color.withValues(alpha: 0.8),
-                      fontWeight: FontWeight.bold,
+                  SizedBox(
+                    width: size,
+                    child: Text(
+                      widget.index < 0 ? "" : widget.name,
+                      style: TextStyle(
+                        fontSize: 8,
+                        color: widget.color.withValues(alpha: 0.8),
+                        fontWeight: FontWeight.bold,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
@@ -130,7 +139,8 @@ class _GiftItemState extends State<GiftItem> with SingleTickerProviderStateMixin
                 ),
               ),
           ],
-        ),
+          );
+        }),
       ),
     );
   }

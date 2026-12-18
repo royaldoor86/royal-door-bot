@@ -82,7 +82,20 @@ class _UserListStream extends StatelessWidget {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator(color: Colors.amber));
         }
-        
+
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'تعذر تحميل القائمة: ${snapshot.error}',
+                style: const TextStyle(color: Colors.white54, fontSize: 13),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          );
+        }
+
         final users = snapshot.data ?? [];
 
         if (users.isEmpty) {

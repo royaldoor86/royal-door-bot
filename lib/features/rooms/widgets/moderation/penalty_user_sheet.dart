@@ -41,7 +41,7 @@ class PenaltyUserSheet extends StatelessWidget {
             const SizedBox(height: 20),
             _penaltyOption(context, "خصم 100 نجوم ⭐", 100, "stars"),
             _penaltyOption(context, "خصم 500 نجوم ⭐", 500, "stars"),
-            _penaltyOption(context, "خصم 100 نقطة 🍎", 10, "points"),
+            _penaltyOption(context, "خصم 100 نقطة 🍎", 100, "points"),
           ],
         ),
       ),

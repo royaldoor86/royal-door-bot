@@ -1,18 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:share_plus/share_plus.dart';
 import 'mic_modes_sheet.dart';
+import 'room_theme_shop_sheet.dart';
 import '../../../services/firestore_service.dart';
 import '../../../models/user_model.dart';
 
 class RoomSettingsSheet extends StatefulWidget {
   final String roomId;
   final bool hasPower;
+  final VoidCallback? onFixAudio;
 
   const RoomSettingsSheet({
     super.key,
     required this.roomId,
     required this.hasPower,
+    this.onFixAudio,
   });
 
   @override
@@ -31,7 +35,9 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
   String? _roomPassword;
   bool _isLockPurchased = false;
   bool _canLockRoom = false;
+  bool _isOwnerOrAdmin = false;
   String _micMode = 'normal';
+  String _roomName = '';
 
   @override
   void initState() {
@@ -49,6 +55,16 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
       final currentUser = FirebaseAuth.instance.currentUser?.uid;
       final ownerId = data['ownerId'];
 
+      // إعداد الضوضاء شخصي — يُخزَّن في ملف المستخدم
+      bool noiseReduction = true;
+      if (currentUser != null) {
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(currentUser)
+            .get();
+        noiseReduction = userDoc.data()?['noiseCancellation'] ?? true;
+      }
+
       setState(() {
         _muteChat = data['muteChat'] ?? false;
         _adminOnlyMic = data['adminOnlyMic'] ?? false;
@@ -60,10 +76,13 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
         _roomPassword = data['password'];
         _isLockPurchased = data['isLockPurchased'] ?? false;
         _micMode = data['micMode'] ?? 'normal';
+        _roomName = data['name'] ?? '';
+        _noiseReduction = noiseReduction;
 
         if (currentUser == ownerId ||
             (data['admins'] as List?)?.contains(currentUser) == true) {
           _canLockRoom = true;
+          _isOwnerOrAdmin = true;
         } else {
           final perms = data['moderatorPermissions'] as Map<String, dynamic>?;
           _canLockRoom = perms?['canLockRoom'] ?? false;
@@ -119,11 +138,22 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          _buildActionItem(Icons.reply, "مشاركة", Colors.cyan),
+          _buildActionItem(Icons.reply, "مشاركة", Colors.cyan,
+              onTap: _shareRoom),
           _buildActionItem(
-              Icons.report_problem_outlined, "مشكلات الصوت", Colors.cyan),
+              Icons.report_problem_outlined, "مشكلات الصوت", Colors.cyan,
+              onTap: _fixAudio),
           _buildToggleItem(Icons.waves, "تقليل الضوضاء", _noiseReduction,
-              (v) => setState(() => _noiseReduction = v)),
+              (v) async {
+            setState(() => _noiseReduction = v);
+            final uid = FirebaseAuth.instance.currentUser?.uid;
+            if (uid != null) {
+              await FirebaseFirestore.instance
+                  .collection('users')
+                  .doc(uid)
+                  .update({'noiseCancellation': v});
+            }
+          }),
           _buildToggleItem(Icons.celebration, "رسائل الغرفة", _showRoomMessage,
               (v) async {
             setState(() => _showRoomMessage = v);
@@ -210,9 +240,10 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
         _buildGridItem(Icons.chat_bubble_outline, "قيود المراسلة",
             _muteChat || _mutePublic ? Colors.red : Colors.blue,
             onTap: _showMessagingRestrictionsUI),
-        _buildGridItem(
-            Icons.admin_panel_settings, "صلاحيات المشرف", Colors.purple,
-            onTap: _showModeratorPermissionsUI),
+        if (_isOwnerOrAdmin)
+          _buildGridItem(
+              Icons.admin_panel_settings, "صلاحيات المشرف", Colors.purple,
+              onTap: _showModeratorPermissionsUI),
         _buildGridItem(Icons.stars_rounded, "نقاط الدخول", Colors.yellow,
             onTap: _setEntryPointsUI),
         _buildGridItem(
@@ -224,7 +255,8 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
             onTap: _showRemoveMembersUI),
         _buildGridItem(Icons.history, "سجل العقوبات", Colors.blueGrey,
             onTap: _showPenaltyLogsUI),
-        _buildGridItem(Icons.palette, "موضوع", Colors.orange),
+        _buildGridItem(Icons.palette, "موضوع", Colors.orange,
+            onTap: () => RoomThemeShopSheet.show(context, widget.roomId)),
       ],
     );
   }
@@ -251,6 +283,59 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
             textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.white70, fontSize: 10))
       ]),
+    );
+  }
+
+  void _shareRoom() {
+    final String shareText = '''
+🔥 انضم الآن إلى غرفة "$_roomName" في رويال دور!
+🎙️ دردشة صوتية، هدايا، ومعارك حماسية PK.
+
+✅ إذا كان لديك التطبيق، انقر للولوج مباشرة:
+royaldoor://room/${widget.roomId}
+
+📥 إذا لم يكن لديك التطبيق، حمله الآن من هنا:
+https://play.google.com/store/apps/details?id=com.royaldoor.live
+''';
+    SharePlus.instance.share(ShareParams(text: shareText, subject: 'دعوة للانضمام إلى رويال دور 👑'));
+  }
+
+  void _fixAudio() {
+    if (widget.onFixAudio == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('خدمة إصلاح الصوت غير متاحة هنا 👑')));
+      return;
+    }
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF0F1B25),
+        title: const Text('إصلاح مشكلات الصوت 🛠️',
+            style: TextStyle(color: Colors.white, fontSize: 18)),
+        content: const Text(
+          'سيقوم النظام بإعادة تهيئة محرك الصوت لحل أي مشاكل في الصدى أو انقطاع الصوت. هل تريد المتابعة؟',
+          style: TextStyle(color: Colors.white70, fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child:
+                  const Text('إلغاء', style: TextStyle(color: Colors.white38))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.cyan),
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              widget.onFixAudio!();
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                content: Text('جاري إعادة تهيئة الصوت... 🔄'),
+                backgroundColor: Colors.green,
+              ));
+            },
+            child:
+                const Text('إصلاح الآن', style: TextStyle(color: Colors.black)),
+          ),
+        ],
+      ),
     );
   }
 
@@ -634,107 +719,108 @@ class _RemoveMembersScreenState extends State<_RemoveMembersScreen> {
                           style: TextStyle(color: Colors.black54)));
                 }
                 return FutureBuilder<Map<String, UserModel>>(
-                  future: FirestoreService().getPublicUserProfiles(
-                      members.map((d) => d.id).toList()),
+                  future: FirestoreService()
+                      .getPublicUserProfiles(members.map((d) => d.id).toList()),
                   builder: (context, profilesSnap) {
                     final profiles = profilesSnap.data ?? {};
                     return ListView.builder(
-                  padding: const EdgeInsets.all(10),
-                  itemCount: members.length,
-                  itemBuilder: (context, index) {
-                    final uid = members[index].id;
-                    if (uid == FirebaseAuth.instance.currentUser?.uid) {
-                      return const SizedBox.shrink();
-                    }
-                    {
-                        final p = profiles[uid];
-                        final userData = <String, dynamic>{
-                          'name': p?.name ?? 'مستخدم ملكي',
-                          'profilePic': p?.profilePic ?? '',
-                          'accountLevel': p?.accountLevel ?? 1,
-                          'gender': p?.gender ?? 'ذكر',
-                        };
-                        final name = userData['name'] ?? 'مستخدم ملكي';
-                        final avatar = userData['profilePic'] ?? '';
-                        final level = userData['accountLevel'] ?? 1;
-                        final gender = userData['gender'] ?? 'ذكر';
-                        bool isSelected = _selectedUids.contains(uid);
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Material(
-                            color: Colors.teal.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(12),
-                            clipBehavior: Clip.antiAlias,
-                            child: ListTile(
-                              onTap: () => setState(() => isSelected
-                                  ? _selectedUids.remove(uid)
-                                  : _selectedUids.add(uid)),
-                              leading: CircleAvatar(
-                                  radius: 25,
-                                  backgroundImage: avatar.isNotEmpty
-                                      ? NetworkImage(avatar)
-                                      : null,
-                                  backgroundColor: Colors.grey[300],
-                                  child: avatar.isEmpty
-                                      ? const Icon(Icons.person,
-                                          color: Colors.white)
-                                      : null),
-                              title: Row(children: [
-                                Flexible(
-                                    child: Text(name,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 14))),
-                                const SizedBox(width: 5),
-                                Icon(
-                                    gender == 'أنثى'
-                                        ? Icons.female
-                                        : Icons.male,
-                                    color: gender == 'أنثى'
-                                        ? Colors.pink
-                                        : Colors.blue,
-                                    size: 16),
-                                const SizedBox(width: 5),
-                                Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 4, vertical: 1),
+                      padding: const EdgeInsets.all(10),
+                      itemCount: members.length,
+                      itemBuilder: (context, index) {
+                        final uid = members[index].id;
+                        if (uid == FirebaseAuth.instance.currentUser?.uid) {
+                          return const SizedBox.shrink();
+                        }
+                        {
+                          final p = profiles[uid];
+                          final userData = <String, dynamic>{
+                            'name': p?.name ?? 'مستخدم ملكي',
+                            'profilePic': p?.profilePic ?? '',
+                            'accountLevel': p?.accountLevel ?? 1,
+                            'gender': p?.gender ?? 'ذكر',
+                          };
+                          final name = userData['name'] ?? 'مستخدم ملكي';
+                          final avatar = userData['profilePic'] ?? '';
+                          final level = userData['accountLevel'] ?? 1;
+                          final gender = userData['gender'] ?? 'ذكر';
+                          bool isSelected = _selectedUids.contains(uid);
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Material(
+                              color: Colors.teal.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                onTap: () => setState(() => isSelected
+                                    ? _selectedUids.remove(uid)
+                                    : _selectedUids.add(uid)),
+                                leading: CircleAvatar(
+                                    radius: 25,
+                                    backgroundImage: avatar.isNotEmpty
+                                        ? NetworkImage(avatar)
+                                        : null,
+                                    backgroundColor: Colors.grey[300],
+                                    child: avatar.isEmpty
+                                        ? const Icon(Icons.person,
+                                            color: Colors.white)
+                                        : null),
+                                title: Row(children: [
+                                  Flexible(
+                                      child: Text(name,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 14))),
+                                  const SizedBox(width: 5),
+                                  Icon(
+                                      gender == 'أنثى'
+                                          ? Icons.female
+                                          : Icons.male,
+                                      color: gender == 'أنثى'
+                                          ? Colors.pink
+                                          : Colors.blue,
+                                      size: 16),
+                                  const SizedBox(width: 5),
+                                  Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 4, vertical: 1),
+                                      decoration: BoxDecoration(
+                                          color: Colors.amber,
+                                          borderRadius:
+                                              BorderRadius.circular(4)),
+                                      child: Text(level.toString(),
+                                          style: const TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: Colors.white)))
+                                ]),
+                                subtitle: const Text('عضو ملكي في الغرفة',
+                                    style: TextStyle(
+                                        fontSize: 11, color: Colors.black45)),
+                                trailing: Container(
+                                    width: 22,
+                                    height: 22,
                                     decoration: BoxDecoration(
-                                        color: Colors.amber,
-                                        borderRadius: BorderRadius.circular(4)),
-                                    child: Text(level.toString(),
-                                        style: const TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.white)))
-                              ]),
-                              subtitle: const Text('عضو ملكي في الغرفة',
-                                  style: TextStyle(
-                                      fontSize: 11, color: Colors.black45)),
-                              trailing: Container(
-                                  width: 22,
-                                  height: 22,
-                                  decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                          color: isSelected
-                                              ? Colors.teal
-                                              : Colors.grey[400]!,
-                                          width: 2),
-                                      color: isSelected
-                                          ? Colors.teal
-                                          : Colors.transparent),
-                                  child: isSelected
-                                      ? const Icon(Icons.check,
-                                          size: 14, color: Colors.white)
-                                      : null),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                            color: isSelected
+                                                ? Colors.teal
+                                                : Colors.grey[400]!,
+                                            width: 2),
+                                        color: isSelected
+                                            ? Colors.teal
+                                            : Colors.transparent),
+                                    child: isSelected
+                                        ? const Icon(Icons.check,
+                                            size: 14, color: Colors.white)
+                                        : null),
+                              ),
                             ),
-                          ),
-                        );
-                      }
-                    },
-                  );
-                },
-              );
+                          );
+                        }
+                      },
+                    );
+                  },
+                );
               },
             ),
           ),
@@ -887,84 +973,84 @@ class _BanListScreenState extends State<_BanListScreen> {
                   builder: (context, profilesSnap) {
                     final profiles = profilesSnap.data ?? {};
                     return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  itemCount: bannedDocs.length,
-                  itemBuilder: (context, index) {
-                    final uid = bannedDocs[index].id;
-                    {
-                        final p = profiles[uid];
-                        final userData = <String, dynamic>{
-                          'name': p?.name ?? 'مستخدم محظور',
-                          'profilePic': p?.profilePic ?? '',
-                          'accountLevel': p?.accountLevel ?? 0,
-                          'gender': p?.gender ?? 'ذكر',
-                        };
-                        final name = userData['name'] ?? 'مستخدم محظور';
-                        final avatar = userData['profilePic'] ?? '';
-                        final level = userData['accountLevel'] ?? 0;
-                        final gender = userData['gender'] ?? 'ذكر';
-                        if (_searchQuery.isNotEmpty &&
-                            !name.contains(_searchQuery)) {
-                          return const SizedBox.shrink();
-                        }
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Material(
-                            color: Colors.white.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(5),
-                            clipBehavior: Clip.antiAlias,
-                            child: ListTile(
-                              leading: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 4, vertical: 1),
-                                        decoration: BoxDecoration(
-                                            color: Colors.amber[800],
-                                            borderRadius:
-                                                BorderRadius.circular(4)),
-                                        child: Text(level.toString(),
-                                            style: const TextStyle(
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.white))),
-                                    const SizedBox(width: 8),
-                                    CircleAvatar(
-                                        radius: 20,
-                                        backgroundImage: avatar.isNotEmpty
-                                            ? NetworkImage(avatar)
-                                            : null,
-                                        backgroundColor: Colors.grey[300])
-                                  ]),
-                              title: Row(children: [
-                                Icon(
-                                    gender == 'أنثى'
-                                        ? Icons.female
-                                        : Icons.male,
-                                    color: gender == 'أنثى'
-                                        ? Colors.pink
-                                        : Colors.blue,
-                                    size: 14),
-                                const SizedBox(width: 5),
-                                Text(name,
-                                    style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600))
-                              ]),
-                              trailing: TextButton(
-                                  onPressed: () => _unbanUser(uid, name),
-                                  child: const Text('فك الحظر',
-                                      style:
-                                          TextStyle(color: Colors.redAccent))),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      itemCount: bannedDocs.length,
+                      itemBuilder: (context, index) {
+                        final uid = bannedDocs[index].id;
+                        {
+                          final p = profiles[uid];
+                          final userData = <String, dynamic>{
+                            'name': p?.name ?? 'مستخدم محظور',
+                            'profilePic': p?.profilePic ?? '',
+                            'accountLevel': p?.accountLevel ?? 0,
+                            'gender': p?.gender ?? 'ذكر',
+                          };
+                          final name = userData['name'] ?? 'مستخدم محظور';
+                          final avatar = userData['profilePic'] ?? '';
+                          final level = userData['accountLevel'] ?? 0;
+                          final gender = userData['gender'] ?? 'ذكر';
+                          if (_searchQuery.isNotEmpty &&
+                              !name.contains(_searchQuery)) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Material(
+                              color: Colors.white.withValues(alpha: 0.5),
+                              borderRadius: BorderRadius.circular(5),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                leading: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 4, vertical: 1),
+                                          decoration: BoxDecoration(
+                                              color: Colors.amber[800],
+                                              borderRadius:
+                                                  BorderRadius.circular(4)),
+                                          child: Text(level.toString(),
+                                              style: const TextStyle(
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Colors.white))),
+                                      const SizedBox(width: 8),
+                                      CircleAvatar(
+                                          radius: 20,
+                                          backgroundImage: avatar.isNotEmpty
+                                              ? NetworkImage(avatar)
+                                              : null,
+                                          backgroundColor: Colors.grey[300])
+                                    ]),
+                                title: Row(children: [
+                                  Icon(
+                                      gender == 'أنثى'
+                                          ? Icons.female
+                                          : Icons.male,
+                                      color: gender == 'أنثى'
+                                          ? Colors.pink
+                                          : Colors.blue,
+                                      size: 14),
+                                  const SizedBox(width: 5),
+                                  Text(name,
+                                      style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600))
+                                ]),
+                                trailing: TextButton(
+                                    onPressed: () => _unbanUser(uid, name),
+                                    child: const Text('فك الحظر',
+                                        style: TextStyle(
+                                            color: Colors.redAccent))),
+                              ),
                             ),
-                          ),
-                        );
-                      }
-                    },
-                  );
-                },
-              );
+                          );
+                        }
+                      },
+                    );
+                  },
+                );
               },
             ),
           ),
@@ -1433,8 +1519,8 @@ class _EntryPointsDialogState extends State<_EntryPointsDialog> {
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('فشل في حفظ نقاط الدخول ❌')));
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('فشل في حفظ نقاط الدخول ❌')));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -1970,6 +2056,11 @@ class _ModeratorPermissionsScreenState
                           'السماح للمشرف بإدارة معاينة النشاط',
                           perms['canManageActivities'] ?? false,
                           (v) => _updatePerm('canManageActivities', v)),
+                      _buildDivider(),
+                      _buildPermissionSwitch(
+                          'السماح للمشرف بالتحكم في Royal Watch',
+                          perms['canControlWatch'] ?? false,
+                          (v) => _updatePerm('canControlWatch', v)),
                     ]),
                     const SizedBox(height: 15),
                     // Section 2: Games
@@ -2127,4 +2218,3 @@ class _ModeratorPermissionsScreenState
     }, SetOptions(merge: true));
   }
 }
-

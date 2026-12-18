@@ -40,8 +40,6 @@ class _RoomUserRankingSheetState extends State<RoomUserRankingSheet> {
                   .collection('rooms')
                   .doc(widget.roomId)
                   .collection('online_users')
-                  .orderBy('contributionPoints', descending: true)
-                  .limit(20)
                   .snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {
@@ -50,7 +48,16 @@ class _RoomUserRankingSheetState extends State<RoomUserRankingSheet> {
                 final users = snapshot.data!.docs
                     .where((d) =>
                         (d.data() as Map<String, dynamic>)['hideRank'] != true)
-                    .toList();
+                    .toList()
+                  ..sort((a, b) {
+                    final ap = (a.data() as Map<String, dynamic>)
+                            ['contributionPoints'] ??
+                        0;
+                    final bp = (b.data() as Map<String, dynamic>)
+                            ['contributionPoints'] ??
+                        0;
+                    return (bp as num).compareTo(ap as num);
+                  });
                 if (users.isEmpty) {
                   return const Center(
                     child: Text(
@@ -61,7 +68,7 @@ class _RoomUserRankingSheetState extends State<RoomUserRankingSheet> {
                 }
                 return ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  itemCount: users.length,
+                  itemCount: users.length > 20 ? 20 : users.length,
                   itemBuilder: (context, index) {
                     final userData = users[index].data() as Map<String, dynamic>;
                     final name = userData['name'] ?? 'مستخدم';

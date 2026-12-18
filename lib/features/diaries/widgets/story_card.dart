@@ -3,18 +3,21 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../models/story_model.dart';
 import '../../../services/privacy_service.dart';
+import '../../../widgets/royal_frame_widget.dart';
 import '../../../app_theme.dart';
 
 class StoryCard extends StatelessWidget {
   final List<StoryModel> group;
   final VoidCallback onTap;
   final bool isAddButton;
+  final String? frameUrl;
 
   const StoryCard({
     super.key,
     required this.group,
     required this.onTap,
     this.isAddButton = false,
+    this.frameUrl,
   });
 
   Future<bool> _canViewStories() async {
@@ -135,8 +138,8 @@ class StoryCard extends StatelessWidget {
                   color: Colors.black,
                   border: Border.all(color: Colors.black, width: 2),
                 ),
-                child: ClipOval(
-                  child: (first.userPic.isNotEmpty && Uri.tryParse(first.userPic)?.host.isNotEmpty == true)
+                child: Builder(builder: (context) {
+                  final Widget avatar = (first.userPic.isNotEmpty && Uri.tryParse(first.userPic)?.host.isNotEmpty == true)
                     ? CachedNetworkImage(
                         imageUrl: first.userPic,
                         fit: BoxFit.cover,
@@ -150,8 +153,16 @@ class StoryCard extends StatelessWidget {
                           placeholder: (context, url) => Container(color: Colors.white10),
                           errorWidget: (context, url, error) => const Icon(Icons.person, color: Colors.white24),
                         )
-                      : const Icon(Icons.person, color: Colors.white24),
-                ),
+                      : const Icon(Icons.person, color: Colors.white24);
+                  if (frameUrl != null && frameUrl!.isNotEmpty) {
+                    return RoyalFrameWidget(
+                      frameUrl: frameUrl,
+                      size: 62,
+                      child: avatar,
+                    );
+                  }
+                  return ClipOval(child: avatar);
+                }),
               ),
             ),
             const SizedBox(height: 6),

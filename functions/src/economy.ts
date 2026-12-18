@@ -1,6 +1,7 @@
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import {grantRoyalXP} from "./xpGrant";
+import {royalIdKey} from "./royalIdKey";
 
 /**
  * دوال الاقتصاد السيرفرية — المرحلة 2 من هجرة points/stars.
@@ -23,6 +24,15 @@ function currencyField(currency: string): "points" | "stars" {
       "invalid-argument", "عملة غير صالحة");
   }
   return currency;
+}
+
+// عملة الهدية في وثيقة gifts قديمة: gems → points و coins → stars
+// (نفس منطق store_page.dart: gems=points, coins=stars)
+function giftCurrencyField(currency: string): "points" | "stars" {
+  if (currency === "coins" || currency === "stars") return "stars";
+  if (currency === "gems" || currency === "points") return "points";
+  throw new functions.https.HttpsError(
+    "invalid-argument", "عملة غير صالحة");
 }
 
 // ---------------------------------------------------------------------------
@@ -79,7 +89,7 @@ export const sendRoomGift = functions
       ? null : String(data.receiverId);
     const receiverName = String(data?.receiverName ?? "").slice(0, 100);
     const count = Math.floor(Number(data?.count ?? 1));
-    const currency = currencyField(String(data?.currency ?? "points"));
+    const currency = giftCurrencyField(String(data?.currency ?? "points"));
     if (!roomId || !giftId || count < 1 || count > 99) {
       throw new functions.https.HttpsError(
         "invalid-argument", "بيانات الهدية غير صالحة");
@@ -90,6 +100,7 @@ export const sendRoomGift = functions
     const giftRef = db.collection("gifts").doc(giftId);
 
     const result = await db.runTransaction(async (tx) => {
+      // --- كل القراءات أولاً (Firestore يشترط أن تسبق كل الكتابات) ---
       const userSnap = await tx.get(userRef);
       const roomSnap = await tx.get(roomRef);
       const giftSnap = await tx.get(giftRef);
@@ -98,6 +109,7 @@ export const sendRoomGift = functions
       }
       const userData = userSnap.data()!;
       const giftData = giftSnap.data()!;
+      const roomData = roomSnap.data()!;
       const price = Number(giftData[currency] ?? giftData.price ?? 0);
       if (!Number.isFinite(price) || price < 0) {
         throw new functions.https.HttpsError(
@@ -111,6 +123,43 @@ export const sendRoomGift = functions
       }
 
       const senderName = String(userData.name ?? "مستخدم ملكي");
+
+      // قراءات العائلة والحرب (تعتمد على بيانات المستخدم)
+      const familyId = userData.familyId as string | undefined;
+      const familySnap = familyId
+        ? await tx.get(db.collection("families").doc(familyId))
+        : null;
+      const familyData =
+        familySnap != null && familySnap.exists ? familySnap.data()! : null;
+      const warId = familyData?.currentWarId as string | undefined;
+      const warSnap = warId
+        ? await tx.get(db.collection("family_wars").doc(warId))
+        : null;
+      const warData =
+        warSnap != null && warSnap.exists ? warSnap.data()! : null;
+
+      // قراءات المعركة (مقاعد المايك)
+      const battle = roomData.battle as
+        Record<string, unknown> | undefined;
+      const battlePoints = Number(battlePointsOr(giftData, price));
+      const pointsToAdd = battlePoints * count;
+      const battleActive = battle?.active === true && pointsToAdd > 0;
+      const seatByUid = new Map<string, number>();
+      let redOnMic = 0;
+      let blueOnMic = 0;
+      if (battleActive) {
+        const seatsSnap = await tx.get(roomRef.collection("mic_seats"));
+        seatsSnap.forEach((d) => {
+          const u = d.data().userId as string | undefined;
+          if (u) seatByUid.set(u, Number(d.id));
+        });
+        redOnMic = [...seatByUid.values()]
+          .filter((s) => s % 2 !== 0).length;
+        blueOnMic = [...seatByUid.values()]
+          .filter((s) => s % 2 === 0).length;
+      }
+
+      // --- كل الكتابات بعد اكتمال القراءات ---
       tx.update(userRef, {
         [currency]: admin.firestore.FieldValue.increment(-totalCost),
         totalGiftsSent: admin.firestore.FieldValue.increment(count),
@@ -123,6 +172,16 @@ export const sendRoomGift = functions
           {merge: true},
         );
       }
+
+      const storedVideo = String(
+        giftData.videoUrl ?? giftData.giftVideoUrl ?? "");
+      const giftImageUrl = String(giftData.imageUrl ?? "");
+      const giftVideoUrl = storedVideo.length > 0
+        ? storedVideo
+        : (giftData.giftType === "video" ? giftImageUrl : "");
+      const giftType = String(giftData.giftType ?? giftData.type ??
+        (giftVideoUrl.length > 0 ? "video"
+          : (giftImageUrl.toLowerCase().endsWith(".gif") ? "gif" : "image")));
 
       tx.set(db.collection("sent_gifts").doc(), {
         giftId,
@@ -139,16 +198,6 @@ export const sendRoomGift = functions
         roomId,
       });
 
-      const storedVideo = String(
-        giftData.videoUrl ?? giftData.giftVideoUrl ?? "");
-      const giftImageUrl = String(giftData.imageUrl ?? "");
-      const giftVideoUrl = storedVideo.length > 0
-        ? storedVideo
-        : (giftData.giftType === "video" ? giftImageUrl : "");
-      const giftType = String(giftData.giftType ?? giftData.type ??
-        (giftVideoUrl.length > 0 ? "video"
-          : (giftImageUrl.toLowerCase().endsWith(".gif") ? "gif" : "image")));
-
       tx.set(roomRef.collection("gift_events").doc(), {
         giftName: giftData.name,
         giftImageUrl,
@@ -162,88 +211,63 @@ export const sendRoomGift = functions
       });
 
       // --- خبرة العائلة + حرب العائلات ---
-      const familyId = userData.familyId as string | undefined;
-      if (familyId) {
+      if (familyId && familyData != null) {
         const familyRef = db.collection("families").doc(familyId);
-        const familySnap = await tx.get(familyRef);
-        if (familySnap.exists) {
-          const familyData = familySnap.data()!;
-          const currentExp = Number(
-            familyData.totalExp ?? familyData.totalPoints ?? 0);
-          const newExp = currentExp + totalCost;
-          let level = Number(familyData.level ?? 1);
-          const updates: Record<string, unknown> = {
-            totalExp: newExp,
-            totalPoints: newExp,
-          };
-          if (newExp >= level * level * 10000) {
-            level += 1;
-            updates.level = level;
-            updates.maxMembers = Math.min(50, 5 + level * 5);
-          }
-          tx.update(familyRef, updates);
-          tx.set(
-            familyRef.collection("members").doc(uid),
-            {totalContribution: admin.firestore.FieldValue.increment(totalCost)},
-            {merge: true},
-          );
+        const currentExp = Number(
+          familyData.totalExp ?? familyData.totalPoints ?? 0);
+        const newExp = currentExp + totalCost;
+        let level = Number(familyData.level ?? 1);
+        const updates: Record<string, unknown> = {
+          totalExp: newExp,
+          totalPoints: newExp,
+        };
+        if (newExp >= level * level * 10000) {
+          level += 1;
+          updates.level = level;
+          updates.maxMembers = Math.min(50, 5 + level * 5);
+        }
+        tx.update(familyRef, updates);
+        tx.set(
+          familyRef.collection("members").doc(uid),
+          {totalContribution: admin.firestore.FieldValue.increment(totalCost)},
+          {merge: true},
+        );
 
-          const warId = familyData.currentWarId as string | undefined;
-          if (warId) {
-            const warRef = db.collection("family_wars").doc(warId);
-            const warSnap = await tx.get(warRef);
-            if (warSnap.exists && warSnap.data()?.status === "active") {
-              const field = warSnap.data()?.challengerId === familyId
-                ? "challengerExp" : "targetExp";
-              tx.update(warRef, {
-                [field]: admin.firestore.FieldValue.increment(totalCost),
-                [field.replace("Exp", "Points")]:
-                  admin.firestore.FieldValue.increment(totalCost),
-              });
-            }
-          }
+        if (warId && warData != null && warData.status === "active") {
+          const warRef = db.collection("family_wars").doc(warId);
+          const field = warData.challengerId === familyId
+            ? "challengerExp" : "targetExp";
+          tx.update(warRef, {
+            [field]: admin.firestore.FieldValue.increment(totalCost),
+            [field.replace("Exp", "Points")]:
+              admin.firestore.FieldValue.increment(totalCost),
+          });
         }
       }
 
       // --- نقاط المعركة ---
-      const roomData = roomSnap.data()!;
-      const battle = roomData.battle as Record<string, unknown> | undefined;
-      if (battle?.active === true) {
-        const battlePoints = Number(battlePointsOr(giftData, price));
-        const pointsToAdd = battlePoints * count;
-        if (pointsToAdd > 0) {
-          const mode = String(battle.mode ?? "team");
-          const seatsSnap = await tx.get(
-            roomRef.collection("mic_seats"));
-          const seatByUid = new Map<string, number>();
-          seatsSnap.forEach((d) => {
-            const u = d.data().userId as string | undefined;
-            if (u) seatByUid.set(u, Number(d.id));
+      if (battleActive) {
+        const mode = String(battle!.mode ?? "team");
+        const apply = (team: string) => {
+          tx.update(roomRef, {
+            [`battle.${team}Points`]:
+              admin.firestore.FieldValue.increment(pointsToAdd),
+            [`battle.${team}Stars`]:
+              admin.firestore.FieldValue.increment(pointsToAdd),
+            [`battle.${team}Pool`]:
+              admin.firestore.FieldValue.increment(pointsToAdd),
           });
-          const redOnMic = [...seatByUid.values()].filter((s) => s % 2 !== 0).length;
-          const blueOnMic = [...seatByUid.values()].filter((s) => s % 2 === 0).length;
+        };
 
-          const apply = (team: string) => {
-            tx.update(roomRef, {
-              [`battle.${team}Points`]:
-                admin.firestore.FieldValue.increment(pointsToAdd),
-              [`battle.${team}Stars`]:
-                admin.firestore.FieldValue.increment(pointsToAdd),
-              [`battle.${team}Pool`]:
-                admin.firestore.FieldValue.increment(pointsToAdd),
-            });
-          };
-
-          if (mode === "individual") {
-            if (receiverId === battle.redId) apply("red");
-            else if (receiverId === battle.blueId) apply("blue");
-          } else if (receiverId === "all" || receiverId == null) {
-            if (redOnMic > 0) apply("red");
-            if (blueOnMic > 0) apply("blue");
-          } else {
-            const seat = seatByUid.get(receiverId);
-            if (seat != null) apply(seat % 2 !== 0 ? "red" : "blue");
-          }
+        if (mode === "individual") {
+          if (receiverId === battle!.redId) apply("red");
+          else if (receiverId === battle!.blueId) apply("blue");
+        } else if (receiverId === "all" || receiverId == null) {
+          if (redOnMic > 0) apply("red");
+          if (blueOnMic > 0) apply("blue");
+        } else {
+          const seat = seatByUid.get(receiverId);
+          if (seat != null) apply(seat % 2 !== 0 ? "red" : "blue");
         }
       }
 
@@ -450,15 +474,18 @@ export const joinFanClub = functions
     }
     const userRef = db.collection("users").doc(uid);
     const roomRef = db.collection("rooms").doc(roomId);
+    const fanRef = roomRef.collection("fan_club").doc(uid);
     const result = await db.runTransaction(async (tx) => {
-      const [userSnap, roomSnap] = await Promise.all([
-        tx.get(userRef), tx.get(roomRef),
+      const [userSnap, roomSnap, fanSnap] = await Promise.all([
+        tx.get(userRef), tx.get(roomRef), tx.get(fanRef),
       ]);
       if (!userSnap.exists || !roomSnap.exists) {
         throw new functions.https.HttpsError("not-found", "غير موجود");
       }
+      const alreadyFan = fanSnap.exists;
       const entryPoints = Number(roomSnap.data()?.entryPoints ?? 0);
-      if (entryPoints > 0) {
+      // رسوم الدخول لمرة واحدة فقط — لا تُخصم عند إعادة الانضمام
+      if (entryPoints > 0 && !alreadyFan) {
         const balance = Number(userSnap.data()?.points ?? 0);
         if (balance < entryPoints) {
           throw new functions.https.HttpsError(
@@ -468,7 +495,7 @@ export const joinFanClub = functions
           points: admin.firestore.FieldValue.increment(-entryPoints),
         });
       }
-      tx.set(roomRef.collection("fan_club").doc(uid), {
+      tx.set(fanRef, {
         joinedAt: admin.firestore.FieldValue.serverTimestamp(),
         uid,
       });
@@ -492,6 +519,130 @@ export const joinFanClub = functions
       return {success: true};
     });
     await grantRoyalXP(uid, "fan_club");
+    return result;
+  });
+
+// ---------------------------------------------------------------------------
+// 5ب) قفل الغرفة — شراء لمرة واحدة مقابل 25000 نقطة
+// ---------------------------------------------------------------------------
+const ROOM_LOCK_PRICE = 25000;
+
+export const purchaseRoomLock = functions
+  .region("us-central1")
+  .https.onCall(async (data, context) => {
+    const uid = requireAuth(context);
+    const roomId = String(data?.roomId ?? "").trim();
+    const password = String(data?.password ?? "").slice(0, 20);
+    if (!roomId || !password) {
+      throw new functions.https.HttpsError(
+        "invalid-argument", "رمز القفل مطلوب");
+    }
+    const userRef = db.collection("users").doc(uid);
+    const roomRef = db.collection("rooms").doc(roomId);
+    const result = await db.runTransaction(async (tx) => {
+      const [userSnap, roomSnap] = await Promise.all([
+        tx.get(userRef), tx.get(roomRef),
+      ]);
+      if (!userSnap.exists || !roomSnap.exists) {
+        throw new functions.https.HttpsError("not-found", "غير موجود");
+      }
+      const room = roomSnap.data()!;
+      const admins = Array.isArray(room.admins) ? room.admins : [];
+      const perms = room.moderatorPermissions ?? {};
+      const canLock = room.ownerId === uid ||
+        admins.includes(uid) ||
+        (perms as Record<string, unknown>).canLockRoom === true;
+      if (!canLock) {
+        throw new functions.https.HttpsError(
+          "permission-denied", "لا تملك صلاحية قفل الغرفة");
+      }
+      const roomUpdate: Record<string, unknown> = {password};
+      if (room.isLockPurchased !== true) {
+        const points = Number(userSnap.data()?.points ?? 0);
+        if (points < ROOM_LOCK_PRICE) {
+          throw new functions.https.HttpsError(
+            "failed-precondition", "رصيد النقاط غير كافٍ");
+        }
+        tx.update(userRef, {
+          points: admin.firestore.FieldValue.increment(-ROOM_LOCK_PRICE),
+        });
+        tx.set(userRef.collection("economy_logs").doc(), {
+          type: "debit",
+          currency: "points",
+          amount: ROOM_LOCK_PRICE,
+          reason: "room_lock_purchase",
+          balanceAfter: points - ROOM_LOCK_PRICE,
+          roomId,
+          timestamp: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        roomUpdate.isLockPurchased = true;
+      }
+      tx.update(roomRef, roomUpdate);
+      return {success: true};
+    });
+    return result;
+  });
+
+// ---------------------------------------------------------------------------
+// 5ج) Royal Watch — تفعيل ميزة المشاهدة الجماعية لمرة واحدة مقابل 50000 نقطة
+// ---------------------------------------------------------------------------
+const ROYAL_WATCH_PRICE = 50000;
+
+export const purchaseRoyalWatch = functions
+  .region("us-central1")
+  .https.onCall(async (data, context) => {
+    const uid = requireAuth(context);
+    const roomId = String(data?.roomId ?? "").trim();
+    if (!roomId) {
+      throw new functions.https.HttpsError("invalid-argument", "roomId مطلوب");
+    }
+    const userRef = db.collection("users").doc(uid);
+    const roomRef = db.collection("rooms").doc(roomId);
+    const result = await db.runTransaction(async (tx) => {
+      const [userSnap, roomSnap] = await Promise.all([
+        tx.get(userRef), tx.get(roomRef),
+      ]);
+      if (!userSnap.exists || !roomSnap.exists) {
+        throw new functions.https.HttpsError("not-found", "غير موجود");
+      }
+      const room = roomSnap.data()!;
+      const admins = Array.isArray(room.admins) ? room.admins : [];
+      const moderators = Array.isArray(room.moderators) ? room.moderators : [];
+      const perms = (room.moderatorPermissions ??
+        {}) as Record<string, unknown>;
+      const canPurchase =
+        room.ownerId === uid ||
+        admins.includes(uid) ||
+        (moderators.includes(uid) &&
+          (perms.canManageActivities === true ||
+            perms.canControlWatch === true));
+      if (!canPurchase) {
+        throw new functions.https.HttpsError(
+          "permission-denied", "لا تملك صلاحية تفعيل Royal Watch");
+      }
+      if (room.isRoyalWatchPurchased === true) {
+        return {success: true, alreadyPurchased: true};
+      }
+      const points = Number(userSnap.data()?.points ?? 0);
+      if (points < ROYAL_WATCH_PRICE) {
+        throw new functions.https.HttpsError(
+          "failed-precondition", "رصيد النقاط غير كافٍ");
+      }
+      tx.update(userRef, {
+        points: admin.firestore.FieldValue.increment(-ROYAL_WATCH_PRICE),
+      });
+      tx.set(userRef.collection("economy_logs").doc(), {
+        type: "debit",
+        currency: "points",
+        amount: ROYAL_WATCH_PRICE,
+        reason: "royal_watch_purchase",
+        balanceAfter: points - ROYAL_WATCH_PRICE,
+        roomId,
+        timestamp: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      tx.update(roomRef, {isRoyalWatchPurchased: true});
+      return {success: true};
+    });
     return result;
   });
 
@@ -640,11 +791,12 @@ export const payRoomEntryFee = functions
 // 8) تفعيل نمط ميكروفون مدفوع — الأسعار من السيرفر
 // ---------------------------------------------------------------------------
 const MIC_MODE_PRICES: Record<string, number> = {
-  "chat-5": 0, "broadcast-5": 0, "normal": 15000, "2-4-4": 15000,
-  "broadcast-11": 20000, "chat-15": 25000,
+  "chat-5": 0, "broadcast-5": 0, "4-4": 0,
+  "normal": 10000, "2-4-4": 10000,
+  "broadcast-11": 15000, "chat-15": 50000,
 };
 const MIC_MODE_SEATS: Record<string, number> = {
-  "chat-5": 5, "broadcast-5": 5, "normal": 10, "2-4-4": 10,
+  "chat-5": 5, "broadcast-5": 5, "4-4": 8, "normal": 10, "2-4-4": 10,
   "broadcast-11": 11, "chat-15": 15,
 };
 
@@ -669,6 +821,14 @@ export const purchaseMicMode = functions
         throw new functions.https.HttpsError("not-found", "غير موجود");
       }
       const roomData = roomSnap.data()!;
+      // فقط مالك الغرفة أو المسؤولون أو المشرفون يمكنهم تغيير نمط المايكات
+      const isManager = roomData.ownerId === uid ||
+        (Array.isArray(roomData.admins) && roomData.admins.includes(uid)) ||
+        (Array.isArray(roomData.moderators) && roomData.moderators.includes(uid));
+      if (!isManager) {
+        throw new functions.https.HttpsError(
+          "permission-denied", "لا تملك صلاحية إدارة نمط المايكات");
+      }
       const purchased = Array.isArray(roomData.purchasedMicModes)
         ? roomData.purchasedMicModes : [];
       const alreadyOwned = purchased.includes(mode) ||
@@ -961,9 +1121,27 @@ export const agencyTransfer = functions
       throw new functions.https.HttpsError(
         "permission-denied", "ليس لديك وكالة مفعل");
     }
-    const targetSnap = await db.collection("users")
-      .where("shortId", "==", targetShortId).limit(1).get();
-    if (targetSnap.empty) {
+    // بحث غير حساس لحالة الأحرف عبر المفتاح المطبّع + النص الخام
+    // للحسابات التي لا تملك shortIdKey بعد
+    const transferKey = royalIdKey(targetShortId);
+    let targetSnap = transferKey
+      ? await db.collection("users")
+        .where("shortIdKey", "==", transferKey).limit(1).get()
+      : null;
+    if (!targetSnap || targetSnap.empty) {
+      targetSnap = await db.collection("users")
+        .where("royalIdKey", "==", transferKey || targetShortId)
+        .limit(1).get();
+    }
+    if (!targetSnap || targetSnap.empty) {
+      targetSnap = await db.collection("users")
+        .where("shortId", "==", targetShortId).limit(1).get();
+    }
+    if (!targetSnap || targetSnap.empty) {
+      targetSnap = await db.collection("users")
+        .where("royalId", "==", targetShortId).limit(1).get();
+    }
+    if (!targetSnap || targetSnap.empty) {
       throw new functions.https.HttpsError(
         "not-found", "لم يتم العثور على المستخدم");
     }

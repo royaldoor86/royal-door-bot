@@ -62,6 +62,28 @@ class ReelModel {
     );
   }
 
+  ReelModel copyWith({List<String>? viewers}) {
+    return ReelModel(
+      id: id,
+      authorId: authorId,
+      authorName: authorName,
+      authorPic: authorPic,
+      videoUrl: videoUrl,
+      thumbnailUrl: thumbnailUrl,
+      storagePath: storagePath,
+      caption: caption,
+      createdAt: createdAt,
+      likes: List<String>.from(likes),
+      savedBy: List<String>.from(savedBy),
+      viewers: viewers ?? List<String>.from(this.viewers),
+      commentCount: commentCount,
+      shareCount: shareCount,
+      viewCount: viewCount,
+      isVip: isVip,
+      privacy: privacy,
+    );
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'authorId': authorId,

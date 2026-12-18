@@ -18,6 +18,7 @@ import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/foundation.dart';
 import '../../widgets/feature_lock_wrapper.dart';
+import '../../widgets/royal_frame_widget.dart';
 
 class ChatsPage extends StatefulWidget {
   const ChatsPage({super.key});
@@ -584,15 +585,19 @@ class _ChatTile extends StatelessWidget {
                 leading: Stack(
                   alignment: Alignment.bottomRight,
                   children: [
-                    CircleAvatar(
-                      radius: 26,
-                        backgroundImage: (user.profilePic.isNotEmpty &&
-                                Uri.tryParse(user.profilePic)
-                                        ?.host
-                                        .isNotEmpty ==
-                                    true)
-                            ? CachedNetworkImageProvider(user.profilePic)
-                            : null),
+                    RoyalFrameWidget(
+                      frameUrl: user.currentFrame,
+                      size: 56,
+                      child: CircleAvatar(
+                        radius: 26,
+                          backgroundImage: (user.profilePic.isNotEmpty &&
+                                  Uri.tryParse(user.profilePic)
+                                          ?.host
+                                          .isNotEmpty ==
+                                      true)
+                              ? CachedNetworkImageProvider(user.profilePic)
+                              : null),
+                    ),
                     if (user.isCurrentlyOnline)
                       Container(
                           width: 14,
@@ -1334,16 +1339,20 @@ class _FacebookFriendsTabState extends State<_FacebookFriendsTab> with SingleTic
                                       .data?['requestId']
                                       ?.toString();
                                   return ListTile(
-                                    leading: CircleAvatar(
-                                      backgroundColor: Colors.white10,
-                                      backgroundImage:
-                                          friend.profilePic.isNotEmpty
-                                              ? CachedNetworkImageProvider(
-                                                  friend.profilePic)
-                                              : null,
-                                      child: friend.profilePic.isEmpty
-                                          ? const Icon(Icons.person)
-                                          : null,
+                                    leading: RoyalFrameWidget(
+                                      frameUrl: friend.currentFrame,
+                                      size: 44,
+                                      child: CircleAvatar(
+                                        backgroundColor: Colors.white10,
+                                        backgroundImage:
+                                            friend.profilePic.isNotEmpty
+                                                ? CachedNetworkImageProvider(
+                                                    friend.profilePic)
+                                                : null,
+                                        child: friend.profilePic.isEmpty
+                                            ? const Icon(Icons.person)
+                                            : null,
+                                      ),
                                     ),
                                     title: Text(friend.name,
                                         style: const TextStyle(
@@ -1665,15 +1674,19 @@ class _UserListStream extends StatelessWidget {
                       color: AppTheme.royalGold.withValues(alpha: 0.3),
                       width: 1.5),
                 ),
-                child: CircleAvatar(
-                  radius: 28,
-                  backgroundColor: Colors.white10,
-                  backgroundImage: user.profilePic.isNotEmpty
-                      ? NetworkImage(user.profilePic)
-                      : null,
-                  child: user.profilePic.isEmpty
-                      ? const Icon(Icons.person, color: Colors.white38)
-                      : null,
+                child: RoyalFrameWidget(
+                  frameUrl: user.currentFrame,
+                  size: 60,
+                  child: CircleAvatar(
+                    radius: 28,
+                    backgroundColor: Colors.white10,
+                    backgroundImage: user.profilePic.isNotEmpty
+                        ? NetworkImage(user.profilePic)
+                        : null,
+                    child: user.profilePic.isEmpty
+                        ? const Icon(Icons.person, color: Colors.white38)
+                        : null,
+                  ),
                 ),
               ),
               title: Text(user.name,

@@ -20,11 +20,14 @@ class UserModel {
   final String zodiac;
   final String phoneNumber;
   final List<String> friends;
+  final List<String> partners;
   final List<String> profileLikes;
   final List<String> following;
   final List<String> followers;
   final List<String> blockedUsers;
   final List<String> tags;
+  final List<String> privileges;
+  final int? age;
   final DateTime? birthDate;
   final DateTime? createdAt; // إضافة تاريخ الإنشاء
   final int charm;
@@ -134,11 +137,14 @@ class UserModel {
     this.zodiac = '',
     this.phoneNumber = '',
     this.friends = const [],
+    this.partners = const [],
     this.profileLikes = const [],
     this.following = const [],
     this.followers = const [],
     this.blockedUsers = const [],
     this.tags = const [],
+    this.privileges = const [],
+    this.age,
     this.birthDate,
     this.createdAt, // إضافة هنا أيضاً
     this.charm = 0,
@@ -255,6 +261,7 @@ class UserModel {
       zodiac: data['zodiac'] ?? '',
       phoneNumber: data['phoneNumber'] ?? '',
       friends: (data['friends'] as List?)?.whereType<String>().toList() ?? [],
+      partners: (data['partners'] as List?)?.whereType<String>().toList() ?? [],
       profileLikes: (data['profileLikes'] as List?)?.whereType<String>().toList() ?? [],
       following:
           (data['following'] as List?)?.whereType<String>().toList() ?? [],
@@ -263,6 +270,13 @@ class UserModel {
       blockedUsers:
           (data['blockedUsers'] as List?)?.whereType<String>().toList() ?? [],
       tags: (data['tags'] as List?)?.whereType<String>().toList() ?? [],
+      privileges: (data['privileges'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      age: data['age'] is num
+          ? (data['age'] as num).toInt()
+          : int.tryParse('${data['age']}'),
       birthDate: parseDate(data['birthDate']),
       createdAt: parseDate(data['createdAt']) ??
           parseDate(data['joinDate']),
@@ -366,6 +380,7 @@ class UserModel {
       'zodiac': zodiac,
       'phoneNumber': phoneNumber,
       'friends': friends,
+      'partners': partners,
       'profileLikes': profileLikes,
       'following': following,
       'followers': followers,

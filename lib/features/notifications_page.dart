@@ -4,6 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import '../app_theme.dart';
+import '../services/firestore_service.dart';
+import 'diaries/reels_feed_page.dart';
+import 'diaries/single_post_page.dart';
+import 'diaries/story_viewer.dart';
 import 'profile/user_details_view_page.dart';
 import '../models/user_model.dart';
 
@@ -162,18 +166,37 @@ class _NotificationsPageState extends State<NotificationsPage> {
     bool isRead,
   ) {
     final String title = notification['title'] ?? 'إشعار جديد';
-    final String body = notification['body'] ?? '';
+    // بعض الإشعارات القديمة تكتب النص في 'message' بدل 'body'
+    final String body =
+        notification['body'] ?? notification['message'] ?? '';
     final String type = notification['type'] ?? 'general';
     final String? senderId = notification['senderId'];
     final String? senderName = notification['senderName'];
     final String? senderPic = notification['senderPic'];
-    final String? targetId = notification['targetId'];
-    final String? targetType = notification['targetType'];
+    String? targetId = notification['targetId'];
+    String? targetType = notification['targetType'];
+    String? storyId = notification['storyId'];
+    String? postId = notification['postId'];
+    String? reelId = notification['reelId'];
+    String? commentId = notification['commentId'];
+    // بعض الإشعارات القديمة تخزّن المعرفات داخل خريطة data
+    final dynamic data = notification['data'];
+    if (data is Map) {
+      targetId ??= data['postId'] ?? data['reelId'] ?? data['targetId'];
+      targetType ??= data['contentType'] ?? data['targetType'];
+      if (targetType == null && data['reelId'] != null) targetType = 'reel';
+      if (targetType == null && data['postId'] != null) targetType = 'post';
+      storyId ??= data['storyId'];
+      postId ??= data['postId'];
+      reelId ??= data['reelId'];
+      commentId ??= data['commentId'];
+    }
     final Timestamp? timestamp = notification['timestamp'];
 
     return GestureDetector(
-      onTap: () =>
-          _handleNotificationTap(docId, type, targetId, targetType, senderId),
+      onTap: () => _handleNotificationTap(docId, type, targetId, targetType,
+          senderId, storyId: storyId, postId: postId, reelId: reelId,
+          commentId: commentId),
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(15),
@@ -321,6 +344,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
         return Icons.workspace_premium;
       case 'system':
         return Icons.notifications;
+      case 'mention':
+        return Icons.alternate_email;
       default:
         return Icons.notifications;
     }
@@ -342,6 +367,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
         return Colors.amber;
       case 'system':
         return Colors.cyan;
+      case 'mention':
+        return Colors.pinkAccent;
       default:
         return Colors.grey;
     }
@@ -372,8 +399,12 @@ class _NotificationsPageState extends State<NotificationsPage> {
     String type,
     String? targetId,
     String? targetType,
-    String? senderId,
-  ) async {
+    String? senderId, {
+    String? storyId,
+    String? postId,
+    String? reelId,
+    String? commentId,
+  }) async {
     // تعليم الإشعار كمقروء أولاً
     await _markAsRead(docId);
 
@@ -390,7 +421,41 @@ class _NotificationsPageState extends State<NotificationsPage> {
       case 'like':
       case 'comment':
         if (targetId != null && targetType != null) {
-          _navigateToPost(targetId, targetType);
+          _navigateToPost(targetId, targetType, commentId: commentId);
+        }
+        break;
+      case 'post':
+        // إشعار "نشر منشوراً جديداً" — يفتح المنشور مباشرة
+        if (postId != null) {
+          _navigateToPost(postId, 'post', commentId: commentId);
+        }
+        break;
+      case 'story':
+      case 'story_reply':
+        // إشعار قصة جديدة أو رد على قصة — يفتح القصة مباشرة
+        final sid = storyId;
+        if (sid != null) {
+          _openStory(sid);
+        }
+        break;
+      case 'reel':
+        // إشعار "نشر ريلزاً جديداً" — يفتح الريلز مباشرة
+        final rid = reelId;
+        if (rid != null) {
+          _openReel(rid);
+        }
+        break;
+      case 'mention':
+        // إشعار الإشارة @ — يفتح المحتوى المُشار فيه
+        if (reelId != null) {
+          _openReel(reelId, focusCommentId: commentId);
+        } else if (storyId != null) {
+          _openStory(storyId);
+        } else if (postId != null || targetId != null) {
+          _navigateToPost(postId ?? targetId!, 'post',
+              commentId: commentId);
+        } else if (senderId != null) {
+          _navigateToUserProfile(senderId);
         }
         break;
       case 'gift':
@@ -454,16 +519,80 @@ class _NotificationsPageState extends State<NotificationsPage> {
     }
   }
 
-  Future<void> _navigateToPost(String postId, String postType) async {
-    // يمكن إضافة التنقل إلى المنشورات هنا
-    // حالياً سنعرض رسالة أن هذه الميزة قيد التطوير
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('سيتم إضافة التنقل إلى المنشورات قريباً'),
-          backgroundColor: AppTheme.royalGold,
+  Future<void> _navigateToPost(String postId, String postType,
+      {String? commentId}) async {
+    if (!mounted) return;
+    try {
+      if (postType == 'reel') {
+        await _openReel(postId, focusCommentId: commentId);
+      } else {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SinglePostPage(
+              postId: postId,
+              focusCommentId: commentId,
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('Error navigating to post: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تعذر فتح المحتوى'),
+            backgroundColor: AppTheme.royalGold,
+          ),
+        );
+      }
+    }
+  }
+
+  /// فتح الريلز مباشرة — يجلب ناشر الريلز ثم يفتح الفيد عنده
+  Future<void> _openReel(String reelId, {String? focusCommentId}) async {
+    try {
+      final doc = await _db.collection('reels').doc(reelId).get();
+      if (!mounted) return;
+      final authorId = doc.data()?['authorId'] as String?;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ReelsFeedPage(
+            reelId: reelId,
+            authorId: authorId,
+            focusCommentId: focusCommentId,
+          ),
         ),
       );
+    } catch (e) {
+      debugPrint('Error opening reel: $e');
+    }
+  }
+
+  /// فتح القصة مباشرة — يجلب القصص الحديثة ويحدد موضع القصة المُشعِر بها
+  Future<void> _openStory(String storyId) async {
+    try {
+      final stories = await FirestoreService().streamStories().first;
+      if (!mounted) return;
+      final index = stories.indexWhere((s) => s.id == storyId);
+      if (index < 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('هذه القصة لم تعد متاحة'),
+            backgroundColor: AppTheme.royalGold,
+          ),
+        );
+        return;
+      }
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => StoryViewer(stories: stories, initialIndex: index),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Error opening story: $e');
     }
   }
 

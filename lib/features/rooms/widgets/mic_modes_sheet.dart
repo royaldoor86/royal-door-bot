@@ -24,10 +24,10 @@ class _MicModesSheetState extends State<MicModesSheet> {
   final Map<String, int> _modeCosts = {
     'chat-5': 0,
     'broadcast-5': 0,
-    'normal': 15000,
-    '2-4-4': 15000,
-    'broadcast-11': 20000,
-    'chat-15': 25000,
+    'normal': 10000,
+    '2-4-4': 10000,
+    'broadcast-11': 15000,
+    'chat-15': 50000,
   };
 
   final Map<String, int> _modeSeats = {
@@ -168,10 +168,10 @@ class _MicModesSheetState extends State<MicModesSheet> {
               children: [
                 _buildModeCard("دردشة - 5 مايكات", "chat-5", [5]),
                 _buildModeCard("بث - 5 مايكات", "broadcast-5", [1, 4]),
-                _buildModeCard("فريق - 10 مايكات", "2-4-4", [2, 4, 4], cost: 15000),
-                _buildModeCard("دردشة - 10 مايكات", "normal", [5, 5], cost: 15000),
-                _buildModeCard("بث - 11 مايك", "broadcast-11", [1, 4, 6], cost: 20000),
-                _buildModeCard("دردشة - 15 مايك", "chat-15", [5, 5, 5], cost: 25000),
+                _buildModeCard("فريق - 10 مايكات", "2-4-4", [2, 4, 4], cost: 10000),
+                _buildModeCard("دردشة - 10 مايكات", "normal", [5, 5], cost: 10000),
+                _buildModeCard("بث - 11 مايك", "broadcast-11", [1, 4, 6], cost: 15000),
+                _buildModeCard("دردشة - 15 مايك", "chat-15", [5, 5, 5], cost: 50000),
               ],
             ),
           ),

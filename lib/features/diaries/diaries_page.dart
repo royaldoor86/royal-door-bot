@@ -762,19 +762,34 @@ class _ReelsSection extends StatelessWidget {
               stream: firestoreService.streamReels(),
               builder: (context, snapshot) {
                 final reels = snapshot.data ?? const <ReelModel>[];
+                // تجميع ريلزات كل ناشر في بطاقة واحدة — الأحدث أولاً
+                final groups = <String, List<ReelModel>>{};
+                for (final reel in reels) {
+                  groups.putIfAbsent(reel.authorId, () => []).add(reel);
+                }
+                final authorGroups = groups.values
+                    .map((list) => (
+                          latest: list.first,
+                          count: list.length,
+                          authorId: list.first.authorId,
+                        ))
+                    .toList();
                 return ListView.builder(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  itemCount: reels.length.clamp(0, 10) + 1,
+                  itemCount: authorGroups.length.clamp(0, 10) + 1,
                   itemBuilder: (context, index) {
                     if (index == 0) return _CreateReelCard(onTap: onCreateReel);
-                    final reelIndex = index - 1;
-                    final reel = reels[reelIndex];
-
-                    return _ReelCardWidget(
-                      reel: reel,
-                      reelIndex: reelIndex,
-                      onTap: () => onOpenReelsAt(reelIndex),
+                    final group = authorGroups[index - 1];
+                    return _AuthorReelsCard(
+                      latestReel: group.latest,
+                      reelCount: group.count,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ReelsFeedPage(authorId: group.authorId),
+                        ),
+                      ),
                     );
                   },
                 );
@@ -795,6 +810,60 @@ class _ReelsSection extends StatelessWidget {
           colors: [Color(0xFF3D2A12), Color(0xFF141414)],
         ),
       ),
+    );
+  }
+}
+
+/// بطاقة ريلز مجمّعة حسب الناشر — تعرض أحدث ريلز + عدد ريلزات الناشر
+class _AuthorReelsCard extends StatelessWidget {
+  final ReelModel latestReel;
+  final int reelCount;
+  final VoidCallback onTap;
+
+  const _AuthorReelsCard({
+    required this.latestReel,
+    required this.reelCount,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        _ReelCardWidget(reel: latestReel, reelIndex: 0, onTap: onTap),
+        if (reelCount > 1)
+          Positioned(
+            top: 6,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.75),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color: DesignTokens.primaryGold.withValues(alpha: 0.6)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.video_library_rounded,
+                        color: DesignTokens.primaryGold, size: 12),
+                    const SizedBox(width: 3),
+                    Text(
+                      '$reelCount',
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1103,7 +1172,7 @@ class _CreateReelCard extends StatelessWidget {
   }
 }
 
-class _StoriesSection extends StatelessWidget {
+class _StoriesSection extends StatefulWidget {
   final FirestoreService firestoreService;
   final VoidCallback onAddStory;
 
@@ -1113,7 +1182,33 @@ class _StoriesSection extends StatelessWidget {
   });
 
   @override
+  State<_StoriesSection> createState() => _StoriesSectionState();
+}
+
+class _StoriesSectionState extends State<_StoriesSection> {
+  // إطارات أصحاب القصص — تُجلب مرة واحدة لكل مجموعة مستخدمين
+  Map<String, String?> _frames = {};
+  String _framesKey = '';
+  Future<Map<String, String?>>? _framesFuture;
+
+  Future<Map<String, String?>> _loadFrames(List<String> uids) async {
+    try {
+      final profiles =
+          await widget.firestoreService.getPublicUserProfiles(uids);
+      return {
+        for (final e in profiles.entries)
+          e.key: (e.value.currentFrame?.isNotEmpty == true)
+              ? e.value.currentFrame
+              : null,
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final firestoreService = widget.firestoreService;
     return Container(
       height: 110,
       margin: const EdgeInsets.symmetric(vertical: 8),
@@ -1144,13 +1239,35 @@ class _StoriesSection extends StatelessWidget {
           }
           final groups = grouped.entries.map((e) => e.value).toList();
 
-          return ListView.builder(
+          // جلب إطارات أصحاب القصص عند تغيّر مجموعة المستخدمين
+          final authorIds = grouped.keys.toList()..sort();
+          final framesKey = authorIds.join(',');
+          if (_framesKey != framesKey) {
+            _framesKey = framesKey;
+            _framesFuture = _loadFrames(authorIds);
+          }
+
+          return FutureBuilder<Map<String, String?>>(
+            future: _framesFuture,
+            builder: (context, framesSnap) {
+              if (framesSnap.hasData) _frames = framesSnap.data!;
+              return _buildCardsList(context, stories, groups);
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildCardsList(BuildContext context, List<StoryModel> stories,
+      List<List<StoryModel>> groups) {
+    return ListView.builder(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             itemCount: groups.length + 1,
             itemBuilder: (context, index) {
               if (index == 0) {
-                return StoryCard(group: const [], isAddButton: true, onTap: onAddStory);
+                return StoryCard(group: const [], isAddButton: true, onTap: widget.onAddStory);
               }
               final group = groups[index - 1];
 
@@ -1161,6 +1278,7 @@ class _StoriesSection extends StatelessWidget {
 
               return StoryCard(
                 group: group,
+                frameUrl: _frames[group.first.userId],
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -1173,8 +1291,5 @@ class _StoriesSection extends StatelessWidget {
               );
             },
           );
-        },
-      ),
-    );
   }
 }

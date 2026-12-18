@@ -5,10 +5,12 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/post_model.dart';
 import '../../../app_theme.dart';
 import '../../../services/firestore_service.dart';
+import '../../../widgets/royal_frame_widget.dart';
 import '../../profile/user_details_view_page.dart';
 import 'video_widget.dart';
 import '../diaries_utils.dart';
 import '../edit_post_page.dart';
+import 'mention_text.dart';
 
 class PostCard extends StatefulWidget {
   final PostModel post;
@@ -33,6 +35,35 @@ class PostCard extends StatefulWidget {
 class _PostCardState extends State<PostCard> {
   final FirestoreService _firestoreService = FirestoreService();
   bool _isExpanded = false;
+  String? _frameUrl;
+
+  // كاش مشترك لإطارات الكُتّاب — يتجنب استدعاء الدالة لكل منشور
+  static final Map<String, String?> _frameCache = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAuthorFrame();
+  }
+
+  Future<void> _loadAuthorFrame() async {
+    final authorId = widget.post.authorId;
+    if (authorId.isEmpty) return;
+    if (_frameCache.containsKey(authorId)) {
+      _frameUrl = _frameCache[authorId];
+      if (mounted) setState(() {});
+      return;
+    }
+    try {
+      final user = await _firestoreService.getPublicUserProfile(authorId);
+      final frame = user?.currentFrame;
+      _frameCache[authorId] =
+          (frame != null && frame.isNotEmpty) ? frame : null;
+    } catch (_) {
+      _frameCache[authorId] = null;
+    }
+    if (mounted) setState(() => _frameUrl = _frameCache[authorId]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -57,14 +88,24 @@ class _PostCardState extends State<PostCard> {
                     shape: BoxShape.circle,
                     gradient: LinearGradient(colors: [AppTheme.royalGold, Colors.orangeAccent]),
                   ),
-                  child: CircleAvatar(
-                    radius: 20,
-                    backgroundColor: Colors.black,
-                    backgroundImage: widget.post.authorPic.isNotEmpty && Uri.tryParse(widget.post.authorPic)?.host.isNotEmpty == true
-                        ? CachedNetworkImageProvider(widget.post.authorPic)
-                        : null,
-                    child: widget.post.authorPic.isEmpty ? const Icon(Icons.person, color: Colors.white24) : null,
-                  ),
+                  child: Builder(builder: (context) {
+                    final Widget avatar = CircleAvatar(
+                      radius: 20,
+                      backgroundColor: Colors.black,
+                      backgroundImage: widget.post.authorPic.isNotEmpty && Uri.tryParse(widget.post.authorPic)?.host.isNotEmpty == true
+                          ? CachedNetworkImageProvider(widget.post.authorPic)
+                          : null,
+                      child: widget.post.authorPic.isEmpty ? const Icon(Icons.person, color: Colors.white24) : null,
+                    );
+                    if (_frameUrl != null && _frameUrl!.isNotEmpty) {
+                      return RoyalFrameWidget(
+                        frameUrl: _frameUrl,
+                        size: 46,
+                        child: avatar,
+                      );
+                    }
+                    return avatar;
+                  }),
                 ),
               ),
               title: Text(widget.post.authorName,
@@ -309,19 +350,14 @@ class _PostCardState extends State<PostCard> {
   }
 
   Widget _buildHashtagContent(String content) {
-    final List<TextSpan> spans = [];
-    final words = content.split(' ');
-    for (var word in words) {
-      if (word.startsWith('#')) {
-        spans.add(TextSpan(text: '$word ', style: const TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold)));
-      } else {
-        spans.add(TextSpan(text: '$word ', style: const TextStyle(color: Colors.white)));
-      }
-    }
-    return RichText(
+    return MentionTagText(
+      content,
       maxLines: _isExpanded ? 100 : 3,
       overflow: TextOverflow.ellipsis,
-      text: TextSpan(children: spans, style: const TextStyle(fontSize: 14, height: 1.4, fontFamily: 'Cairo')),
+      style: const TextStyle(
+          color: Colors.white, fontSize: 14, height: 1.4, fontFamily: 'Cairo'),
+      mentionColor: const Color(0xFFFF5C8A),
+      tagColor: Colors.blueAccent,
     );
   }
 

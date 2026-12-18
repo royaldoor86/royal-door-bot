@@ -64,12 +64,9 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
   Future<void> _checkStatus() async {
     final user = _auth.currentUser;
     if (user == null) return;
-    final followDoc = await _db
-        .collection('users')
-        .doc(user.uid)
-        .collection('following_rooms')
-        .doc(widget.roomId)
-        .get();
+    final userDoc = await _db.collection('users').doc(user.uid).get();
+    final followingRooms =
+        (userDoc.data()?['following_rooms'] as Map?) ?? {};
     final memberDoc = await _db
         .collection('rooms')
         .doc(widget.roomId)
@@ -78,7 +75,7 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
         .get();
     if (mounted) {
       setState(() {
-        _isFollowing = followDoc.exists;
+        _isFollowing = followingRooms[widget.roomId] == true;
         _isMember = memberDoc.exists;
       });
     }
@@ -936,25 +933,7 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
     final user = _auth.currentUser;
     if (user == null) return;
     try {
-      final roomRef = _db.collection('rooms').doc(widget.roomId);
-      final userFollowRef = _db
-          .collection('users')
-          .doc(user.uid)
-          .collection('following_rooms')
-          .doc(widget.roomId);
-      final roomFollowerRef = roomRef.collection('followers').doc(user.uid);
-      if (_isFollowing) {
-        await userFollowRef.delete();
-        await roomFollowerRef.delete();
-      } else {
-        await userFollowRef.set({
-          'roomId': widget.roomId,
-          'roomName': widget.roomName,
-          'followedAt': FieldValue.serverTimestamp()
-        });
-        await roomFollowerRef
-            .set({'uid': user.uid, 'followedAt': FieldValue.serverTimestamp()});
-      }
+      await FirestoreService().toggleFollowRoom(user.uid, widget.roomId);
       setState(() => _isFollowing = !_isFollowing);
     } catch (e) {
       debugPrint("Follow Error: $e");

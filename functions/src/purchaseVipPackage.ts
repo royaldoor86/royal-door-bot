@@ -2,6 +2,7 @@ import * as functions from "firebase-functions";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import * as admin from "firebase-admin";
 import {grantRoyalXP} from "./xpGrant";
+import {royalIdKey} from "./royalIdKey";
 
 /**
  * شراء باقة VIP من السيرفر — يتجاوز قيود Firestore Rules على حقول VIP
@@ -134,6 +135,7 @@ export const purchaseVipPackage = functions
         stars: admin.firestore.FieldValue.increment(-pkg.price),
         vipRank: packageName,
         royalId: pkg.royalId,
+        royalIdKey: royalIdKey(pkg.royalId),
         accountLevel: pkg.level,
         isVerified: true,
         maxFriends: pkg.friends,

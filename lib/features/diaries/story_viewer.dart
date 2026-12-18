@@ -12,6 +12,8 @@ import '../../services/privacy_service.dart';
 import '../../models/chat_model.dart';
 import '../../app_theme.dart';
 import '../../widgets/feature_lock_wrapper.dart';
+import '../../widgets/royal_frame_widget.dart';
+import 'widgets/mention_text.dart';
 
 class StoryViewer extends StatefulWidget {
   final List<StoryModel> stories;
@@ -57,11 +59,13 @@ class _StoryViewerState extends State<StoryViewer> {
   Timer? _heartTimer;
   bool _isClosing = false;
   final TextEditingController _messageController = TextEditingController();
+  Map<String, String?> _frames = {};
 
   @override
   void initState() {
     super.initState();
     _groups = _groupStories(widget.stories);
+    _loadFrames();
     final pair = _flatIndexToGroupInner(widget.initialIndex);
     _groupIndex = pair['group']!;
     _innerIndex = pair['inner']!;
@@ -79,6 +83,23 @@ class _StoryViewerState extends State<StoryViewer> {
         _markViewed(_currentStory);
       }
     });
+  }
+
+  /// جلب إطارات أصحاب القصص المعروضة
+  Future<void> _loadFrames() async {
+    try {
+      final ids = _groups.map((g) => g.userId).toSet().toList();
+      final profiles = await _fs.getPublicUserProfiles(ids);
+      if (!mounted) return;
+      setState(() {
+        _frames = {
+          for (final e in profiles.entries)
+            e.key: (e.value.currentFrame?.isNotEmpty == true)
+                ? e.value.currentFrame
+                : null,
+        };
+      });
+    } catch (_) {}
   }
 
   Future<bool> _checkPrivacy(StoryModel story) async {
@@ -372,25 +393,36 @@ class _StoryViewerState extends State<StoryViewer> {
               right: 15,
               child: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 18,
-                    backgroundColor: Colors.white12,
-                    backgroundImage: (currentGroup.userPic.isNotEmpty &&
-                            Uri.tryParse(currentGroup.userPic)
-                                    ?.host
-                                    .isNotEmpty ==
-                                true)
-                        ? CachedNetworkImageProvider(currentGroup.userPic)
-                        : null,
-                    child: (currentGroup.userPic.isEmpty ||
-                            Uri.tryParse(currentGroup.userPic)
-                                    ?.host
-                                    .isNotEmpty !=
-                                true)
-                        ? const Icon(Icons.person,
-                            color: Colors.white24, size: 20)
-                        : null,
-                  ),
+                  Builder(builder: (context) {
+                    final frameUrl = _frames[currentGroup.userId];
+                    final Widget avatar = CircleAvatar(
+                      radius: 18,
+                      backgroundColor: Colors.white12,
+                      backgroundImage: (currentGroup.userPic.isNotEmpty &&
+                              Uri.tryParse(currentGroup.userPic)
+                                      ?.host
+                                      .isNotEmpty ==
+                                  true)
+                          ? CachedNetworkImageProvider(currentGroup.userPic)
+                          : null,
+                      child: (currentGroup.userPic.isEmpty ||
+                              Uri.tryParse(currentGroup.userPic)
+                                      ?.host
+                                      .isNotEmpty !=
+                                  true)
+                          ? const Icon(Icons.person,
+                              color: Colors.white24, size: 20)
+                          : null,
+                    );
+                    if (frameUrl != null && frameUrl.isNotEmpty) {
+                      return RoyalFrameWidget(
+                        frameUrl: frameUrl,
+                        size: 44,
+                        child: avatar,
+                      );
+                    }
+                    return avatar;
+                  }),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -699,7 +731,7 @@ class _StoryViewerState extends State<StoryViewer> {
                               fontSize: 14)),
                     if (story.postContent != null &&
                         story.postContent!.isNotEmpty)
-                      Text(story.postContent!,
+                      MentionTagText(story.postContent!,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -718,7 +750,8 @@ class _StoryViewerState extends State<StoryViewer> {
             const Color(0xFF121212),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         child: Center(
-          child: Text(
+          child: Center(
+          child: MentionTagText(
             story.storyText!,
             textAlign: TextAlign.center,
             style: const TextStyle(
@@ -727,6 +760,7 @@ class _StoryViewerState extends State<StoryViewer> {
               height: 1.4,
             ),
           ),
+        ),
         ),
       );
     }
@@ -747,7 +781,7 @@ class _StoryViewerState extends State<StoryViewer> {
                         fontWeight: FontWeight.bold,
                         fontSize: 16)),
               const SizedBox(height: 16),
-              Text(
+              MentionTagText(
                 story.postContent!,
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white70, fontSize: 18),

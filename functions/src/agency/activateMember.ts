@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {CallableRequest} from "firebase-functions/v2/https";
 import {grantRoyalXP} from "../xpGrant";
+import {royalIdKey} from "../royalIdKey";
 
 export const activateAgencyMember = onCall(
   {region: "us-central1", timeoutSeconds: 120},
@@ -26,10 +27,21 @@ export const activateAgencyMember = onCall(
     const db = admin.firestore();
     const leaderRef = db.collection("users").doc(request.auth.uid);
     let targetRef: admin.firestore.DocumentReference | null = null;
-    const targetByRoyalId = await db.collection("users")
-      .where("royalId", "==", targetRoyalId).limit(1).get();
-    if (!targetByRoyalId.empty) {
-      targetRef = targetByRoyalId.docs[0].ref;
+    // بحث غير حساس لحالة الأحرف عبر المفتاح المطبّع —
+    // ثم النص الخام للحسابات القديمة التي لا تملك royalIdKey
+    const idKey = royalIdKey(targetRoyalId);
+    const targetByKey = await db.collection("users")
+      .where("royalIdKey", "==", idKey).limit(1).get();
+    if (!targetByKey.empty) {
+      targetRef = targetByKey.docs[0].ref;
+    }
+
+    if (!targetRef) {
+      const targetByRoyalId = await db.collection("users")
+        .where("royalId", "==", targetRoyalId).limit(1).get();
+      if (!targetByRoyalId.empty) {
+        targetRef = targetByRoyalId.docs[0].ref;
+      }
     }
 
     if (!targetRef) {
@@ -37,6 +49,14 @@ export const activateAgencyMember = onCall(
         .where("shortId", "==", targetRoyalId.toUpperCase()).limit(1).get();
       if (!targetByShortId.empty) {
         targetRef = targetByShortId.docs[0].ref;
+      }
+    }
+
+    if (!targetRef) {
+      const targetByShortKey = await db.collection("users")
+        .where("shortIdKey", "==", idKey).limit(1).get();
+      if (!targetByShortKey.empty) {
+        targetRef = targetByShortKey.docs[0].ref;
       }
     }
 

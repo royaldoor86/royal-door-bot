@@ -166,6 +166,25 @@ class _ProfilePageState extends State<ProfilePage> {
                   );
                 },
               ),
+              // البروفايل المتحرك — بانر كبير بين أيقونتي الإشعارات والإعدادات
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 8, right: 8, top: 10),
+                  child: (userData.animatedProfileGif ?? '').isNotEmpty
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Image.network(
+                            userData.animatedProfileGif!,
+                            height: 58,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                const SizedBox.shrink(),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ),
               IconButton(
                   icon: const Icon(Icons.settings_outlined,
                       color: Colors.white70),

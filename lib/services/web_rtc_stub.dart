@@ -15,8 +15,7 @@ class WebRTCService {
   bool get isSpeakerMuted => false;
 
   int? get localUid => null;
-  Stream<List<Map<String, Object>>> get speakerVolumes =>
-      const Stream.empty();
+  Stream<List<Map<String, Object>>> get speakerVolumes => const Stream.empty();
 
   Future<void> init() async {}
   Future<void> resumeAudio() async {}
@@ -25,9 +24,11 @@ class WebRTCService {
       bool asSpeaker = false,
       String? token,
       int? uid}) async {}
+  Future<void> updateSpeakerRole(bool asSpeaker) async {}
   Future<void> leave() async {}
   Future<void> muteLocalAudio(bool muted) async {}
   Future<void> setSpeakerphone(bool enabled) async {}
+  Future<void> muteRemoteAudio(bool muted) async {}
   Future<void> adjustRecordingSignalVolume(int volume) async {}
   Future<void> adjustPlaybackSignalVolume(int volume) async {}
   void dispose() {}

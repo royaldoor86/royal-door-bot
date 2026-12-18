@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../../../app_theme.dart';
 import '../../../services/firestore_service.dart';
 import '../../../services/room_navigation_service.dart';
@@ -79,20 +80,64 @@ class _AnnouncedRoomInfoSheetState extends State<AnnouncedRoomInfoSheet> {
     setState(() => _isFollowing = !_isFollowing);
   }
 
-  void _joinOrLeaveFanClub() async {
+  Future<void> _joinOrLeaveFanClub() async {
     final fanRef = _db
         .collection('rooms')
         .doc(widget.roomId)
         .collection('fan_club')
         .doc(_currentUserId);
     if (_isFan) {
-      await fanRef.delete();
-    } else {
-      // ملاحظة: هذا تطبيق مبسط للانضمام. يمكن تطويره لاحقاً ليشمل رسوم الانضمام.
-      await fanRef.set(
-          {'joinedAt': FieldValue.serverTimestamp(), 'uid': _currentUserId});
+      try {
+        await fanRef.delete();
+        setState(() => _isFan = false);
+      } catch (e) {
+        debugPrint('Leave fan club error: $e');
+      }
+      return;
     }
-    setState(() => _isFan = !_isFan);
+
+    // الانضمام عبر الدالة السحابية — تفرض رسوم الدخول وتضيف العضوية والـ XP
+    final entryPoints =
+        ((_roomData?.data() as Map<String, dynamic>?)?['entryPoints'] ?? 0)
+            .toInt();
+    if (entryPoints > 0) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF1A242F),
+          title: const Text('الانضمام لنادي المعجبين',
+              style: TextStyle(color: Colors.amber),
+              textAlign: TextAlign.center),
+          content: Text('تكلفة الانضمام: $entryPoints نقطة 🍎',
+              style: const TextStyle(color: Colors.white70),
+              textAlign: TextAlign.center),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('تأكيد',
+                  style: TextStyle(color: Colors.black)),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    try {
+      await FirebaseFunctions.instance
+          .httpsCallable('joinFanClub')
+          .call({'roomId': widget.roomId});
+      setState(() => _isFan = true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(e.toString()), backgroundColor: Colors.redAccent));
+      }
+    }
   }
 
   @override

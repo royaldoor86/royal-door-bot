@@ -6,12 +6,24 @@ import 'dart:math';
 class GameSelectorSheet extends StatelessWidget {
   final String roomId;
   final bool hasPower;
+  final bool isFullPower;
+  final Map<String, dynamic>? moderatorPermissions;
 
   const GameSelectorSheet({
     super.key,
     required this.roomId,
     required this.hasPower,
+    this.isFullPower = true,
+    this.moderatorPermissions,
   });
+
+  static const Map<String, String> _gamePermKeys = {
+    'tic_tac_toe': 'canStartTicTacToe',
+    'fruit_war': 'canStartFruitWar',
+    'voting': 'canStartVoting',
+    'lucky_draw': 'canStartLuckyDraw',
+    'crocodile': 'canStartCrocodileGame',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +117,17 @@ class GameSelectorSheet extends StatelessWidget {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('عذراً، تشغيل الألعاب مخصص للمشرفين فقط 👑')));
       return;
+    }
+
+    // المشرفون (ليس المالك/الأدمن) يحتاجون صلاحية اللعبة المحددة
+    if (!isFullPower) {
+      final permKey = _gamePermKeys[gameId];
+      if (permKey == null ||
+          (moderatorPermissions?[permKey] ?? false) != true) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('ليس لديك صلاحية تشغيل هذه اللعبة 👑')));
+        return;
+      }
     }
 
     try {

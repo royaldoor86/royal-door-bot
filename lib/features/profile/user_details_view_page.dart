@@ -13,6 +13,7 @@ import '../../models/user_model.dart';
 import '../../models/post_model.dart';
 import '../../models/family_model.dart';
 import '../../services/firestore_service.dart';
+import '../../services/friends_service.dart';
 import '../../services/user_settings_service.dart';
 import '../edit_profile_page.dart';
 import '../../services/room_navigation_service.dart';
@@ -32,6 +33,8 @@ import '../../app_theme.dart';
 import '../badges_page.dart';
 import '../user_gifts_page.dart';
 import '../user_vehicles_page.dart';
+import '../diaries/diaries_utils.dart' show openCommentsSheet;
+import '../diaries/widgets/mention_text.dart';
 import 'widgets/verified_id_badge.dart';
 
 class UserDetailsViewPage extends StatefulWidget {
@@ -65,35 +68,23 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   List<Map<String, dynamic>> _userGifts = [];
   List<Map<String, dynamic>> _userVehicles = [];
   int _visitorsCount = 0;
+  int _friendsCount = 0;
+  int _followingCount = 0;
+  int _followersCount = 0;
   bool _hasActiveRoom = false;
+  String _partnersKey = '';
+  String _visitorProfilesKey = '';
+  Future<Map<String, UserModel>>? _visitorProfilesFuture;
+  Timer? _visitorRefreshTimer;
 
   final FirestoreService _firestoreService = FirestoreService();
   StreamSubscription<QuerySnapshot>? _incomingRequestSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _userDataSub;
+  StreamSubscription<List<Map<String, dynamic>>>? _friendsCountSub;
+  StreamSubscription<List<UserModel>>? _visitorsCountSub;
   late UserModel _liveUser;
 
-  static const List<int> _levelThresholds = [
-    0,
-    1000,
-    3000,
-    7000,
-    15000,
-    40000,
-    100000,
-    250000,
-    500000,
-    1000000,
-    2000000,
-    4000000,
-    8000000,
-    15000000,
-    30000000,
-    50000000,
-    80000000,
-    120000000,
-    200000000,
-    350000000,
-  ];
+  static const List<int> _levelThresholds = RoyalPrivilegeService.xpThresholds;
 
   @override
   void initState() {
@@ -110,7 +101,10 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
     _loadRealData();
     _subscribeToUserData();
-    _checkProfileAccess();
+    // فحص الوصول يُستكمل بعد وصول الملف الحي حتى نستخدم أحدث isPrivate/الحظر
+    if (_currentUserId.isEmpty || _currentUserId == widget.user.uid) {
+      _checkProfileAccess();
+    }
 
     if (_currentUserId.isNotEmpty) {
       try {
@@ -129,19 +123,19 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     // تشغيل البصمة الصوتية تلقائياً عند زيارة البروفايل (للزوار فقط) مع تكرار مستمر
     if (_currentUserId.isNotEmpty &&
         _currentUserId != widget.user.uid &&
-        widget.user.voiceBioUrl != null &&
-        widget.user.voiceBioUrl!.isNotEmpty) {
+        _liveUser.voiceBioUrl != null &&
+        _liveUser.voiceBioUrl!.isNotEmpty) {
       Future.delayed(const Duration(milliseconds: 500), () async {
         if (mounted) {
           try {
-            await _audioPlayer.play(UrlSource(widget.user.voiceBioUrl!));
+            await _audioPlayer.play(UrlSource(_liveUser.voiceBioUrl!));
 
             // إضافة مستمع لإنهاء التشغيل لإعادة التشغيل تلقائياً
             _audioPlayer.onPlayerComplete.listen((_) {
               if (mounted &&
-                  widget.user.voiceBioUrl != null &&
-                  widget.user.voiceBioUrl!.isNotEmpty) {
-                _audioPlayer.play(UrlSource(widget.user.voiceBioUrl!));
+                  _liveUser.voiceBioUrl != null &&
+                  _liveUser.voiceBioUrl!.isNotEmpty) {
+                _audioPlayer.play(UrlSource(_liveUser.voiceBioUrl!));
               }
             });
           } catch (e) {
@@ -166,16 +160,43 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         if (!snapshot.exists || snapshot.data() == null || !mounted) return;
         setState(
             () => _liveUser = UserModel.fromMap(snapshot.data()!, snapshot.id));
+        _checkFollowingStatus();
+        _refreshFollowCounts();
       });
       return;
     }
+    _visitorRefreshTimer?.cancel();
+    // الملف العام لا يملك stream مباشر (قراءة docs/users للآخرين مقيّدة) —
+    // نحدّثه دورياً عبر Cloud Function كل 30 ثانية
+    _visitorRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _firestoreService.getPublicUserProfile(widget.user.uid).then((user) {
+        if (!mounted || user == null) return;
+        setState(() => _liveUser = user);
+        _fetchPartners();
+        _fetchBadgesGiftsAndVehicles();
+      }).catchError((_) {});
+    });
     _firestoreService.getPublicUserProfile(widget.user.uid).then((user) {
-      if (user != null && mounted) setState(() => _liveUser = user);
-    }).catchError((_) {});
+      if (!mounted) return;
+      if (user != null) {
+        setState(() => _liveUser = user);
+        _checkFollowingStatus();
+        _checkFriendshipStatus();
+        _fetchFamily();
+        _fetchPartners();
+        _fetchBadgesGiftsAndVehicles();
+      }
+      _checkProfileAccess();
+    }).catchError((_) {
+      if (mounted && !_profileAccessChecked) {
+        setState(() => _profileAccessChecked = true);
+      }
+    });
   }
 
   Future<void> _checkProfileAccess() async {
-    if (_currentUserId.isEmpty || _currentUserId == widget.user.uid) {
+    if (_profileAccessChecked) return;
+    if (_currentUserId.isEmpty || _currentUserId == _liveUser.uid) {
       if (mounted) setState(() => _profileAccessChecked = true);
       return;
     }
@@ -192,17 +213,17 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
           .collection('users')
           .doc(_currentUserId)
           .collection('blockedUsers')
-          .doc(widget.user.uid)
+          .doc(_liveUser.uid)
           .get();
-      final isBlocked = currentBlocked.contains(widget.user.uid) ||
+      final isBlocked = currentBlocked.contains(_liveUser.uid) ||
           blockedSubcollection.exists ||
-          widget.user.blockedUsers.contains(_currentUserId);
-      final isFriend = widget.user.friends.contains(_currentUserId);
+          _liveUser.blockedUsers.contains(_currentUserId);
+      final isFriend = _liveUser.friends.contains(_currentUserId);
 
       if (mounted) {
         setState(() {
           _profileAccessDenied =
-              isBlocked || (widget.user.isPrivate && !isFriend);
+              isBlocked || (_liveUser.isPrivate && !isFriend);
           _profileAccessChecked = true;
         });
       }
@@ -219,7 +240,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
       _fetchFamily(),
       _fetchPartners(),
       _fetchBadgesGiftsAndVehicles(),
-      _fetchVisitorsCount(),
+      _subscribeOwnStats(),
     ]);
   }
 
@@ -238,7 +259,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   void _checkFollowingStatus() {
     if (_currentUserId.isNotEmpty) {
       setState(() {
-        _isFollowing = widget.user.followers.contains(_currentUserId);
+        _isFollowing = _liveUser.followers.contains(_currentUserId);
       });
     }
   }
@@ -254,8 +275,30 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
           currentUserDoc.data()?['friends'] as List? ?? const <String>[]);
 
       if (!mounted) return;
+      var isFriend = currentFriends.contains(widget.user.uid);
+
+      // الصداقات القديمة قد تكون مقبولة في friendRequests دون مزامنة مصفوفة friends
+      if (!isFriend) {
+        final accepted = await FirebaseFirestore.instance
+            .collection('friendRequests')
+            .where('status', isEqualTo: 'accepted')
+            .where(Filter.or(
+              Filter.and(
+                Filter('senderId', isEqualTo: _currentUserId),
+                Filter('receiverId', isEqualTo: widget.user.uid),
+              ),
+              Filter.and(
+                Filter('senderId', isEqualTo: widget.user.uid),
+                Filter('receiverId', isEqualTo: _currentUserId),
+              ),
+            ))
+            .limit(1)
+            .get();
+        isFriend = accepted.docs.isNotEmpty;
+      }
+
       setState(() {
-        _isFriend = currentFriends.contains(widget.user.uid);
+        _isFriend = isFriend;
       });
 
       if (!_isFriend) {
@@ -286,11 +329,11 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   }
 
   Future<void> _fetchFamily() async {
-    if (widget.user.familyId != null && widget.user.familyId!.isNotEmpty) {
+    if (_liveUser.familyId != null && _liveUser.familyId!.isNotEmpty) {
       try {
         final familyDoc = await FirebaseFirestore.instance
             .collection('families')
-            .doc(widget.user.familyId)
+            .doc(_liveUser.familyId)
             .get();
         if (familyDoc.exists && mounted) {
           setState(() => _userFamily = FamilyModel.fromFirestore(familyDoc));
@@ -302,9 +345,12 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   }
 
   Future<void> _fetchPartners() async {
-    if (widget.user.friends.isNotEmpty) {
+    final partnerIds = _liveUser.partners;
+    final key = partnerIds.join(',');
+    if (key == _partnersKey) return;
+    _partnersKey = key;
+    if (partnerIds.isNotEmpty) {
       try {
-        final partnerIds = widget.user.friends.take(4).toList();
         final profiles =
             await _firestoreService.getPublicUserProfiles(partnerIds);
         if (mounted) {
@@ -318,20 +364,25 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
       } catch (e) {
         debugPrint("Error fetching partners: $e");
       }
+    } else if (mounted && _partners.isNotEmpty) {
+      setState(() => _partners = []);
     }
   }
 
   Future<void> _fetchBadgesGiftsAndVehicles() async {
     try {
       // الشارات والمركبات عبر Cloud Function — قراءة subcollections للآخرين مقيّدة
-      final showcaseFuture = widget.user.uid == _currentUserId
+      final isOwn = widget.user.uid == _currentUserId;
+      final showcaseFuture = isOwn
           ? null
           : _firestoreService.getPublicUserShowcase(widget.user.uid);
-      final badgesSnap = widget.user.uid == _currentUserId
+      // الشارات تُخزَّن في inventory بنوع badge — لا توجد مجموعة badges فرعية
+      final badgesSnap = isOwn
           ? await FirebaseFirestore.instance
               .collection('users')
               .doc(widget.user.uid)
-              .collection('badges')
+              .collection('inventory')
+              .where('type', isEqualTo: 'badge')
               .get()
           : null;
       final giftsSnap = await FirebaseFirestore.instance
@@ -359,16 +410,26 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
           Map<String, Map<String, dynamic>> groupedGifts = {};
           for (var doc in giftsSnap.docs) {
             final data = doc.data();
-            final giftId = data['giftId'];
+            final giftId = data['giftId']?.toString() ?? doc.id;
+            final sentAt = data['sentAt'];
             if (groupedGifts.containsKey(giftId)) {
               groupedGifts[giftId]!['count'] =
                   ((groupedGifts[giftId]!['count'] ?? 0) as num).toInt() +
                       ((data['count'] ?? 1) as num).toInt();
+              final prevSentAt = groupedGifts[giftId]!['sentAt'];
+              if (sentAt is Timestamp &&
+                  (prevSentAt == null ||
+                      sentAt.compareTo(prevSentAt as Timestamp) > 0)) {
+                groupedGifts[giftId]!['sentAt'] = sentAt;
+                groupedGifts[giftId]!['senderName'] = data['senderName'];
+              }
             } else {
               groupedGifts[giftId] = {
                 'name': data['giftName'],
                 'imageUrl': data['giftImage'],
-                'count': data['count'] ?? 1
+                'count': data['count'] ?? 1,
+                'sentAt': sentAt,
+                'senderName': data['senderName'],
               };
             }
           }
@@ -380,16 +441,179 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     }
   }
 
-  Future<void> _fetchVisitorsCount() async {
+  /// اختيار الشركاء المقربين من قائمة الأصدقاء — للمالك فقط
+  Future<void> _showPartnerPicker() async {
+    if (_currentUserId != _liveUser.uid) return;
+    HapticFeedback.lightImpact();
+
+    final friendProfiles =
+        await _firestoreService.getPublicUserProfiles(_liveUser.friends);
+    if (!mounted) return;
+    if (friendProfiles.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('أضف أصدقاء أولاً لتختار شركاءك المقربين')));
+      return;
+    }
+
+    final friends = friendProfiles.values.toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    final selected = Set<String>.from(_liveUser.partners);
+    const maxPartners = 6;
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: const Color(0xFF1E293B),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 12),
+                Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2))),
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('شركائي المقربون',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold)),
+                ),
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: friends.length,
+                    itemBuilder: (context, index) {
+                      final f = friends[index];
+                      final isSelected = selected.contains(f.uid);
+                      final limitReached =
+                          selected.length >= maxPartners && !isSelected;
+                      return ListTile(
+                        enabled: !limitReached,
+                        leading: CircleAvatar(
+                          backgroundImage: f.profilePic.isNotEmpty
+                              ? NetworkImage(f.profilePic)
+                              : null,
+                          child: f.profilePic.isEmpty
+                              ? const Icon(Icons.person, color: Colors.white38)
+                              : null,
+                        ),
+                        title: Text(f.name,
+                            style: TextStyle(
+                                color: limitReached
+                                    ? Colors.white24
+                                    : Colors.white,
+                                fontWeight: FontWeight.w600)),
+                        subtitle: Text('ROYAL ${f.userLevel}',
+                            style: const TextStyle(
+                                color: Colors.white38, fontSize: 11)),
+                        trailing: Icon(
+                          isSelected
+                              ? Icons.check_circle
+                              : Icons.radio_button_unchecked,
+                          color:
+                              isSelected ? AppTheme.royalGold : Colors.white24,
+                        ),
+                        onTap: () => setSheetState(() {
+                          if (isSelected) {
+                            selected.remove(f.uid);
+                          } else if (selected.length < maxPartners) {
+                            selected.add(f.uid);
+                          }
+                        }),
+                      );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(sheetContext, true),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.royalGold,
+                      minimumSize: const Size(double.infinity, 50),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15)),
+                    ),
+                    child: Text('حفظ ($maxPartners كحد أقصى)',
+                        style: const TextStyle(
+                            color: Colors.black, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      try {
+        await _firestoreService.updateUserPartners(
+            _currentUserId, selected.toList());
+        _partnersKey = '';
+        await _fetchPartners();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('تم تحديث الشركاء المقربين 💞')));
+        }
+      } catch (e) {
+        debugPrint('Error saving partners: $e');
+      }
+    }
+  }
+
+  // عدّادات حية لملف المالك فقط — نفس مصادر صفحات القوائم بالضبط
+  // حتى يتطابق العدد المعروض مع عدد العناصر في القائمة
+  Future<void> _subscribeOwnStats() async {
+    if (widget.user.uid != _currentUserId) return;
+    _friendsCountSub?.cancel();
+    _visitorsCountSub?.cancel();
+
+    _friendsCountSub = FriendsService()
+        .getFriendsStream()
+        .listen((friends) {
+      if (mounted) setState(() => _friendsCount = friends.length);
+    }, onError: (e) => debugPrint('Error friends count: $e'));
+
+    _visitorsCountSub =
+        _firestoreService.streamVisitors(widget.user.uid).listen((visitors) {
+      if (mounted) setState(() => _visitorsCount = visitors.length);
+    }, onError: (e) => debugPrint('Error visitors count: $e'));
+
+    _refreshFollowCounts();
+  }
+
+  // عدد المتابعة/المعجبين المعروض = عدد الملفات التي تُعرض فعلاً في القائمة
+  // (الملفات المحذوفة/المحظورة تُستبعد من getPublicUserProfiles)
+  Future<void> _refreshFollowCounts() async {
+    if (widget.user.uid != _currentUserId) return;
     try {
-      final snap = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(widget.user.uid)
-          .collection('visitors')
-          .get();
-      if (mounted) setState(() => _visitorsCount = snap.docs.length);
+      final profiles = await _firestoreService.getPublicUserProfiles([
+        ..._liveUser.following,
+        ..._liveUser.followers,
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _followingCount = _liveUser.following
+            .where((id) => profiles.containsKey(id))
+            .length;
+        _followersCount = _liveUser.followers
+            .where((id) => profiles.containsKey(id))
+            .length;
+      });
     } catch (e) {
-      debugPrint("Error: $e");
+      debugPrint('Error follow counts: $e');
     }
   }
 
@@ -421,6 +645,30 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               'friends': FieldValue.arrayRemove([_currentUserId])
             });
         await batch.commit();
+        // حذف وثائق الصداقة المقبولة حتى لا يبقى في قائمة الأصدقاء
+        try {
+          final acceptedRequests = await FirebaseFirestore.instance
+              .collection('friendRequests')
+              .where('status', isEqualTo: 'accepted')
+              .where(Filter.or(
+                Filter.and(
+                  Filter('senderId', isEqualTo: _currentUserId),
+                  Filter('receiverId', isEqualTo: widget.user.uid),
+                ),
+                Filter.and(
+                  Filter('senderId', isEqualTo: widget.user.uid),
+                  Filter('receiverId', isEqualTo: _currentUserId),
+                ),
+              ))
+              .get();
+          final delBatch = FirebaseFirestore.instance.batch();
+          for (final doc in acceptedRequests.docs) {
+            delBatch.delete(doc.reference);
+          }
+          await delBatch.commit();
+        } catch (e) {
+          debugPrint('Error removing accepted friend requests: $e');
+        }
         if (mounted) setState(() => _isFriend = false);
         return;
       }
@@ -517,7 +765,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   }
 
   Future<void> _playVoiceBio() async {
-    if (widget.user.voiceBioUrl == null || widget.user.voiceBioUrl!.isEmpty) {
+    if (_liveUser.voiceBioUrl == null || _liveUser.voiceBioUrl!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('لا يوجد تسجيل صوتی لهذا المستخدم')));
       return;
@@ -526,7 +774,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     if (_isPlayingVoice) {
       await _audioPlayer.pause();
     } else {
-      await _audioPlayer.play(UrlSource(widget.user.voiceBioUrl!));
+      await _audioPlayer.play(UrlSource(_liveUser.voiceBioUrl!));
     }
   }
 
@@ -621,7 +869,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                     targetId: widget.user.uid,
                     type: 'user',
                     reason: 'Account reporting from profile',
-                    content: 'User: ${widget.user.name}',
+                    content: 'User: ${_liveUser.name}',
                   );
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -646,9 +894,27 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   void _shareProfile() {
     HapticFeedback.mediumImpact();
     final message =
-        'شاهد هذا البروفايل الملكي على رويال دور: ${widget.user.name}\nID: ${widget.user.royalId}';
+        'شاهد هذا البروفايل الملكي على رويال دور: ${_liveUser.name}\nID: ${_liveUser.royalId}\nhttps://royaldoor.app';
 
-    Share.share(message);
+    Share.share(message, subject: 'بروفايل ${_liveUser.name} في رويال دور');
+  }
+
+  /// مشاركة لحظة مع نصها واسم صاحبها
+  void _sharePost(PostModel post) {
+    HapticFeedback.mediumImpact();
+    final buffer = StringBuffer()
+      ..writeln('💫 لحظة من ${post.authorName} على رويال دور')
+      ..writeln()
+      ..writeln(post.content);
+    if (post.imageUrl != null && post.imageUrl!.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln(post.imageUrl);
+    }
+    buffer
+      ..writeln()
+      ..writeln('https://royaldoor.app');
+    Share.share(buffer.toString(), subject: 'لحظة من رويال دور');
   }
 
   /// هل امتياز ما مفعّل للمستخدم المعروض؟ (يعتمد على مستوى رويال + التحكم اليدوي)
@@ -657,6 +923,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     return RoyalPrivilegeService.hasPrivilege(
       userLevel: u.userLevel,
       privilegeSettings: u.privilegeSettings,
+      privileges: u.privileges,
       id: id,
     );
   }
@@ -690,6 +957,9 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     _audioPlayer.dispose();
     _incomingRequestSub?.cancel();
     _userDataSub?.cancel();
+    _friendsCountSub?.cancel();
+    _visitorsCountSub?.cancel();
+    _visitorRefreshTimer?.cancel();
     super.dispose();
   }
 
@@ -707,7 +977,14 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   Future<void> _handleProfileLike() async {
     if (_currentUserId.isEmpty || _currentUserId == widget.user.uid) return;
     HapticFeedback.mediumImpact();
-    await _firestoreService.toggleProfileLike(_currentUserId, widget.user.uid);
+    try {
+      await _firestoreService.toggleProfileLike(
+          _currentUserId, widget.user.uid);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر تسجيل الإعجاب، حاول مرة أخرى')));
+    }
   }
 
   Future<void> _showChangeHonoraryTitleDialog() async {
@@ -719,7 +996,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     }
 
     final TextEditingController titleController = TextEditingController(
-      text: widget.user.honoraryTitle ?? '',
+      text: _liveUser.honoraryTitle ?? '',
     );
 
     return showDialog(
@@ -783,9 +1060,9 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                     .doc(_currentUserId)
                     .update({'honoraryTitle': newTitle});
                 if (mounted) {
-                  // تحديث البيانات محلياً
+                  // تحديث البيانات محلياً — البث سيعكسها أيضاً
                   setState(() {
-                    widget.user.honoraryTitle = newTitle;
+                    _liveUser.honoraryTitle = newTitle;
                   });
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -869,7 +1146,17 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
   Widget _buildHeaderImage() {
     double darkness = ((_sheetPosition - 0.4) / 0.55).clamp(0.0, 1.0) * 0.3;
-    final coverUrl = widget.user.profileCover;
+    final coverUrl = _liveUser.profileCover;
+    final screenH = MediaQuery.of(context).size.height;
+    final screenW = MediaQuery.of(context).size.width;
+    final hasDeco = (_liveUser.profileDecoGif ?? '').isNotEmpty;
+    // الزخرفة أسفل الصورة الدائرية مباشرة (الدائرة تنتهي عند h*0.18 + 152)
+    final decoTop = screenH * 0.18 + 158;
+    final decoBottom = decoTop + screenW * 0.16;
+    // صف الشارات ينزل تلقائياً أسفل الزخرفة إن وُجدت
+    final badgesTop = (hasDeco && decoBottom + 14 > screenH * 0.44)
+        ? decoBottom + 14
+        : screenH * 0.44;
 
     return Stack(
       children: [
@@ -899,16 +1186,34 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
             ),
           ),
         ),
-        if (widget.user.activeVehicleUrl != null)
+        if (_liveUser.activeVehicleUrl != null)
           Positioned.fill(
               child: Opacity(
                   opacity: 0.5,
                   child: AnimatedVehiclePreview(
-                      url: widget.user.activeVehicleUrl!,
-                      type: widget.user.activeVehicleType ?? 'gif',
+                      url: _liveUser.activeVehicleUrl!,
+                      type: _liveUser.activeVehicleType ?? 'gif',
                       fit: BoxFit.cover))),
+        // الزخرفة المتحركة — مصغّرة ومتمركزة فوق الصورة الدائرية/إطار النخبة
+        if ((_liveUser.animatedProfileGif ?? '').isNotEmpty)
+          Positioned(
+            // نزل درجتين إضافيتين (−26 → −21)
+            top: MediaQuery.of(context).size.height * 0.18 - 21,
+            right: 22,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: CachedNetworkImage(
+                imageUrl: _liveUser.animatedProfileGif!,
+                width: MediaQuery.of(context).size.width * 0.32,
+                height: MediaQuery.of(context).size.width * 0.16,
+                fit: BoxFit.contain,
+                errorWidget: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
         Positioned(
-          top: MediaQuery.of(context).size.height * 0.18,
+          top: MediaQuery.of(context).size.height * 0.18 +
+              ((_liveUser.animatedProfileGif ?? '').isNotEmpty ? 30.0 : 0.0),
           right: 20,
           child: Stack(
             alignment: Alignment.center,
@@ -927,17 +1232,21 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                         Colors.green,
                         Colors.amber
                       ]))),
-              if ((widget.user.eliteFrameGif ?? '').isNotEmpty ||
-                  (widget.user.militaryFrameGif ?? '').isNotEmpty)
+              // أولوية الإطار: النخبة ثم العسكري ثم إطار البروفايل المقتنى
+              if ((_liveUser.eliteFrameGif ?? '').isNotEmpty ||
+                  (_liveUser.militaryFrameGif ?? '').isNotEmpty ||
+                  (_liveUser.currentFrame ?? '').isNotEmpty)
                 RoyalAnimatedFrame(
-                  frameUrl: (widget.user.eliteFrameGif?.isNotEmpty == true
-                      ? widget.user.eliteFrameGif!
-                      : widget.user.militaryFrameGif!),
-                  size: 105,
+                  frameUrl: (_liveUser.eliteFrameGif?.isNotEmpty == true
+                      ? _liveUser.eliteFrameGif!
+                      : (_liveUser.militaryFrameGif?.isNotEmpty == true
+                          ? _liveUser.militaryFrameGif!
+                          : _liveUser.currentFrame!)),
+                  size: 122,
                   child: CircleAvatar(
-                      radius: 34,
-                      backgroundImage: widget.user.profilePic.isNotEmpty
-                          ? NetworkImage(widget.user.profilePic)
+                      radius: 40,
+                      backgroundImage: _liveUser.profilePic.isNotEmpty
+                          ? NetworkImage(_liveUser.profilePic)
                           : const AssetImage(
                                   'assets/images/avatar_placeholder.png')
                               as ImageProvider),
@@ -950,123 +1259,61 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                         color: Colors.white, shape: BoxShape.circle),
                     child: CircleAvatar(
                         radius: 45,
-                        backgroundImage: widget.user.profilePic.isNotEmpty
-                            ? NetworkImage(widget.user.profilePic)
+                        backgroundImage: _liveUser.profilePic.isNotEmpty
+                            ? NetworkImage(_liveUser.profilePic)
                             : const AssetImage(
                                     'assets/images/avatar_placeholder.png')
                                 as ImageProvider)),
-              if ((widget.user.profileDecoGif ?? '').isNotEmpty) ...[
-                Positioned(
-                    left: -30,
-                    top: 0,
-                    child: _decoGif(widget.user.profileDecoGif!)),
-                Positioned(
-                    right: -30,
-                    top: 0,
-                    child: _decoGif(widget.user.profileDecoGif!)),
-              ],
-              if (widget.user.accountLevel > 20)
-                const Positioned(
-                    top: -5,
-                    child: Icon(Icons.workspace_premium,
-                        color: Colors.amber, size: 30)),
             ],
           ),
         ),
-        if (_hasActiveRoom)
+        // الزخارف — أسفل الصورة الدائرية مباشرة وبنفس حجم البروفايل المتحرك
+        if (hasDeco)
           Positioned(
-            top: MediaQuery.of(context).size.height * 0.21,
-            left: 20,
-            child: GestureDetector(
-              onTap: _navigateToUserRoom,
-              child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                          colors: [Color(0xFFFF0080), Color(0xFFFF4DAB)]),
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                            color:
-                                const Color(0xFFFF0080).withValues(alpha: 0.4),
-                            blurRadius: 15,
-                            spreadRadius: 2)
-                      ]),
-                  child: const Row(children: [
-                    Icon(Icons.live_tv, color: Colors.white, size: 18),
-                    SizedBox(width: 8),
-                    Text('في الغرفة الآن',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13))
-                  ])),
+            top: decoTop,
+            right: 20,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: CachedNetworkImage(
+                imageUrl: _liveUser.profileDecoGif!,
+                width: screenW * 0.32,
+                height: screenW * 0.16,
+                fit: BoxFit.contain,
+                errorWidget: (_, __, ___) => const SizedBox.shrink(),
+              ),
             ),
           ),
         Positioned(
-          top: MediaQuery.of(context).size.height * 0.27,
-          left: 20,
-          child: Builder(builder: (context) {
-                int charm = _liveUser.charm;
-                bool isLiked =
-                    (_liveUser.profileLikes).contains(_currentUserId);
-                return GestureDetector(
-                  onTap: _handleProfileLike,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                            colors: isLiked
-                                ? [Colors.red, Colors.pinkAccent]
-                                : [
-                                    const Color(0xFFFFD540),
-                                    const Color(0xFFFFA500)
-                                  ]),
-                        borderRadius: BorderRadius.circular(15),
-                        border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.5),
-                            width: 1),
-                        boxShadow: const [
-                          BoxShadow(color: Colors.black26, blurRadius: 8)
-                        ]),
-                    child: Row(children: [
-                      Icon(isLiked ? Icons.favorite : Icons.thumb_up,
-                          color: Colors.white, size: 14),
-                      const SizedBox(width: 6),
-                      Text(
-                          _hasPrivilege('hide_charm')
-                              ? '***'
-                              : '$charm',
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12))
-                    ]),
-                  ),
-                );
-              }),
-        ),
-        Positioned(
-          top: MediaQuery.of(context).size.height * 0.44,
+          top: badgesTop,
           left: 0,
           right: 0,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildModernMiniBadge(widget.user.nobleLevel, Colors.blueGrey,
-                    Icons.workspace_premium),
-                _buildModernMiniBadge('LV.${widget.user.accountLevel}',
-                    Colors.amber, Icons.emoji_events),
-                _buildModernMiniBadge(
-                    '${widget.user.charm}', Colors.pink, Icons.favorite),
-                _buildModernMiniBadge(
-                    '${widget.user.contribution}', Colors.orange, Icons.shield),
-                _buildModernMiniBadge('Presenter', Colors.teal, Icons.mic),
-              ],
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildNobleBadge(_liveUser.nobleLevel,
+                        onTap: () => _showStatInfo('الرتبة النبيلية',
+                            'رتبة ${_liveUser.nobleLevel} — ${_nobleTitle(_liveUser.nobleLevel)}. ترتقي بالنجاح والنشاط داخل المجتمع.')),
+                    const SizedBox(width: 28),
+                    _buildModernMiniBadge('ROYAL ${_liveUser.userLevel}',
+                        Colors.amber, Icons.emoji_events,
+                        onTap: () => _showStatInfo('المستوى الملكي',
+                            'المستوى ${_liveUser.userLevel} — يرتفع مع نقاط ROYAL XP.')),
+                    const SizedBox(width: 28),
+                    _buildLikeBadge(),
+                    const SizedBox(width: 28),
+                    _buildModernMiniBadge('${_liveUser.contribution}',
+                        Colors.orange, Icons.shield,
+                        onTap: () => _showStatInfo('المساهمة',
+                            'نقاط المساهمة من المهام والنشاط والإنجازات داخل التطبيق.')),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -1074,14 +1321,140 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     );
   }
 
-  Widget _buildModernMiniBadge(String label, Color color, IconData icon) {
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      Icon(icon, color: color, size: 20),
-      const SizedBox(height: 4),
-      Text(label,
-          style: const TextStyle(
-              color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))
-    ]);
+  /// زر الإعجاب بالبروفايل — مفعّل فعلياً عبر toggleProfileLike
+  /// يعرض عدد اللايكات الحقيقي (profileLikes.length)
+  Widget _buildLikeBadge() {
+    final isLiked = _liveUser.profileLikes.contains(_currentUserId);
+    final likeCount = _liveUser.profileLikes.length;
+    final canLike =
+        _currentUserId.isNotEmpty && _currentUserId != widget.user.uid;
+    return GestureDetector(
+      onTap: canLike ? _handleProfileLike : null,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          gradient: isLiked
+              ? const LinearGradient(
+                  colors: [Color(0xFFFF4081), Color(0xFFFF1744)])
+              : null,
+          color: isLiked ? null : Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+              color: isLiked
+                  ? Colors.redAccent.withValues(alpha: 0.7)
+                  : Colors.white24,
+              width: 1),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(isLiked ? Icons.favorite : Icons.favorite_border,
+              color: isLiked
+                  ? Colors.white
+                  : (canLike ? Colors.white70 : Colors.white24),
+              size: 18),
+          const SizedBox(width: 5),
+          Text('$likeCount',
+              style: TextStyle(
+                  color: isLiked ? Colors.white : Colors.white70,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold)),
+        ]),
+      ),
+    );
+  }
+
+  /// يعرض شرحاً مختصراً للإحصائية عند الضغط عليها
+  void _showStatInfo(String title, String body) {
+    HapticFeedback.selectionClick();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, color: Colors.white)),
+              const SizedBox(height: 4),
+              Text(body,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            ]),
+        backgroundColor: const Color(0xFF1E293B),
+        behavior: SnackBarBehavior.floating,
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))));
+  }
+
+  String _nobleTitle(String? level) {
+    const titles = {
+      'N1': 'مواطن',
+      'N2': 'نبيل',
+      'N3': 'فيكونت',
+      'N4': 'كونت',
+      'N5': 'دوق',
+      'N6': 'ملكي',
+    };
+    return titles[(level ?? 'N1').toUpperCase()] ?? '';
+  }
+
+  Widget _buildModernMiniBadge(String label, Color color, IconData icon,
+      {VoidCallback? onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, color: color, size: 20),
+        const SizedBox(height: 4),
+        Text(label,
+            style: const TextStyle(
+                color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))
+      ]),
+    );
+  }
+
+  /// شارة النبالة الملكية N1-N6 — بنفس تدرج الألوان المستخدم في قائمة المتصلين
+  Widget _buildNobleBadge(String? level, {VoidCallback? onTap}) {
+    final l = (level ?? 'N1').toUpperCase();
+    Color color;
+    switch (l) {
+      case 'N2':
+        color = Colors.blue;
+        break;
+      case 'N3':
+        color = Colors.purple;
+        break;
+      case 'N4':
+        color = Colors.orange;
+        break;
+      case 'N5':
+        color = Colors.red;
+        break;
+      case 'N6':
+        color = AppTheme.royalGold;
+        break;
+      default:
+        color = Colors.white38;
+    }
+    const nobleTitles = {
+      'N1': 'مواطن',
+      'N2': 'نبيل',
+      'N3': 'فيكونت',
+      'N4': 'كونت',
+      'N5': 'دوق',
+      'N6': 'ملكي',
+    };
+    final title = nobleTitles[l] ?? '';
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.workspace_premium, color: color, size: 20),
+        const SizedBox(height: 4),
+        Text(title.isNotEmpty ? title : l,
+            style: TextStyle(
+                color: color, fontSize: 11, fontWeight: FontWeight.bold)),
+        if (title.isNotEmpty)
+          Text(l,
+              style:
+                  TextStyle(color: color.withValues(alpha: 0.6), fontSize: 8)),
+      ]),
+    );
   }
 
   Widget _buildFloatingInfoBar() {
@@ -1135,9 +1508,9 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                                     const SizedBox(width: 6),
                                     GestureDetector(
                                         onTap: () =>
-                                            _copyRoyalId(widget.user.royalId),
+                                            _copyRoyalId(_liveUser.royalId),
                                         child: IDAnimatedText(
-                                          idValue: widget.user.royalId ?? '---',
+                                          idValue: _liveUser.royalId,
                                           style: const TextStyle(
                                               color: Colors.white,
                                               fontWeight: FontWeight.bold,
@@ -1151,8 +1524,8 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                                               TextStyle(color: Colors.white24)),
                                       const SizedBox(width: 12),
                                       Text(
-                                          widget.user.country.isNotEmpty
-                                              ? widget.user.country
+                                          _liveUser.country.isNotEmpty
+                                              ? _liveUser.country
                                               : 'المملكة',
                                           style: const TextStyle(
                                               color: Colors.white,
@@ -1164,7 +1537,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                                             TextStyle(color: Colors.white24)),
                                     const SizedBox(width: 12),
                                     Text(
-                                        'المشجعون: ${widget.user.followers.length}',
+                                        'المشجعون: ${_liveUser.followers.length}',
                                         style: const TextStyle(
                                             color: Colors.white, fontSize: 13)),
                                   ],
@@ -1180,29 +1553,28 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                                       Colors.greenAccent.withValues(alpha: 0.2),
                                   borderRadius: BorderRadius.circular(10)),
                               child: Builder(builder: (context) {
-                                    if (_hasPrivilege('hide_last_seen') ||
-                                        _liveUser.vipIncognito) {
-                                      return const Text('مخفي',
-                                          style: TextStyle(
-                                              color: Colors.white38,
-                                              fontSize: 11));
-                                    }
-                                    if (_liveUser.isCurrentlyOnline) {
-                                      return const Text('نشط الآن',
-                                          style: TextStyle(
-                                              color: Colors.greenAccent,
-                                              fontSize: 11));
-                                    }
-                                    final lastSeen = _liveUser.lastSeen;
-                                    return Text(
-                                        lastSeen != null
-                                            ? _formatLastSeen(lastSeen)
-                                            : 'نشط الآن',
-                                        style: const TextStyle(
-                                            color: Colors.greenAccent,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold));
-                                  }),
+                                if (_hasPrivilege('hide_last_seen') ||
+                                    _liveUser.vipIncognito) {
+                                  return const Text('مخفي',
+                                      style: TextStyle(
+                                          color: Colors.white38, fontSize: 11));
+                                }
+                                if (_liveUser.isCurrentlyOnline) {
+                                  return const Text('نشط الآن',
+                                      style: TextStyle(
+                                          color: Colors.greenAccent,
+                                          fontSize: 11));
+                                }
+                                final lastSeen = _liveUser.lastSeen;
+                                return Text(
+                                    lastSeen != null
+                                        ? _formatLastSeen(lastSeen)
+                                        : 'نشط الآن',
+                                    style: const TextStyle(
+                                        color: Colors.greenAccent,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold));
+                              }),
                             ),
                           ],
                         ),
@@ -1213,13 +1585,105 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                 const SizedBox(width: 8),
                 VerifiedIdBadge(
                   isVerified:
-                      widget.user.isVerified || _hasPrivilege('account_verify'),
-                  verificationColor: widget.user.verificationColor,
+                      _liveUser.isVerified || _hasPrivilege('account_verify'),
+                  verificationColor: _liveUser.verificationColor,
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// زر "في الغرفة الآن" — يُعرض داخل صفحة البروفايل أسفل إحصائيات الأعضاء
+  Widget _buildRoomButton() {
+    return GestureDetector(
+      onTap: _navigateToUserRoom,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+            gradient: const LinearGradient(
+                colors: [Color(0xFFFF0080), Color(0xFFFF4DAB)]),
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: [
+              BoxShadow(
+                  color: const Color(0xFFFF0080).withValues(alpha: 0.4),
+                  blurRadius: 12,
+                  spreadRadius: 1)
+            ]),
+        child: const Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.live_tv, color: Colors.white, size: 16),
+          SizedBox(width: 6),
+          Text('في الغرفة الآن',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12))
+        ]),
+      ),
+    );
+  }
+
+  /// صف الاسم + التوثيق + الشارات — متمركز ومرن، أعلى إحصائيات الأعضاء
+  Widget _buildProfileTitleRow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Center(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxWidth: MediaQuery.of(context).size.width * 0.55),
+              child: Text(
+                  '${_hasPrivilege('crowned_title') ? '👑 ' : ''}${_liveUser.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: _hasPrivilege('glowing_name')
+                          ? const Color(0xFFFFD700)
+                          : Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                      shadows: _hasPrivilege('glowing_name')
+                          ? const [
+                              Shadow(color: Color(0x88FFD700), blurRadius: 8)
+                            ]
+                          : null)),
+            ),
+            if (_liveUser.activeBadge != null) ...[
+              const SizedBox(width: 5),
+              _buildActiveBadgeDisplay(_liveUser.activeBadge!)
+            ],
+            if (_liveUser.isVerified || _hasPrivilege('account_verify'))
+              const Padding(
+                  padding: EdgeInsets.only(right: 5),
+                  child: Icon(Icons.verified, color: Colors.blue, size: 20)),
+            if (_liveUser.isVipActive)
+              Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: _buildRoleChip(
+                      'VIP', const Color(0xFFE91E63), Icons.diamond)),
+            if (_liveUser.isOwner)
+              Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: _buildRoleChip('مالك', const Color(0xFFFFD700),
+                      Icons.workspace_premium)),
+            if (_liveUser.isAgent)
+              Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: _buildRoleChip('وكيل', Colors.teal, Icons.badge)),
+            if (_liveUser.activeTitleName?.isNotEmpty == true)
+              ActiveTitleDisplay(
+                titleId: _liveUser.activeTitleId,
+                imageUrl: _liveUser.activeTitleImageUrl,
+                imageWidth: 66,
+                imageHeight: 38,
+              ),
+          ]),
+        ),
       ),
     );
   }
@@ -1234,71 +1698,25 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
             IconButton(
                 icon: const Icon(Icons.arrow_back_ios, color: Colors.white),
                 onPressed: () => Navigator.pop(context)),
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  const Icon(Icons.mic, color: Colors.white70, size: 18),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                            '${_hasPrivilege('crowned_title') ? '👑 ' : ''}${widget.user.name}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                color: _hasPrivilege('glowing_name')
-                                    ? const Color(0xFFFFD700)
-                                    : Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                shadows: _hasPrivilege('glowing_name')
-                                    ? const [
-                                        Shadow(
-                                            color: Color(0x88FFD700),
-                                            blurRadius: 8)
-                                      ]
-                                    : null)),
-                        if (widget.user.activeTitleName?.isNotEmpty == true)
-                          ActiveTitleDisplay(
-                            titleId: widget.user.activeTitleId,
-                            imageUrl: widget.user.activeTitleImageUrl,
-                            imageWidth: 66,
-                            imageHeight: 38,
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (widget.user.activeBadge != null) ...[
-                    const SizedBox(width: 5),
-                    _buildActiveBadgeDisplay(widget.user.activeBadge!)
-                  ],
-                  if (widget.user.isVerified)
-                    const Padding(
-                        padding: EdgeInsets.only(right: 5),
-                        child:
-                            Icon(Icons.verified, color: Colors.blue, size: 20)),
-                  const SizedBox(width: 10),
-                  if (widget.user.uid == _currentUserId)
-                    IconButton(
-                        icon: const Icon(Icons.edit_note,
-                            color: Colors.white, size: 30),
-                        onPressed: () {
-                          HapticFeedback.lightImpact();
-                          Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) => const EditProfilePage()));
-                        }),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (widget.user.uid == _currentUserId)
                   IconButton(
-                      icon: const Icon(Icons.more_vert,
-                          color: Colors.white, size: 25),
-                      onPressed: _showProfileOptions),
-                ],
-              ),
+                      icon: const Icon(Icons.edit_note,
+                          color: Colors.white, size: 30),
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const EditProfilePage()));
+                      }),
+                IconButton(
+                    icon: const Icon(Icons.more_vert,
+                        color: Colors.white, size: 25),
+                    onPressed: _showProfileOptions),
+              ],
             ),
           ],
         ),
@@ -1312,6 +1730,25 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
           imageUrl: activeBadge, width: 22, height: 22, fit: BoxFit.contain);
     }
     return Text(activeBadge, style: const TextStyle(fontSize: 18));
+  }
+
+  /// شارة صغيرة بجانب الاسم لدور المستخدم (VIP / مالك / وكيل)
+  Widget _buildRoleChip(String label, Color color, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.6), width: 1),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, color: color, size: 12),
+        const SizedBox(width: 3),
+        Text(label,
+            style: TextStyle(
+                color: color, fontSize: 10, fontWeight: FontWeight.bold)),
+      ]),
+    );
   }
 
   Widget _buildDraggableContent() {
@@ -1338,6 +1775,8 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                   child: Column(
                     children: [
                       const SizedBox(height: 25),
+                      _buildProfileTitleRow(),
+                      const SizedBox(height: 10),
                       _buildStatsBar(),
                       _buildBioHeader(),
                       _buildTabBar(),
@@ -1389,7 +1828,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
           Expanded(
               child: _statItem(
                   'الأصدقاء',
-                  '${widget.user.friends.length}',
+                  '$_friendsCount',
                   () => Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -1397,19 +1836,21 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
           Expanded(
               child: _statItem(
                   'المتابعة',
-                  '${widget.user.following.length}',
+                  '$_followingCount',
                   () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                          builder: (_) => const FriendsListsPage())))),
+                          builder: (_) => const FriendsListsPage(
+                              initialIndex: 1))))),
           Expanded(
               child: _statItem(
                   'المعجبون',
-                  '${widget.user.followers.length}',
+                  '$_followersCount',
                   () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                          builder: (_) => const FriendsListsPage())))),
+                          builder: (_) => const FriendsListsPage(
+                              initialIndex: 2))))),
         ],
       ),
     );
@@ -1435,6 +1876,12 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         ]));
   }
 
+  /// العمر المعروض: من تاريخ الميلاد (ملفك) أو حقل age المحسوب في الملف العام
+  int _displayAge() {
+    if (_liveUser.birthDate != null) return _calculateAge(_liveUser.birthDate);
+    return _liveUser.age ?? 0;
+  }
+
   Widget _buildBioHeader() {
     final currentLevel =
         _liveUser.userLevel.clamp(1, _levelThresholds.length).toInt();
@@ -1447,49 +1894,81 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     final progress = levelRange > 0
         ? ((currentXp - currentLevelXp) / levelRange).clamp(0.0, 1.0)
         : 1.0;
+    final age = _displayAge();
+    final hasGender = _liveUser.gender == 'ذكر' || _liveUser.gender == 'أنثى';
+    final isMale = _liveUser.gender == 'ذكر';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // محفظة النجوم والنقاط — بيانات حقيقية من الملف
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          child: Row(children: [
+            _buildCurrencyChip(Icons.stars_rounded, '${_liveUser.stars}',
+                const Color(0xFFFFC107)),
+            if (_hasActiveRoom) ...[
+              const SizedBox(width: 8),
+              _buildRoomButton(),
+            ],
+            const SizedBox(width: 8),
+            _buildCurrencyChip(Icons.circle_outlined, '${_liveUser.points}',
+                const Color(0xFF26C6DA)),
+            if (_liveUser.isVipActive && _liveUser.vipExpiryDate != null) ...[
+              const SizedBox(width: 8),
+              _buildCurrencyChip(
+                  Icons.diamond_outlined,
+                  'VIP حتى ${intl.DateFormat('yyyy-MM-dd').format(_liveUser.vipExpiryDate!.toLocal())}',
+                  const Color(0xFFE91E63)),
+            ],
+          ]),
+        ),
+        const SizedBox(height: 10),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Expanded(
               child: Text(
-                  widget.user.bio.isNotEmpty
-                      ? widget.user.bio
+                  _liveUser.bio.isNotEmpty
+                      ? _liveUser.bio
                       : "لا يوجد توقيع حالياً لمواطن رويال دور",
                   textAlign: TextAlign.right,
                   style: const TextStyle(
                       color: Colors.white70, fontSize: 14, height: 1.5))),
-          const SizedBox(width: 12),
-          Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                  color: widget.user.gender == 'ذكر'
-                      ? Colors.blue.withValues(alpha: 0.3)
-                      : Colors.pink.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(15)),
-              child: Row(children: [
-                Icon(widget.user.gender == 'ذكر' ? Icons.male : Icons.female,
-                    color: Colors.white, size: 14),
-                const SizedBox(width: 6),
-                Text('${_calculateAge(widget.user.birthDate)}',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold))
-              ])),
+          if (hasGender || age > 0) ...[
+            const SizedBox(width: 12),
+            Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                    color: isMale
+                        ? Colors.blue.withValues(alpha: 0.3)
+                        : Colors.pink.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(15)),
+                child: Row(children: [
+                  if (hasGender)
+                    Icon(isMale ? Icons.male : Icons.female,
+                        color: Colors.white, size: 14),
+                  if (hasGender && age > 0) const SizedBox(width: 6),
+                  if (age > 0)
+                    Text('$age',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold))
+                ])),
+          ],
         ]),
-        if (widget.user.zodiac.isNotEmpty)
+        if (_liveUser.zodiac.isNotEmpty)
           Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text('البرج الفلكي: ${widget.user.zodiac}',
+              child: Text('البرج الفلكي: ${_liveUser.zodiac}',
                   style: const TextStyle(
                       color: AppTheme.royalGold,
                       fontSize: 12,
                       fontWeight: FontWeight.bold))),
         const SizedBox(height: 15),
         Row(children: [
-          const Text('LV.',
+          const Text('ROYAL LV.',
               style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: Colors.amber,
@@ -1516,6 +1995,27 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                   fontSize: 10,
                   fontWeight: FontWeight.bold)),
         ]),
+      ]),
+    );
+  }
+
+  /// شارة عملة صغيرة (نجوم / نقاط / اشتراك)
+  Widget _buildCurrencyChip(IconData icon, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, color: color, size: 14),
+        const SizedBox(width: 5),
+        Text(value,
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.bold)),
       ]),
     );
   }
@@ -1555,8 +2055,8 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
             child: Wrap(
                 spacing: 10,
                 runSpacing: 10,
-                children: widget.user.tags.isNotEmpty
-                    ? widget.user.tags.map((tag) => _buildTagChip(tag)).toList()
+                children: _liveUser.tags.isNotEmpty
+                    ? _liveUser.tags.map((tag) => _buildTagChip(tag)).toList()
                     : [_buildTagChip('لم يتم اختيار اهتمامات ⚖️')])),
         Padding(
             padding: const EdgeInsets.all(20),
@@ -1565,15 +2065,20 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         const SizedBox(height: 25),
         Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: _buildSectionHeader('شركائي المقربون', '')),
+            child: _buildSectionHeader('شركائي المقربون',
+                _currentUserId == widget.user.uid ? 'تعديل' : '',
+                onTap: _currentUserId == widget.user.uid
+                    ? _showPartnerPicker
+                    : null)),
         _buildPartnersWidget(),
       ],
     );
   }
 
   Widget _buildVoiceBioWidget() {
+    final hasVoiceBio = (_liveUser.voiceBioUrl ?? '').isNotEmpty;
     return GestureDetector(
-      onTap: _playVoiceBio,
+      onTap: hasVoiceBio ? _playVoiceBio : null,
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 20),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
@@ -1586,25 +2091,20 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               _isPlayingVoice
                   ? Icons.pause_circle_filled
                   : Icons.play_circle_fill,
-              color: AppTheme.royalGold,
+              color: hasVoiceBio ? AppTheme.royalGold : Colors.white24,
               size: 35),
           const SizedBox(width: 12),
           Expanded(
-              child: Row(
-                  children: List.generate(
-                      25,
-                      (index) => Expanded(
-                          child: Container(
-                              height: (index % 5 + 1) * 4.0,
-                              margin: const EdgeInsets.symmetric(horizontal: 1),
-                              decoration: BoxDecoration(
-                                  color: AppTheme.royalGold.withValues(
-                                      alpha: _isPlayingVoice ? 0.8 : 0.2),
-                                  borderRadius: BorderRadius.circular(2))))))),
+              child: hasVoiceBio
+                  ? _VoiceEqualizer(active: _isPlayingVoice)
+                  : const Center(
+                      child: Text('لا توجد بصمة صوتية',
+                          style:
+                              TextStyle(color: Colors.white24, fontSize: 12)))),
           const SizedBox(width: 10),
-          const Text('استمع',
+          Text(hasVoiceBio ? 'استمع' : '—',
               style: TextStyle(
-                  color: AppTheme.royalGold,
+                  color: hasVoiceBio ? AppTheme.royalGold : Colors.white24,
                   fontSize: 12,
                   fontWeight: FontWeight.bold)),
         ]),
@@ -1614,44 +2114,72 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
   Widget _buildPartnersWidget() {
     if (_partners.isEmpty) {
-      return const Center(
+      final isOwn = _currentUserId == widget.user.uid;
+      return Center(
           child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Text('لا يوجد شركاء منضمين حالياً',
-                  style: TextStyle(color: Colors.white38, fontSize: 13))));
+              padding: const EdgeInsets.all(20),
+              child: isOwn
+                  ? Column(mainAxisSize: MainAxisSize.min, children: [
+                      const Text('لم تختر شركاء مقربين بعد',
+                          style:
+                              TextStyle(color: Colors.white38, fontSize: 13)),
+                      const SizedBox(height: 10),
+                      TextButton.icon(
+                          onPressed: _showPartnerPicker,
+                          icon: const Icon(Icons.favorite_border,
+                              color: AppTheme.royalGold, size: 18),
+                          label: const Text('اختيار الشركاء',
+                              style: TextStyle(color: AppTheme.royalGold))),
+                    ])
+                  : const Text('لم يختر شركاء مقربين بعد',
+                      style: TextStyle(color: Colors.white38, fontSize: 13))));
     }
     return SizedBox(
         height: 120,
         child: Stack(children: [
           CustomPaint(
               size: const Size(double.infinity, 120),
-              painter: RelationshipLinesPainter()),
-          Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: _partners.map((p) => PartnerItem(partner: p)).toList())
+              painter: RelationshipLinesPainter(itemCount: _partners.length)),
+          // تمرير أفقي: حتى 6 شركاء لا يتسعوا في سطر واحد
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: _partners
+                    .map((p) =>
+                        SizedBox(width: 92, child: PartnerItem(partner: p)))
+                    .toList()),
+          ),
         ]));
   }
 
   Widget _buildRadianceTab() {
+    final isOwn = _currentUserId == widget.user.uid;
     return Column(
       children: [
         Padding(
             padding: const EdgeInsets.all(20),
-            child: _buildSectionHeader('اللقب الملكي الشرفي', 'تغيير',
-                onTap: _showChangeHonoraryTitleDialog)),
+            child: _buildSectionHeader(
+                'اللقب الملكي الشرفي', isOwn ? 'تغيير' : '',
+                onTap: isOwn ? _showChangeHonoraryTitleDialog : null)),
         Center(
             child: RankBadge(
-                label: widget.user.honoraryTitle ??
-                    widget.user.familyRole ??
+                label: _liveUser.honoraryTitle ??
+                    _liveUser.familyRole ??
                     'عضو ملكي',
                 color: Colors.white12,
                 icon: Icons.military_tech_rounded)),
         Padding(
             padding: const EdgeInsets.all(20),
             child: _buildSectionHeader(
-                'أوسمة الاستحقاق (${_userBadges.length})', 'رؤية الكل',
-                onTap: () => Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const BadgesPage())))),
+                'أوسمة الاستحقاق (${_userBadges.length})',
+                isOwn ? 'رؤية الكل' : '',
+                onTap: isOwn
+                    ? () => Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => const BadgesPage()))
+                    : null)),
         if (_userBadges.isEmpty)
           const Center(
               child: Text('لا توجد أوسمة مكتسبة حتى الآن',
@@ -1662,16 +2190,13 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               physics: const NeverScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 20),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4, mainAxisSpacing: 12, crossAxisSpacing: 12),
+                  crossAxisCount: 4,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 0.72),
               itemCount: _userBadges.length,
-              itemBuilder: (context, index) => GiftItem(
-                  index: index,
-                  icon: Icons.workspace_premium,
-                  color: Colors.amber,
-                  name: _userBadges[index]['name'] ?? 'وسام رويال',
-                  onTap: () => _showGiftDetails(
-                      _userBadges[index]['name'] ?? 'وسام رويال',
-                      Colors.amber))),
+              itemBuilder: (context, index) =>
+                  _buildBadgeTile(_userBadges[index], index)),
         Padding(
             padding: const EdgeInsets.all(20),
             child: _buildSectionHeader('سجل المعارك', '')),
@@ -1717,28 +2242,35 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        if (vehicle['imageUrl'] != null)
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: vehicle['type'] == 'gif'
-                                ? AnimatedVehiclePreview(
-                                    url: vehicle['imageUrl'],
-                                    type: 'gif',
-                                    fit: BoxFit.cover,
-                                  )
-                                : Image.network(
-                                    vehicle['imageUrl'],
-                                    fit: BoxFit.cover,
-                                    errorBuilder:
-                                        (context, error, stackTrace) =>
-                                            const Icon(Icons.directions_car,
-                                                color: AppTheme.royalGold,
-                                                size: 40),
-                                  ),
-                          )
-                        else
-                          const Icon(Icons.directions_car,
-                              color: AppTheme.royalGold, size: 40),
+                        SizedBox(
+                          height: 80,
+                          width: double.infinity,
+                          child: vehicle['imageUrl'] != null
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: (vehicle['vehicleType'] ?? 'gif') ==
+                                          'gif'
+                                      ? AnimatedVehiclePreview(
+                                          url: vehicle['imageUrl'],
+                                          type: 'gif',
+                                          width: double.infinity,
+                                          height: 80,
+                                          fit: BoxFit.cover,
+                                        )
+                                      : Image.network(
+                                          vehicle['imageUrl'],
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (context, error,
+                                                  stackTrace) =>
+                                              const Icon(Icons.directions_car,
+                                                  color: AppTheme.royalGold,
+                                                  size: 40),
+                                        ),
+                                )
+                              : const Center(
+                                  child: Icon(Icons.directions_car,
+                                      color: AppTheme.royalGold, size: 40)),
+                        ),
                         const SizedBox(height: 8),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1778,7 +2310,10 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               physics: const NeverScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 20),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4, mainAxisSpacing: 12, crossAxisSpacing: 12),
+                  crossAxisCount: 4,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 0.78),
               itemCount: _userGifts.length > 8 ? 8 : _userGifts.length,
               itemBuilder: (context, index) {
                 final gift = _userGifts[index];
@@ -1789,24 +2324,36 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                     name: gift['name'] ?? 'هدية ملكية',
                     imageUrl: gift['imageUrl'],
                     count: gift['count'] ?? 1,
-                    onTap: () => _showGiftDetails(
-                        gift['name'] ?? 'هدية ملكية', Colors.pinkAccent));
+                    onTap: () => _showGiftDetails(gift));
               }),
       ],
     );
   }
 
+  /// استعلام لحظات الملف: الملف الشخصي يعرض كل منشوراته، والزائر يرى العامة فقط
+  /// (قواعد posts تتطلب تقييد privacy في الاستعلامات)
+  Stream<QuerySnapshot> _momentsStream() {
+    Query<Map<String, dynamic>> query = FirebaseFirestore.instance
+        .collection('posts')
+        .where('authorId', isEqualTo: widget.user.uid);
+    if (_currentUserId != widget.user.uid) {
+      query = query.where('privacy', isEqualTo: 'public');
+    }
+    return query.orderBy('createdAt', descending: true).snapshots();
+  }
+
   Widget _buildMomentsTab() {
     return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('posts')
-          .where('authorId', isEqualTo: widget.user.uid)
-          .orderBy('createdAt', descending: true)
-          .snapshots(),
+      stream: _momentsStream(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
               child: CircularProgressIndicator(color: AppTheme.royalGold));
+        }
+        if (snapshot.hasError) {
+          return const Center(
+              child: Text('تعذر تحميل اللحظات حالياً',
+                  style: TextStyle(color: Colors.white38, fontSize: 13)));
         }
         if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
           return const Center(
@@ -1846,30 +2393,34 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               child: Text('لا يوجد زوار مؤخراً',
                   style: TextStyle(color: Colors.white38, fontSize: 12)));
         }
+        final idsKey = docs.map((d) => d.id).join(',');
+        // كاش بسيط: لا نعيد جلب البروفايلات إلا عند تغيّر قائمة الزوار
+        if (_visitorProfilesKey != idsKey) {
+          _visitorProfilesKey = idsKey;
+          _visitorProfilesFuture = _firestoreService
+              .getPublicUserProfiles(docs.map((d) => d.id).toList());
+        }
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: FutureBuilder<Map<String, UserModel>>(
-              future: _firestoreService.getPublicUserProfiles(
-                  docs.map((d) => d.id).toList()),
+              future: _visitorProfilesFuture,
               builder: (context, profilesSnap) {
                 final profiles = profilesSnap.data ?? {};
                 return Row(
-                    children: docs
-                        .map((doc) {
-                          final pic = profiles[doc.id]?.profilePic ?? '';
-                          return Padding(
-                              padding: const EdgeInsets.only(left: 8),
-                              child: CircleAvatar(
-                                  radius: 22,
-                                  backgroundColor: Colors.white10,
-                                  backgroundImage:
-                                      pic.isNotEmpty ? NetworkImage(pic) : null,
-                                  child: pic.isEmpty
-                                      ? const Icon(Icons.person,
-                                          size: 20, color: Colors.white38)
-                                      : null));
-                        })
-                        .toList());
+                    children: docs.map((doc) {
+                  final pic = profiles[doc.id]?.profilePic ?? '';
+                  return Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: CircleAvatar(
+                          radius: 22,
+                          backgroundColor: Colors.white10,
+                          backgroundImage:
+                              pic.isNotEmpty ? NetworkImage(pic) : null,
+                          child: pic.isEmpty
+                              ? const Icon(Icons.person,
+                                  size: 20, color: Colors.white38)
+                              : null));
+                }).toList());
               }),
         );
       },
@@ -1945,7 +2496,17 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         ]));
   }
 
-  void _showGiftDetails(String name, Color color) {
+  /// عرض تفاصيل هدية مستلمة ببياناتها الحقيقية (صورة/عدد/آخر مرسل/تاريخ)
+  void _showGiftDetails(Map<String, dynamic> gift) {
+    final name = gift['name']?.toString() ?? 'هدية ملكية';
+    final imageUrl = gift['imageUrl']?.toString() ?? '';
+    final count = (gift['count'] as num?)?.toInt() ?? 1;
+    final senderName = gift['senderName']?.toString();
+    final sentAt = gift['sentAt'];
+    final dateText = sentAt is Timestamp
+        ? intl.DateFormat('yyyy-MM-dd').format(sentAt.toDate())
+        : null;
+
     showModalBottomSheet(
         context: context,
         backgroundColor: Colors.transparent,
@@ -1954,7 +2515,8 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
             decoration: const BoxDecoration(
                 color: Color(0xFF1E293B),
                 borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
+            child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
               Container(
                   height: 5,
                   width: 40,
@@ -1962,23 +2524,53 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                       color: Colors.white12,
                       borderRadius: BorderRadius.circular(5))),
               const SizedBox(height: 25),
-              Icon(Icons.card_giftcard, color: color, size: 90),
+              if (imageUrl.isNotEmpty)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: CachedNetworkImage(
+                    imageUrl: imageUrl,
+                    width: 120,
+                    height: 120,
+                    fit: BoxFit.contain,
+                    errorWidget: (_, __, ___) => const Icon(Icons.card_giftcard,
+                        color: Colors.pinkAccent, size: 90),
+                  ),
+                )
+              else
+                const Icon(Icons.card_giftcard,
+                    color: Colors.pinkAccent, size: 90),
               const SizedBox(height: 20),
               Text(name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
                       color: Colors.white)),
               const SizedBox(height: 12),
+              Wrap(
+                spacing: 16,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  _detailChip('العدد', 'x$count', Colors.pinkAccent),
+                  if (senderName != null && senderName.isNotEmpty)
+                    _detailChip('آخر مرسل', senderName, Colors.amber),
+                  if (dateText != null)
+                    _detailChip('آخر هدية', dateText, Colors.white70),
+                ],
+              ),
+              const SizedBox(height: 12),
               const Text(
-                  'هذا العنصر الملكي يمنح صاحبه هيبة ومكانة عالية داخل المملكة ويزيد من مستوى التألق.',
+                  'هدايا الغرف الملكية تعكس مكانة العضو داخل مجتمع رويال دور.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white70, height: 1.5)),
               const SizedBox(height: 30),
               ElevatedButton(
                   onPressed: () => Navigator.pop(context),
                   style: ElevatedButton.styleFrom(
-                      backgroundColor: color,
+                      backgroundColor: Colors.pinkAccent,
                       minimumSize: const Size(double.infinity, 55),
                       elevation: 0,
                       shape: RoundedRectangleBorder(
@@ -1988,18 +2580,197 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                           color: Colors.white,
                           fontWeight: FontWeight.bold,
                           fontSize: 16)))
-            ])));
+            ]))));
   }
 
-  /// زخرفة GIF صغيرة بجانب الصورة (امتياز profile_deco)
-  Widget _decoGif(String url) {
-    return Image.network(
-      url,
-      width: 44,
-      height: 44,
-      fit: BoxFit.contain,
-      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+  Widget _detailChip(String label, String value, Color color) {
+    return ConstrainedBox(
+      constraints:
+          BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: color.withValues(alpha: 0.3))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text('$label: ',
+              style: const TextStyle(color: Colors.white38, fontSize: 11)),
+          Flexible(
+            child: Text(value,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: color, fontSize: 12, fontWeight: FontWeight.bold)),
+          ),
+        ]),
+      ),
     );
+  }
+
+  /// بطاقة وسام في شبكة الأوسمة — يدعم أيقونة صورة أو إيموجي
+  Widget _buildBadgeTile(Map<String, dynamic> badge, int index) {
+    final name = badge['name']?.toString() ?? 'وسام رويال';
+    final icon = badge['icon']?.toString() ?? '';
+    final isImage = badge['isImage'] == true || icon.startsWith('http');
+    final acquiredAt = badge['acquiredAt'];
+
+    return GestureDetector(
+      onTap: () => _showBadgeDetails(badge),
+      child: LayoutBuilder(builder: (context, constraints) {
+        // حجم ديناميكي: لا يتجاوز عرض الخلية في الشبكة
+        final size = constraints.maxWidth < 75 ? constraints.maxWidth : 75.0;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              height: size,
+              width: size,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Colors.white,
+                    Colors.amber.withValues(alpha: 0.05),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                    color: Colors.amber.withValues(alpha: 0.1), width: 1.5),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.amber.withValues(alpha: 0.1),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Center(
+                child: isImage && icon.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: icon,
+                        width: size * 0.55,
+                        height: size * 0.55,
+                        fit: BoxFit.contain,
+                        errorWidget: (_, __, ___) => Icon(
+                            Icons.workspace_premium,
+                            color: Colors.amber,
+                            size: size * 0.5),
+                      )
+                    : Text(icon.isNotEmpty ? icon : '🏅',
+                        style: TextStyle(fontSize: size * 0.45)),
+              ),
+            ),
+            const SizedBox(height: 4),
+            SizedBox(
+              width: size,
+              child: Text(name,
+                  style: const TextStyle(
+                      fontSize: 8,
+                      color: Colors.amber,
+                      fontWeight: FontWeight.bold),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center),
+            ),
+            if (acquiredAt is Timestamp)
+              Text(intl.DateFormat('yyyy-MM-dd').format(acquiredAt.toDate()),
+                  style: const TextStyle(color: Colors.white24, fontSize: 7)),
+          ],
+        );
+      }),
+    );
+  }
+
+  /// عرض تفاصيل وسام حقيقي (اسم/فئة/تاريخ acquisition)
+  void _showBadgeDetails(Map<String, dynamic> badge) {
+    final name = badge['name']?.toString() ?? 'وسام رويال';
+    final icon = badge['icon']?.toString() ?? '';
+    final isImage = badge['isImage'] == true || icon.startsWith('http');
+    final category = badge['category']?.toString() ?? '';
+    final acquiredAt = badge['acquiredAt'];
+    final dateText = acquiredAt is Timestamp
+        ? intl.DateFormat('yyyy-MM-dd').format(acquiredAt.toDate())
+        : null;
+    const categoryLabels = {
+      'achievement': 'إنجاز',
+      'badge': 'وسام ملكي',
+      'activity': 'نشاط',
+    };
+
+    showModalBottomSheet(
+        context: context,
+        backgroundColor: Colors.transparent,
+        builder: (context) => Container(
+            padding: const EdgeInsets.all(25),
+            decoration: const BoxDecoration(
+                color: Color(0xFF1E293B),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
+            child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                  height: 5,
+                  width: 40,
+                  decoration: BoxDecoration(
+                      color: Colors.white12,
+                      borderRadius: BorderRadius.circular(5))),
+              const SizedBox(height: 25),
+              if (isImage && icon.isNotEmpty)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: CachedNetworkImage(
+                    imageUrl: icon,
+                    width: 100,
+                    height: 100,
+                    fit: BoxFit.contain,
+                    errorWidget: (_, __, ___) => const Icon(
+                        Icons.workspace_premium,
+                        color: Colors.amber,
+                        size: 80),
+                  ),
+                )
+              else
+                Text(icon.isNotEmpty ? icon : '🏅',
+                    style: const TextStyle(fontSize: 80)),
+              const SizedBox(height: 20),
+              Text(name,
+                  style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 16,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  if (categoryLabels.containsKey(category))
+                    _detailChip(
+                        'الفئة', categoryLabels[category]!, Colors.amber),
+                  if (dateText != null)
+                    _detailChip('حصل عليه', dateText, Colors.white70),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                  'الأوسمة تُمنح تلقائياً عند تحقيق الإنجازات أو تُقتنى من المتجر الملكي.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70, height: 1.5)),
+              const SizedBox(height: 30),
+              ElevatedButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.amber,
+                      minimumSize: const Size(double.infinity, 55),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(30))),
+                  child: const Text('إغلاق التفاصيل',
+                      style: TextStyle(
+                          color: Colors.black,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16)))
+            ]))));
   }
 
   Widget _buildSectionHeader(String title, String trailing,
@@ -2030,7 +2801,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                       color: Colors.white)),
               const SizedBox(width: 10),
               RankBadge(
-                  label: '${widget.user.charm}',
+                  label: '${_liveUser.charm}',
                   color: Colors.pink,
                   icon: Icons.favorite)
             ]),
@@ -2039,7 +2810,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                 style: const TextStyle(fontSize: 11, color: Colors.white38))),
         Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
-            child: Text(post.content,
+            child: MentionTagText(post.content,
                 style: const TextStyle(color: Colors.white70, height: 1.4))),
         if (post.imageUrl != null)
           Padding(
@@ -2075,8 +2846,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               GestureDetector(
                   onTap: () {
                     HapticFeedback.lightImpact();
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text('ميزة التعليقات قيد التطوير الملكي ✍️')));
+                    openCommentsSheet(context, post);
                   },
                   child: Row(children: [
                     const Icon(Icons.chat_bubble_outline,
@@ -2106,7 +2876,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               IconButton(
                   icon: const Icon(Icons.share_outlined,
                       size: 20, color: Colors.white38),
-                  onPressed: _shareProfile)
+                  onPressed: () => _sharePost(post))
             ]))
       ]),
     );
@@ -2128,8 +2898,10 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
   Widget _buildBattleStats() {
     return BattleStatsWidget(
-      battleWins: widget.user.battleWins,
-      battleLosses: widget.user.battleLosses,
+      battleWins: _liveUser.battleWins,
+      battleLosses: _liveUser.battleLosses,
+      voiceRoomWins: _liveUser.voiceRoomWins,
+      voiceRoomLosses: _liveUser.voiceRoomLosses,
     );
   }
 
@@ -2153,7 +2925,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                           context,
                           MaterialPageRoute(
                               builder: (_) => IndividualChatPage(
-                                  otherUser: widget.user, roomId: roomId)));
+                                  otherUser: _liveUser, roomId: roomId)));
                     } catch (e) {
                       debugPrint('Error opening chat from profile: $e');
                     }
@@ -2225,25 +2997,99 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   }
 }
 
+/// مؤشر صوتي متحرك يعكس حالة تشغيل البصمة الصوتية
+class _VoiceEqualizer extends StatefulWidget {
+  final bool active;
+  const _VoiceEqualizer({required this.active});
+
+  @override
+  State<_VoiceEqualizer> createState() => _VoiceEqualizerState();
+}
+
+class _VoiceEqualizerState extends State<_VoiceEqualizer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 900))
+      ..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        return Row(
+          children: List.generate(25, (index) {
+            // ارتفاع متحرك بترددات مختلفة لكل شريط عند التشغيل
+            final wave = widget.active
+                ? (0.35 +
+                    0.65 *
+                        (0.5 +
+                            0.5 *
+                                (index.isEven
+                                    ? _controller.value
+                                    : 1 - _controller.value)))
+                : 0.25;
+            final idle = 0.3 + 0.15 * ((index % 5) / 5);
+            final height =
+                (widget.active ? 4 + wave * 20 : 3 + idle * 8).clamp(3.0, 26.0);
+            return Expanded(
+              child: Container(
+                height: height,
+                margin: const EdgeInsets.symmetric(horizontal: 1),
+                decoration: BoxDecoration(
+                    color: AppTheme.royalGold
+                        .withValues(alpha: widget.active ? 0.85 : 0.2),
+                    borderRadius: BorderRadius.circular(2)),
+              ),
+            );
+          }),
+        );
+      },
+    );
+  }
+}
+
 class RelationshipLinesPainter extends CustomPainter {
+  final int itemCount;
+  const RelationshipLinesPainter({this.itemCount = 0});
+
   @override
   void paint(Canvas canvas, Size size) {
+    if (itemCount <= 0) return;
     final paint = Paint()
       ..color = Colors.pinkAccent.withValues(alpha: 0.2)
       ..strokeWidth = 2
       ..style = PaintingStyle.stroke;
-    final path = Path();
-    double centerY = 45;
-    path.moveTo(size.width * 0.15, centerY);
-    path.quadraticBezierTo(
-        size.width * 0.5, centerY - 40, size.width * 0.85, centerY);
-    canvas.drawPath(path, paint);
     final heartPaint = Paint()
       ..color = Colors.pinkAccent.withValues(alpha: 0.5);
-    canvas.drawCircle(Offset(size.width * 0.35, centerY - 15), 3, heartPaint);
-    canvas.drawCircle(Offset(size.width * 0.65, centerY - 15), 3, heartPaint);
+
+    // خطوط ناعمة من المنتصف السفلي نحو كل شريك حسب موقعه الفعلي في الصف
+    final count = itemCount.clamp(1, 8);
+    for (var i = 0; i < count; i++) {
+      final t = count == 1 ? 0.5 : i / (count - 1);
+      final x = size.width * (0.08 + t * 0.84);
+      final path = Path();
+      path.moveTo(size.width * 0.5, size.height * 0.95);
+      path.quadraticBezierTo(
+          size.width * 0.5, size.height * 0.45, x, size.height * 0.12);
+      canvas.drawPath(path, paint);
+      canvas.drawCircle(Offset(x, size.height * 0.1), 3, heartPaint);
+    }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant RelationshipLinesPainter oldDelegate) =>
+      oldDelegate.itemCount != itemCount;
 }

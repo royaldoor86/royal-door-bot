@@ -4,6 +4,13 @@ import {grantRoyalXP} from "./xpGrant";
 
 const db = admin.firestore();
 
+// عملة الهدية في وثيقة gifts قديمة: gems → points و coins → stars
+function giftCurrency(currency: unknown): "points" | "stars" | null {
+  if (currency === "coins" || currency === "stars") return "stars";
+  if (currency === "gems" || currency === "points") return "points";
+  return null;
+}
+
 /**
  * إرسال هدية في الغرفة
  * يتحقق من الرصيد، يخصم النقاط، ويسجل الهدية داخل الغرفة
@@ -14,9 +21,10 @@ export const sendGift = functions.region("us-central1").https.onCall(async (data
   }
 
   const senderId = context.auth.uid;
-  const { roomId, giftId, receiverId, count = 1, currency = "points" } = data;
+  const { roomId, giftId, receiverId, count = 1, currency: rawCurrency = "points" } = data;
+  const currency = giftCurrency(rawCurrency);
 
-  if (currency !== "points" && currency !== "stars") {
+  if (currency === null) {
     throw new functions.https.HttpsError(
       "invalid-argument",
       "الهدايا تستخدم النقاط أو النجوم المكتسبة داخل التطبيق فقط",
@@ -51,7 +59,7 @@ export const sendGift = functions.region("us-central1").https.onCall(async (data
       }
 
       const giftData = giftDoc.data();
-      const giftCost = giftData?.[currency] || 0;
+      const giftCost = Number(giftData?.[currency] ?? giftData?.price ?? 0);
       const totalCost = giftCost * count;
 
       // 3. التحقق من الرصيد
@@ -117,9 +125,10 @@ export const sendChatGift = functions.region("us-central1").https.onCall(async (
   }
 
   const senderId = context.auth.uid;
-  const { giftId, receiverId, chatRoomId, count = 1, currency = "points" } = data;
+  const { giftId, receiverId, chatRoomId, count = 1, currency: rawCurrency = "points" } = data;
+  const currency = giftCurrency(rawCurrency);
 
-  if (currency !== "points" && currency !== "stars") {
+  if (currency === null) {
     throw new functions.https.HttpsError(
       "invalid-argument",
       "الهدايا تستخدم النقاط أو النجوم المكتسبة داخل التطبيق فقط",

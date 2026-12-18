@@ -3,13 +3,18 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import '../../../widgets/point_apple_icon.dart';
+import '../../../widgets/purchase_feedback.dart';
 import 'battle_setup_sheet.dart';
 import 'room_theme_shop_sheet.dart';
 import 'room_settings_sheet.dart';
 import 'room_statistics_sheet.dart';
 import 'room_user_ranking_sheet.dart';
+import 'battle_leaderboard_sheet.dart';
 import 'custom_notifications_sheet.dart';
 import 'room_gift_log_sheet.dart';
+import 'mic_modes_sheet.dart';
 import 'room_report_sheet.dart';
 import '../../store_page.dart';
 
@@ -29,6 +34,7 @@ class RoomMoreMenuSheet extends StatefulWidget {
   final VoidCallback onEndBattle;
   final VoidCallback? onFixAudio;
   final VoidCallback? onShowGames;
+  final VoidCallback? onShowRoyalWatch;
   final List<Widget>? extraWidgets;
   final VoidCallback? onShowLeaderboard; // إضافة الكولباك هنا
 
@@ -49,6 +55,7 @@ class RoomMoreMenuSheet extends StatefulWidget {
     required this.onEndBattle,
     this.onFixAudio,
     this.onShowGames,
+    this.onShowRoyalWatch,
     this.extraWidgets,
     this.onShowLeaderboard, // إضافة الكولباك هنا
   });
@@ -61,10 +68,19 @@ class _RoomMoreMenuSheetState extends State<RoomMoreMenuSheet> {
   late bool _localNoise;
   late bool _localEye;
   String? _roomPassword;
-  late String _selectedMicMode;
+  bool _isLockPurchased = false;
+  bool _isRoyalWatchPurchased = false;
+  List<String> _admins = [];
+  final FirebaseFunctions _functions =
+      FirebaseFunctions.instanceFor(region: 'us-central1');
 
   bool _can(String key) {
-    if (widget.ownerId == FirebaseAuth.instance.currentUser?.uid) return true;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    // المالك والأدمن لهم كل الصلاحيات
+    if (widget.ownerId == uid || _admins.contains(uid)) return true;
+    // غير أصحاب الصلاحيات (ليسوا مشرفين) لا يحق لهم استخدام هذه الأدوات
+    if (!widget.hasPower) return false;
+    // المشرفون يحتاجون الصلاحية المحددة
     return widget.moderatorPermissions?[key] ?? false;
   }
 
@@ -73,7 +89,6 @@ class _RoomMoreMenuSheetState extends State<RoomMoreMenuSheet> {
     super.initState();
     _localNoise = widget.noiseReduction;
     _localEye = widget.eyeComfort;
-    _selectedMicMode = widget.micMode;
     _fetchRoomData();
   }
 
@@ -85,7 +100,11 @@ class _RoomMoreMenuSheetState extends State<RoomMoreMenuSheet> {
     if (doc.exists) {
       if (mounted) {
         setState(() {
-          _roomPassword = doc.data()?['password'];
+          final data = doc.data();
+          _roomPassword = data?['password'];
+          _isLockPurchased = data?['isLockPurchased'] ?? false;
+          _isRoyalWatchPurchased = data?['isRoyalWatchPurchased'] ?? false;
+          _admins = List<String>.from(data?['admins'] ?? []);
         });
       }
     }
@@ -96,159 +115,12 @@ class _RoomMoreMenuSheetState extends State<RoomMoreMenuSheet> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) {
-        return StatefulBuilder(builder: (context, setModalState) {
-          return Container(
-            height: MediaQuery.of(context).size.height * 0.75,
-            decoration: const BoxDecoration(
-              color: Color(0xFF0F1B25),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-              border:
-                  Border(top: BorderSide(color: Colors.cyanAccent, width: 0.5)),
-            ),
-            child: Column(
-              children: [
-                const SizedBox(height: 15),
-                const Text('نمط المايكات',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold)),
-                const SizedBox(height: 20),
-                Expanded(
-                  child: GridView.count(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 15,
-                    crossAxisSpacing: 15,
-                    childAspectRatio: 1.1,
-                    children: [
-                      _buildModeCard(
-                          setModalState, 'دردشة - 5 مايكات', 'chat-5', [5]),
-                      _buildModeCard(setModalState, 'بث - 5 مايكات',
-                          'broadcast-5', [1, 4]),
-                      _buildMicCard(
-                          setModalState, 'دردشة - 10 مايكات', 'normal', [5, 5]),
-                      _buildMicCard(setModalState, 'فريق - 10 مايكات', '2-4-4',
-                          [2, 4, 4]),
-                      _buildMicCard(setModalState, 'بث - 11 مايك',
-                          'broadcast-11', [1, 4, 6]),
-                      _buildMicCard(setModalState, 'دردشة - 15 مايك', 'chat-15',
-                          [5, 5, 5],
-                          isLocked: true),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(25),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 55,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber,
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(30)),
-                        elevation: 10,
-                        shadowColor: Colors.amber.withValues(alpha: 0.5),
-                      ),
-                      onPressed: () async {
-                        await FirebaseFirestore.instance
-                            .collection('rooms')
-                            .doc(widget.roomId)
-                            .update({'micMode': _selectedMicMode});
-                        if (mounted) Navigator.pop(context);
-                      },
-                      child: const Text('تأكيد',
-                          style: TextStyle(
-                              color: Colors.black,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        });
-      },
-    );
-  }
-
-  Widget _buildModeCard(
-      StateSetter setModalState, String title, String mode, List<int> rows,
-      {bool isLocked = false}) {
-    bool isSelected = _selectedMicMode == mode;
-    return GestureDetector(
-      onTap:
-          isLocked ? null : () => setModalState(() => _selectedMicMode = mode),
-      child: Container(
-        decoration: BoxDecoration(
-          color: isSelected
-              ? Colors.white.withValues(alpha: 0.05)
-              : Colors.black26,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(
-              color: isSelected ? Colors.greenAccent : Colors.white10,
-              width: 2),
-        ),
-        child: Stack(
-          children: [
-            if (isSelected)
-              const Positioned(
-                  top: 5,
-                  right: 5,
-                  child: Icon(Icons.check_circle,
-                      color: Colors.greenAccent, size: 20)),
-            if (isLocked)
-              const Positioned(
-                  top: 5,
-                  right: 5,
-                  child: Icon(Icons.lock, color: Colors.white24, size: 18)),
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const SizedBox(height: 10),
-                Text(title,
-                    style: TextStyle(
-                        color: isLocked ? Colors.white24 : Colors.white70,
-                        fontSize: 12)),
-                const SizedBox(height: 15),
-                Column(
-                  children: rows
-                      .map((count) => Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: List.generate(
-                                count,
-                                (index) => Container(
-                                      width: 8,
-                                      height: 8,
-                                      margin: const EdgeInsets.all(2),
-                                      decoration: BoxDecoration(
-                                        color: isLocked
-                                            ? Colors.white10
-                                            : (isSelected
-                                                ? Colors.greenAccent
-                                                : Colors.white38),
-                                        shape: BoxShape.circle,
-                                      ),
-                                    )),
-                          ))
-                      .toList(),
-                ),
-              ],
-            ),
-          ],
-        ),
+      builder: (context) => MicModesSheet(
+        roomId: widget.roomId,
+        currentMode: widget.micMode,
       ),
     );
   }
-
-  // دالة مكررة لتجنب الأخطاء
-  Widget _buildMicCard(
-          StateSetter setModalState, String title, String mode, List<int> rows,
-          {bool isLocked = false}) =>
-      _buildModeCard(setModalState, title, mode, rows, isLocked: isLocked);
 
   void _shareRoom() {
     final String shareText = '''
@@ -266,76 +138,294 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
 
   void _showLockRoomDialog() {
     final controller = TextEditingController(text: _roomPassword);
+    bool isSaving = false;
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF1A242F),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('قفل الغرفة بنمط ملكي',
-            style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-                'أدخل رقم سري لمنع الدخول غير المصرح به، اتركه فارغاً لفتح الغرفة.',
-                style: TextStyle(color: Colors.white70, fontSize: 13)),
-            const SizedBox(height: 20),
-            TextField(
-              controller: controller,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(
-                  color: Colors.amber,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 20),
-              textAlign: TextAlign.center,
-              decoration: InputDecoration(
-                hintText: '----',
-                hintStyle: const TextStyle(color: Colors.white24),
-                enabledBorder: OutlineInputBorder(
-                    borderSide: const BorderSide(color: Colors.amber),
-                    borderRadius: BorderRadius.circular(15)),
-                focusedBorder: OutlineInputBorder(
-                    borderSide: const BorderSide(color: Colors.amber, width: 2),
-                    borderRadius: BorderRadius.circular(15)),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF1A242F),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('قفل الغرفة بنمط ملكي',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                  'أدخل رقم سري لمنع الدخول غير المصرح به، اتركه فارغاً لفتح الغرفة.',
+                  style: TextStyle(color: Colors.white70, fontSize: 13)),
+              if (!_isLockPurchased) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                    border:
+                        Border.all(color: Colors.amber.withValues(alpha: 0.3)),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('تكلفة تفعيل القفل: 25000 نقطة',
+                          style: TextStyle(
+                              color: Colors.amber,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold)),
+                      SizedBox(width: 4),
+                      PointAppleIcon(size: 16),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              TextField(
+                controller: controller,
+                keyboardType: TextInputType.number,
+                style: const TextStyle(
+                    color: Colors.amber,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 20),
+                textAlign: TextAlign.center,
+                decoration: InputDecoration(
+                  hintText: '----',
+                  hintStyle: const TextStyle(color: Colors.white24),
+                  enabledBorder: OutlineInputBorder(
+                      borderSide: const BorderSide(color: Colors.amber),
+                      borderRadius: BorderRadius.circular(15)),
+                  focusedBorder: OutlineInputBorder(
+                      borderSide:
+                          const BorderSide(color: Colors.amber, width: 2),
+                      borderRadius: BorderRadius.circular(15)),
+                ),
               ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء',
+                    style: TextStyle(color: Colors.white54))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.amber,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15))),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      setDialogState(() => isSaving = true);
+                      String pass = controller.text.trim();
+                      final bool willPurchase =
+                          pass.isNotEmpty && !_isLockPurchased;
+                      try {
+                        if (willPurchase) {
+                          await _functions
+                              .httpsCallable('purchaseRoomLock')
+                              .call({
+                            'roomId': widget.roomId,
+                            'password': pass,
+                          });
+                        } else {
+                          await FirebaseFirestore.instance
+                              .collection('rooms')
+                              .doc(widget.roomId)
+                              .update({
+                            'password': pass.isEmpty ? null : pass,
+                          });
+                        }
+                        if (dialogContext.mounted) {
+                          ScaffoldMessenger.of(dialogContext)
+                              .showSnackBar(SnackBar(
+                                  content: Text(pass.isEmpty
+                                      ? 'تم فتح الغرفة 🔓'
+                                      : willPurchase
+                                          ? 'تم قفل الغرفة وخصم 25000 نقطة 🔒'
+                                          : 'تم قفل الغرفة بنجاح 🔒')));
+                          Navigator.pop(dialogContext);
+                        }
+                      } catch (e) {
+                        setDialogState(() => isSaving = false);
+                        if (dialogContext.mounted) {
+                          showPurchaseError(dialogContext, e,
+                              fallback: 'فشل حفظ القفل', currency: 'points');
+                        }
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.black))
+                  : const Text('حفظ',
+                      style: TextStyle(
+                          color: Colors.black, fontWeight: FontWeight.bold)),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  void _onRoyalWatchTap() {
+    if (_isRoyalWatchPurchased) {
+      Navigator.pop(context);
+      widget.onShowRoyalWatch?.call();
+      return;
+    }
+
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final perms = widget.moderatorPermissions ?? {};
+    final canPurchase = widget.ownerId == uid ||
+        _admins.contains(uid) ||
+        (widget.hasPower &&
+            (perms['canManageActivities'] == true ||
+                perms['canControlWatch'] == true));
+
+    if (!canPurchase) {
+      _showRoyalWatchLockedInfo();
+      return;
+    }
+    _showRoyalWatchPurchaseDialog();
+  }
+
+  void _showRoyalWatchLockedInfo() {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1A242F),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.ondemand_video, color: Color(0xFFEC4899)),
+            SizedBox(width: 8),
+            Text('Royal Watch 👑',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: const Text(
+          'المشاهدة الجماعية ميزة مدفوعة داخل الغرف.\n'
+          'تكلفة التفعيل: 50000 نقطة تُخصم من المالك مرة واحدة فقط.\n\n'
+          'تواصل مع مالك الغرفة أو مشرف يملك صلاحية التحكم لتفعيلها.',
+          style: TextStyle(color: Colors.white70, fontSize: 13),
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context),
-              child:
-                  const Text('إلغاء', style: TextStyle(color: Colors.white54))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.amber,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(15))),
-            onPressed: () async {
-              String pass = controller.text.trim();
-              await FirebaseFirestore.instance
-                  .collection('rooms')
-                  .doc(widget.roomId)
-                  .update({
-                'password': pass.isEmpty ? null : pass,
-              });
-              setState(() {
-                _roomPassword = pass.isEmpty ? null : pass;
-              });
-              if (mounted) Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: Text(pass.isEmpty
-                      ? 'تم فتح الغرفة 🔓'
-                      : 'تم قفل الغرفة بنجاح 🔒')));
-            },
-            child: const Text('حفظ',
-                style: TextStyle(
-                    color: Colors.black, fontWeight: FontWeight.bold)),
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('حسناً', style: TextStyle(color: Colors.white54)),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showRoyalWatchPurchaseDialog() {
+    var isSaving = false;
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF1A242F),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('تفعيل Royal Watch 👑',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'ستتيح هذه الميزة لجميع أعضاء الغرفة مشاهدة فيديوهات YouTube معاً داخل الغرفة، مع استمرار الصوت والمحادثة.\n\n'
+                'التكلفة تُخصم مرة واحدة فقط وتبقى الميزة مفعّلة دائماً.',
+                style: TextStyle(color: Colors.white70, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEC4899).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color: const Color(0xFFEC4899).withValues(alpha: 0.3)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('تكلفة التفعيل: 50000 نقطة',
+                        style: TextStyle(
+                            color: Color(0xFFEC4899),
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold)),
+                    SizedBox(width: 4),
+                    PointAppleIcon(size: 16),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.pop(dialogContext),
+              child:
+                  const Text('إلغاء', style: TextStyle(color: Colors.white54)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFEC4899),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(15)),
+              ),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      setDialogState(() => isSaving = true);
+                      try {
+                        await _functions
+                            .httpsCallable('purchaseRoyalWatch')
+                            .call({'roomId': widget.roomId});
+                        if (dialogContext.mounted) {
+                          ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              const SnackBar(
+                                  content: Text(
+                                      'تم تفعيل Royal Watch وخصم 50000 نقطة 👑')));
+                          Navigator.pop(dialogContext);
+                          if (context.mounted) {
+                            Navigator.pop(context);
+                            widget.onShowRoyalWatch?.call();
+                          }
+                        }
+                      } catch (e) {
+                        setDialogState(() => isSaving = false);
+                        if (dialogContext.mounted) {
+                          showPurchaseError(dialogContext, e,
+                              fallback: 'فشل تفعيل Royal Watch',
+                              currency: 'points');
+                        }
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white))
+                  : const Text('تفعيل',
+                      style: TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -424,7 +514,10 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) =>
-          RoomSettingsSheet(roomId: widget.roomId, hasPower: widget.hasPower),
+          RoomSettingsSheet(
+              roomId: widget.roomId,
+              hasPower: widget.hasPower,
+              onFixAudio: widget.onFixAudio),
     );
   }
 
@@ -443,6 +536,15 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) => RoomUserRankingSheet(roomId: widget.roomId),
+    );
+  }
+
+  void _showBattleLeaderboard() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => const BattleLeaderboardSheet(),
     );
   }
 
@@ -469,7 +571,8 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => RoomReportSheet(roomId: widget.roomId, roomName: widget.roomName),
+      builder: (context) =>
+          RoomReportSheet(roomId: widget.roomId, roomName: widget.roomName),
     );
   }
 
@@ -487,7 +590,8 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء', style: TextStyle(color: Colors.white38))),
+              child:
+                  const Text('إلغاء', style: TextStyle(color: Colors.white38))),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.cyan),
             onPressed: () {
@@ -498,7 +602,8 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
                 backgroundColor: Colors.green,
               ));
             },
-            child: const Text('إصلاح الآن', style: TextStyle(color: Colors.black)),
+            child:
+                const Text('إصلاح الآن', style: TextStyle(color: Colors.black)),
           ),
         ],
       ),
@@ -544,8 +649,9 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _quickActionItem(Icons.card_giftcard, 'إعدادات الهدايا',
-                            Colors.cyan, onTap: _showGiftSettings),
+                        _quickActionItem(
+                            Icons.card_giftcard, 'إعدادات الهدايا', Colors.cyan,
+                            onTap: _showGiftSettings),
                         _quickActionItem(
                             Icons.graphic_eq, 'تقليل الضوضاء', Colors.teal,
                             hasSwitch: true,
@@ -598,8 +704,9 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
                             Navigator.pop(context);
                             _showMicModesMenu();
                           }),
-                        _buildGridItem(Icons.videogame_asset, 'الألعاب',
-                            Colors.tealAccent, onTap: () {
+                        _buildGridItem(
+                            Icons.videogame_asset, 'الألعاب', Colors.tealAccent,
+                            onTap: () {
                           if (!_can('canManageActivities')) {
                             _showNoPerm();
                             return;
@@ -607,6 +714,9 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
                           Navigator.pop(context);
                           _showGamesSelector();
                         }),
+                        _buildGridItem(Icons.ondemand_video, 'Royal Watch',
+                            const Color(0xFFEC4899),
+                            onTap: _onRoyalWatchTap),
                         _buildGridItem(
                             isBattle ? Icons.flash_off : Icons.flash_on,
                             isBattle ? 'إنهاء المعركة' : 'معركة الفريق',
@@ -660,6 +770,12 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
                             onTap: () {
                           Navigator.pop(context);
                           _showRoomUserRanking();
+                        }),
+                        _buildGridItem(
+                            Icons.sports_mma, 'سجل المعارك', Colors.deepOrange,
+                            onTap: () {
+                          Navigator.pop(context);
+                          _showBattleLeaderboard();
                         }),
                         _buildGridItem(
                             Icons.notifications, 'إشعارات', Colors.teal,

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -11,17 +12,23 @@ import '../../models/reel_model.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
 import '../profile/user_details_view_page.dart';
+import '../../widgets/royal_frame_widget.dart';
 import 'create_reel_page.dart';
 import 'diaries_utils.dart';
+import 'widgets/mention_text.dart';
 
 class ReelsFeedPage extends StatefulWidget {
   final int initialIndex;
   final String? authorId;
+  final String? reelId;
+  final String? focusCommentId;
 
   const ReelsFeedPage({
     super.key,
     this.initialIndex = 0,
     this.authorId,
+    this.reelId,
+    this.focusCommentId,
   });
 
   @override
@@ -30,6 +37,24 @@ class ReelsFeedPage extends StatefulWidget {
 
 class _ReelsFeedPageState extends State<ReelsFeedPage> {
   final FirestoreService _firestore = FirestoreService();
+
+  // ترتيب عشوائي مستقر لعرض "الكل" — يُعاد الخلط فقط عند تغيّر مجموعة الريلز
+  List<String>? _shuffledOrder;
+  Set<String> _shuffledIds = const {};
+
+  List<ReelModel> _orderForFeed(List<ReelModel> reels) {
+    if (widget.authorId != null) return reels; // ريلزات ناشر واحد تبقى متسلسلة
+    final byId = {for (final r in reels) r.id: r};
+    final ids = byId.keys.toSet();
+    if (_shuffledOrder == null || !setEquals(ids, _shuffledIds)) {
+      _shuffledIds = ids;
+      _shuffledOrder = ids.toList()..shuffle();
+    }
+    return [
+      for (final id in _shuffledOrder!)
+        if (byId.containsKey(id)) byId[id]!,
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -130,10 +155,17 @@ class _ReelsFeedPageState extends State<ReelsFeedPage> {
               );
             }
 
+            final ordered = _orderForFeed(reels);
+            var startIndex = widget.initialIndex;
+            if (widget.reelId != null) {
+              final idx = ordered.indexWhere((r) => r.id == widget.reelId);
+              if (idx >= 0) startIndex = idx;
+            }
             return ReelsVerticalViewer(
-              reels: reels,
-              initialIndex: widget.initialIndex,
+              reels: ordered,
+              initialIndex: startIndex,
               firestore: _firestore,
+              focusCommentId: widget.focusCommentId,
             );
           },
         ),
@@ -146,12 +178,14 @@ class ReelsVerticalViewer extends StatefulWidget {
   final List<ReelModel> reels;
   final int initialIndex;
   final FirestoreService firestore;
+  final String? focusCommentId;
 
   const ReelsVerticalViewer({
     super.key,
     required this.reels,
     this.initialIndex = 0,
     required this.firestore,
+    this.focusCommentId,
   });
 
   @override
@@ -168,6 +202,28 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
   Offset _doubleTapPosition = Offset.zero;
   late AnimationController _heartAnimController;
 
+  // إطارات كتّاب الريلز — كاش محلي لتجنب الاستدعاء المتكرر
+  final Map<String, String?> _authorFrames = {};
+  final Set<String> _frameLoading = {};
+
+  void _ensureAuthorFrame(String authorId) {
+    if (authorId.isEmpty ||
+        _authorFrames.containsKey(authorId) ||
+        _frameLoading.contains(authorId)) {
+      return;
+    }
+    _frameLoading.add(authorId);
+    widget.firestore.getPublicUserProfile(authorId).then((user) {
+      _authorFrames[authorId] =
+          (user?.currentFrame?.isNotEmpty == true) ? user!.currentFrame : null;
+      _frameLoading.remove(authorId);
+      if (mounted) setState(() {});
+    }).catchError((_) {
+      _authorFrames[authorId] = null;
+      _frameLoading.remove(authorId);
+    });
+  }
+
   String get _uid => FirebaseAuth.instance.currentUser?.uid ?? '';
 
   @override
@@ -183,6 +239,16 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
 
     _prepareVideo(_currentIndex);
     if (_currentIndex + 1 < widget.reels.length) _prepareVideo(_currentIndex + 1);
+
+    // فتح تعليقات الريلز المحدد تلقائياً عند القدوم من إشعار
+    if (widget.focusCommentId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.reels.isNotEmpty) {
+          _openComments(widget.reels[_currentIndex],
+              focusCommentId: widget.focusCommentId);
+        }
+      });
+    }
   }
 
   void _prepareVideo(int index) {
@@ -445,15 +511,16 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.visibility_outlined, color: Colors.white),
-              title: Text('عرض المشاهدين (${reel.viewers.length})',
-                  style: const TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _showReelViewers(reel);
-              },
-            ),
+            if (isOwner)
+              ListTile(
+                leading: const Icon(Icons.visibility_outlined, color: Colors.white),
+                title: Text('عرض المشاهدين (${reel.viewers.length})',
+                    style: const TextStyle(color: Colors.white)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showReelViewers(reel);
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.share_outlined, color: Colors.white),
               title: const Text('مشاركة الريلز', style: TextStyle(color: Colors.white)),
@@ -552,6 +619,7 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
       onPageChanged: _onPageChanged,
       itemBuilder: (context, index) {
         final reel = widget.reels[index];
+        _ensureAuthorFrame(reel.authorId);
         final video = _videos[reel.id];
         final isLiked = reel.likes.contains(_uid);
         final isSaved = reel.savedBy.contains(_uid);
@@ -677,16 +745,27 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                                 colors: [AppTheme.royalGold, Colors.orangeAccent, Colors.pinkAccent],
                               ),
                             ),
-                            child: CircleAvatar(
-                              radius: 18,
-                              backgroundColor: Colors.black,
-                              backgroundImage: reel.authorPic.isNotEmpty
-                                  ? CachedNetworkImageProvider(reel.authorPic)
-                                  : null,
-                              child: reel.authorPic.isEmpty
-                                  ? const Icon(Icons.person, color: Colors.white70, size: 20)
-                                  : null,
-                            ),
+                            child: Builder(builder: (context) {
+                              final frame = _authorFrames[reel.authorId];
+                              final Widget avatar = CircleAvatar(
+                                radius: 18,
+                                backgroundColor: Colors.black,
+                                backgroundImage: reel.authorPic.isNotEmpty
+                                    ? CachedNetworkImageProvider(reel.authorPic)
+                                    : null,
+                                child: reel.authorPic.isEmpty
+                                    ? const Icon(Icons.person, color: Colors.white70, size: 20)
+                                    : null,
+                              );
+                              if (frame != null && frame.isNotEmpty) {
+                                return RoyalFrameWidget(
+                                  frameUrl: frame,
+                                  size: 44,
+                                  child: avatar,
+                                );
+                              }
+                              return avatar;
+                            }),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -717,7 +796,7 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
 
                     if (reel.caption.isNotEmpty) ...[
                       const SizedBox(height: 10),
-                      Text(
+                      MentionTagText(
                         reel.caption,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
@@ -869,7 +948,7 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
     return '$count';
   }
 
-  void _openComments(ReelModel reel) {
+  void _openComments(ReelModel reel, {String? focusCommentId}) {
     final controller = TextEditingController();
     String? replyingToId;
     String? replyingToName;
@@ -955,6 +1034,8 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                                     reel,
                                     cm,
                                     onReply: onReply,
+                                    highlight: cm['id']?.toString() ==
+                                        focusCommentId,
                                   ),
                                   if (replies.isNotEmpty)
                                     Padding(
@@ -967,6 +1048,9 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                                                   reply,
                                                   onReply: onReply,
                                                   isReply: true,
+                                                  highlight: reply['id']
+                                                          ?.toString() ==
+                                                      focusCommentId,
                                                 ))
                                             .toList(),
                                       ),
@@ -1082,6 +1166,7 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
     Map<String, dynamic> cm, {
     required void Function(String id, String name) onReply,
     bool isReply = false,
+    bool highlight = false,
   }) {
     final commentId = cm['id']?.toString() ?? '';
     final userId = cm['userId']?.toString() ?? '';
@@ -1122,6 +1207,9 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: isReply ? 0.04 : 0.07),
                     borderRadius: BorderRadius.circular(14),
+                    border: highlight
+                        ? Border.all(color: AppTheme.royalGold, width: 1.5)
+                        : null,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1160,7 +1248,7 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                             style: const TextStyle(color: Colors.blueAccent, fontSize: 11, fontWeight: FontWeight.bold),
                           ),
                         ),
-                      Text(
+                      MentionTagText(
                         text,
                         style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35),
                       ),

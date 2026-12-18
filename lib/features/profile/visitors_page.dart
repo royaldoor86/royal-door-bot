@@ -43,6 +43,19 @@ class VisitorsPage extends StatelessWidget {
                   child: CircularProgressIndicator(color: Colors.amber));
             }
 
+            if (snapshot.hasError) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'تعذر تحميل الزوار: ${snapshot.error}',
+                    style: const TextStyle(color: Colors.white54, fontSize: 13),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              );
+            }
+
             final visitors = snapshot.data ?? [];
 
             return Stack(

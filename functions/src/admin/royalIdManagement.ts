@@ -2,6 +2,7 @@ import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import {onCall} from "firebase-functions/v2/https";
 import {grantRoyalXP} from "../xpGrant";
+import {royalIdKey} from "../royalIdKey";
 
 const db = admin.firestore();
 
@@ -21,10 +22,40 @@ async function isSuperAdmin(uid: string): Promise<boolean> {
  * @param {string} royalId The Royal ID to check.
  * @return {Promise<void>}
  */
-async function ensureRoyalIdFree(royalId: string): Promise<void> {
-  const query = await db.collection("users").where("royalId", "==", royalId).limit(1).get();
-  if (!query.empty) {
+async function ensureRoyalIdFree(
+  royalId: string,
+  excludeStoreDocId?: string,
+): Promise<void> {
+  const key = royalIdKey(royalId);
+  // فحص غير حساس لحالة الأحرف عبر المفتاح المطبّع + فحص النص الخام
+  // للحسابات القديمة التي لا تملك royalIdKey بعد
+  const [byKeyRoyal, byKeyShort, byRawRoyal, byRawShort, inStore, inStoreVal] =
+    await Promise.all([
+      key ? db.collection("users")
+        .where("royalIdKey", "==", key).limit(1).get() : null,
+      key ? db.collection("users")
+        .where("shortIdKey", "==", key).limit(1).get() : null,
+      db.collection("users").where("royalId", "==", royalId).limit(1).get(),
+      db.collection("users").where("shortId", "==", royalId).limit(1).get(),
+      db.collection("special_ids")
+        .where("royalId", "==", royalId).limit(5).get(),
+      db.collection("special_ids")
+        .where("value", "==", royalId).limit(5).get(),
+    ]);
+  const taken = [byKeyRoyal, byKeyShort, byRawRoyal, byRawShort]
+    .some((q) => q !== null && !q.empty);
+  if (taken) {
     throw new functions.https.HttpsError("already-exists", "هذا المعرف مستخدم بالفعل");
+  }
+  // منع منح آيدي معروض للبيع في المتجر — وإلا باع لاحقاً لمستخدم آخر
+  // (مع استثناء وثيقة المتجر التي يتم شراؤها حالياً)
+  const storeDocs = [...(inStore?.docs ?? []), ...(inStoreVal?.docs ?? [])];
+  const conflict = storeDocs.find(
+    (d) => d.id !== excludeStoreDocId &&
+      (d.data() as Record<string, any>)["isSold"] !== true);
+  if (conflict) {
+    throw new functions.https.HttpsError(
+      "already-exists", "هذا المعرف معروض للبيع في المتجر");
   }
 }
 
@@ -123,7 +154,7 @@ export const purchaseRoyalId = onCall(
     throw new functions.https.HttpsError("failed-precondition", "الرصيد غير كافٍ لشراء هذا المعرف");
   }
 
-  await ensureRoyalIdFree(royalIdValue);
+  await ensureRoyalIdFree(royalIdValue, specialIdDocId);
 
   const purchaseResult = await db.runTransaction(async (tx) => {
     const freshUserDoc = await tx.get(userRef);
@@ -139,9 +170,12 @@ export const purchaseRoyalId = onCall(
       throw new functions.https.HttpsError("failed-precondition", "الرصيد غير كافٍ");
     }
 
+    const idKey = royalIdKey(royalIdValue);
     tx.update(userRef, {
       royalId: royalIdValue,
       shortId: royalIdValue,
+      royalIdKey: idKey,
+      shortIdKey: idKey,
       hasCustomId: true,
       royalIdAssignedAt: admin.firestore.FieldValue.serverTimestamp(),
       royalIdAssignmentType: "purchase",
@@ -265,9 +299,12 @@ export const respondToRoyalIdRequest = functions.region("us-central1").https.onC
 
     await db.runTransaction(async (tx) => {
       // تحديث المستخدم بالرقم الجديد
+      const grantKey = royalIdKey(newRoyalId);
       tx.update(userRef, {
         royalId: newRoyalId,
         shortId: newRoyalId,
+        royalIdKey: grantKey,
+        shortIdKey: grantKey,
         hasCustomId: true,
         royalIdAssignedAt: admin.firestore.FieldValue.serverTimestamp(),
         royalIdAssignmentType: "admin_grant_accepted",

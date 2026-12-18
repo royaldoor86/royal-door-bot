@@ -3,11 +3,31 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../models/post_model.dart';
 import '../../services/firestore_service.dart';
 import '../../app_theme.dart';
+import 'diaries_utils.dart';
 import 'widgets/post_card.dart';
 
-class SinglePostPage extends StatelessWidget {
+class SinglePostPage extends StatefulWidget {
   final String postId;
-  const SinglePostPage({super.key, required this.postId});
+  final String? focusCommentId;
+  const SinglePostPage({super.key, required this.postId, this.focusCommentId});
+
+  @override
+  State<SinglePostPage> createState() => _SinglePostPageState();
+}
+
+class _SinglePostPageState extends State<SinglePostPage> {
+  bool _commentsSheetOpened = false;
+
+  void _maybeOpenComments(PostModel post) {
+    final focusId = widget.focusCommentId;
+    if (focusId == null || _commentsSheetOpened) return;
+    _commentsSheetOpened = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        openCommentsSheet(context, post, focusCommentId: focusId);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +43,7 @@ class SinglePostPage extends StatelessWidget {
         centerTitle: true,
       ),
       body: FutureBuilder<PostModel?>(
-        future: fs.getPostById(postId),
+        future: fs.getPostById(widget.postId),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator(color: AppTheme.royalGold));
@@ -33,6 +53,7 @@ class SinglePostPage extends StatelessWidget {
           }
 
           final post = snapshot.data!;
+          _maybeOpenComments(post);
           return SingleChildScrollView(
             child: PostCard(
               post: post,

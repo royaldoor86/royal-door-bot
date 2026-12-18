@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import '../../app_theme.dart';
+import '../../core/royal_id_key.dart';
 import '../terms_of_service_page.dart';
 import '../privacy_policy_page.dart';
 
@@ -161,6 +162,7 @@ class _SignupPageState extends State<SignupPage> {
         'userLevel': 1,
         'accountLevel': 1,
         'royalId': myRoyalId,
+        'royalIdKey': royalIdKey(myRoyalId),
         'isAgent': false,
         'isVerified': false,
         'isActive': true,

@@ -46,6 +46,7 @@ import {sendGift, sendChatGift} from "./gifts";
 import {sendPushNotification, sendBroadcastNotification, sendGlobalAppNotification} from "./admin/notifications";
 import {updateUserPointsXP} from "./admin/points_xp";
 import {levelFromXp, numberValue} from "./levels";
+import {royalIdKey} from "./royalIdKey";
 import {processReferral} from "./referrals";
 import {convertFriendshipReward} from "./friendshipRewards";
 import {activateLoyaltyGift} from "./rewards/activateLoyaltyGift";
@@ -60,7 +61,7 @@ import {purchaseRoomTheme} from "./purchaseRoomTheme";
 import {purchaseVerification} from "./purchaseVerification";
 import {purchaseStoreItem} from "./purchaseStoreItem";
 import {purchaseVoiceItem, purchaseCatalogItem} from "./purchaseStoreCatalog";
-import {debitUserCurrency, sendRoomGift, claimVipDailyGift, purchaseRoomPin, joinFanClub, openLuckyBox, payRoomEntryFee, purchaseMicMode, startTeamBattle, createVoiceRoom, chargeChatMedia, refundChatMedia, claimLevelReward, agencyTransfer, unityGameAction, awardGameCurrency, claimDailyChallengeProgress, awardSocialReward, claimRoyalChest, awardRoyalXP} from "./economy";
+import {debitUserCurrency, sendRoomGift, claimVipDailyGift, purchaseRoomPin, joinFanClub, purchaseRoomLock, purchaseRoyalWatch, openLuckyBox, payRoomEntryFee, purchaseMicMode, startTeamBattle, createVoiceRoom, chargeChatMedia, refundChatMedia, claimLevelReward, agencyTransfer, unityGameAction, awardGameCurrency, claimDailyChallengeProgress, awardSocialReward, claimRoyalChest, awardRoyalXP} from "./economy";
 import {familyClaimLevelRewards, familyWarContribute, familyDonate, familyClaimDailyBonus, familyClaimDailyLogin, familyClaimActivityReward} from "./familyEconomy";
 import {purchaseVipPackage, revokeExpiredVipPrivileges} from "./purchaseVipPackage";
 import {deductRoyalXoEntryFee, deductRoyalSnakeEntryFee} from "./games/royalXo";
@@ -70,8 +71,9 @@ import {cpaLeadPostback} from "./rewards/cpaLeadPostback";
 import {processRoyalSnakeMatch} from "./games/royalSnake";
 import {isRecentAuthentication} from "./accountDeletion";
 import {mergeAuthCreatedUserData} from "./userBootstrap";
+import {trackRoomVisitor, trackRoomGift, trackRoomBattle} from "./roomStats";
 
-export {manageChallenge, claimChallengeReward, purchaseRoyalId, assignRoyalIdToUser, respondToRoyalIdRequest, verifyRoyalIdPersistence, sendGift, sendChatGift, sendPushNotification, sendBroadcastNotification, sendGlobalAppNotification, updateUserPointsXP, processReferral, convertFriendshipReward, activateLoyaltyGift, purchaseLoyaltyPackage, expireLoyaltyPackages, adjustLoyaltyWallet, adminResetLoyaltyData, resetMyLoyaltyData, claimVerificationReward, purchaseVehicle, purchaseRoomTheme, purchaseVerification, purchaseStoreItem, deductRoyalXoEntryFee, deductRoyalSnakeEntryFee, activateAgencyMember, completeRoyalCenterTask, completeRoyalCenterTaskV2, createRoyalTaskAdSession, ensureRoyalTaskCycleV2, cpaLeadPostback, processRoyalSnakeMatch, purchaseVipPackage, revokeExpiredVipPrivileges, purchaseVoiceItem, purchaseCatalogItem, debitUserCurrency, sendRoomGift, claimVipDailyGift, purchaseRoomPin, joinFanClub, openLuckyBox, payRoomEntryFee, purchaseMicMode, startTeamBattle, createVoiceRoom, chargeChatMedia, refundChatMedia, claimLevelReward, agencyTransfer, unityGameAction, awardGameCurrency, claimDailyChallengeProgress, awardSocialReward, claimRoyalChest, awardRoyalXP, familyClaimLevelRewards, familyWarContribute, familyDonate, familyClaimDailyBonus, familyClaimDailyLogin, familyClaimActivityReward};
+export {manageChallenge, claimChallengeReward, purchaseRoyalId, assignRoyalIdToUser, respondToRoyalIdRequest, verifyRoyalIdPersistence, sendGift, sendChatGift, sendPushNotification, sendBroadcastNotification, sendGlobalAppNotification, updateUserPointsXP, processReferral, convertFriendshipReward, activateLoyaltyGift, purchaseLoyaltyPackage, expireLoyaltyPackages, adjustLoyaltyWallet, adminResetLoyaltyData, resetMyLoyaltyData, claimVerificationReward, purchaseVehicle, purchaseRoomTheme, purchaseVerification, purchaseStoreItem, deductRoyalXoEntryFee, deductRoyalSnakeEntryFee, activateAgencyMember, completeRoyalCenterTask, completeRoyalCenterTaskV2, createRoyalTaskAdSession, ensureRoyalTaskCycleV2, cpaLeadPostback, processRoyalSnakeMatch, purchaseVipPackage, revokeExpiredVipPrivileges, purchaseVoiceItem, purchaseCatalogItem, debitUserCurrency, sendRoomGift, claimVipDailyGift, purchaseRoomPin, joinFanClub, purchaseRoomLock, purchaseRoyalWatch, openLuckyBox, payRoomEntryFee, purchaseMicMode, startTeamBattle, createVoiceRoom, chargeChatMedia, refundChatMedia, claimLevelReward, agencyTransfer, unityGameAction, awardGameCurrency, claimDailyChallengeProgress, awardSocialReward, claimRoyalChest, awardRoyalXP, familyClaimLevelRewards, familyWarContribute, familyDonate, familyClaimDailyBonus, familyClaimDailyLogin, familyClaimActivityReward, trackRoomVisitor, trackRoomGift, trackRoomBattle};
 
 // Keep the displayed level synchronized with the canonical royalXP value.
 export const syncUserLevelFromXp = functions.region("us-central1").firestore
@@ -673,6 +675,11 @@ export {
   sendFamilyChallengeNotification,
   sendFamilyAllianceNotification,
   sendFamilyMemberJoinedNotification,
+  sendPostLikeNotification,
+  sendReelLikeNotification,
+  sendReelCommentNotification,
+  sendNewStoryNotification,
+  sendNewReelNotification,
 } from "./notifications";
 
 /* ================================
@@ -901,6 +908,21 @@ export const searchUserByRoyalId = functions.region("us-central1").https.onCall(
   let match = directMatch.exists ? directMatch : null;
 
   if (!match) {
+    // المطابقة بالمفتاح المطبّع royalIdKey/shortIdKey — غير حساسة
+    // لحالة الأحرف (Abas_84 = abas_84) وتدعم كل الصيغ: أرقام، حروف،
+    // فواصل (- _ . $ &) ومسافات — مع بقاء الفواصل مميِّزة
+    const key = royalIdKey(normalizedQuery);
+    if (key) {
+      const [byKeyRoyal, byKeyShort] = await Promise.all([
+        db.collection("users").where("royalIdKey", "==", key).limit(1).get(),
+        db.collection("users").where("shortIdKey", "==", key).limit(1).get(),
+      ]);
+      match = (!byKeyRoyal.empty ? byKeyRoyal.docs[0] : null) ??
+        (!byKeyShort.empty ? byKeyShort.docs[0] : null);
+    }
+  }
+
+  if (!match) {
     // بعض الحسابات القديمة قد تخزّن الآيدي كرقم وليس نصاً —
     // نجرب المطابقة الرقمية أيضاً (تشمل الأعداد العشرية مثل 1.2)
     const numericValue = /^-?\d+(\.\d+)?$/.test(normalizedQuery)
@@ -993,6 +1015,8 @@ export const searchUserByRoyalId = functions.region("us-central1").https.onCall(
         await match.ref.set({
           royalId: candidate,
           shortId: candidate,
+          royalIdKey: candidate,
+          shortIdKey: candidate,
           royalIdAssignedAt: admin.firestore.FieldValue.serverTimestamp(),
           royalIdAssignmentType: "auto_backfill",
         }, {merge: true});
@@ -1026,7 +1050,8 @@ const PUBLIC_PROFILE_FIELDS = [
   "name", "displayName", "royalId", "shortId", "profilePic", "photo",
   "bio", "country", "gender", "zodiac", "userLevel", "accountLevel",
   "points", "stars", "charm", "contribution", "nobleLevel", "voiceBioUrl",
-  "royalXP", "totalExp",
+  "royalXP", "totalExp", "tags", "partners",
+  "battleWins", "battleLosses", "voiceRoomWins", "voiceRoomLosses",
   "honoraryTitle", "isOwner", "isAgent", "isVerified", "isPrivate", "isActive",
   "currentFrame", "entryEffect", "profileCover", "chatBubble", "familyId",
   "familyRole", "verificationColor", "activeBadge", "activeTitleId",
@@ -1053,6 +1078,30 @@ function buildPublicProfile(
   profile.isFriend = Array.isArray(user.friends) && user.friends.includes(requesterUid);
   profile.blockedByMe = requesterBlocked.includes(uid);
   profile.blockedMe = targetBlocked.includes(requesterUid);
+
+  // العمر يُحسب في السيرفر بدل كشف تاريخ الميلاد الكامل للملف العام
+  const birthRaw = user.birthDate;
+  let birthDate: Date | null = null;
+  if (birthRaw instanceof Date) {
+    birthDate = birthRaw;
+  } else if (birthRaw && typeof birthRaw.toDate === "function") {
+    birthDate = birthRaw.toDate();
+  } else if (typeof birthRaw === "number") {
+    birthDate = new Date(birthRaw);
+  } else if (typeof birthRaw === "string") {
+    const parsed = new Date(birthRaw);
+    birthDate = isNaN(parsed.getTime()) ? null : parsed;
+  }
+  if (birthDate && !isNaN(birthDate.getTime())) {
+    const now = new Date();
+    let age = now.getFullYear() - birthDate.getFullYear();
+    const monthDiff = now.getMonth() - birthDate.getMonth();
+    if (monthDiff < 0 ||
+        (monthDiff === 0 && now.getDate() < birthDate.getDate())) {
+      age -= 1;
+    }
+    profile.age = age >= 0 && age < 120 ? age : null;
+  }
   return profile;
 }
 
@@ -1082,7 +1131,9 @@ export const getPublicUserProfiles = functions.region("us-central1").https.onCal
   for (const snap of snaps) {
     if (!snap.exists) continue;
     const user = snap.data() || {};
-    if (user.isBanned === true || user.banned === true || user.isActive === false) continue;
+    // isActive في هذا التطبيق يمثل حالة الحضور/الاتصال وليس حالة الحساب —
+    // لا نستخدمه للفلترة حتى لا تختفي الملفات غير المتصلة
+    if (user.isBanned === true || user.banned === true) continue;
     if (requesterBlocked.includes(snap.id) ||
         (Array.isArray(user.blockedUsers) && user.blockedUsers.includes(context.auth.uid))) continue;
     profiles[snap.id] = buildPublicProfile(snap.id, user, context.auth.uid, requesterBlocked);
@@ -1103,14 +1154,16 @@ export const getPublicUserShowcase = functions.region("us-central1").https.onCal
   const db = admin.firestore();
   const [userSnap, badgesSnap, inventorySnap] = await Promise.all([
     db.collection("users").doc(uid).get(),
-    db.collection("users").doc(uid).collection("badges").get(),
+    // الشارات تُخزَّن في inventory بنوع badge — مجموعة badges الفرعية غير مستخدمة
+    db.collection("users").doc(uid).collection("inventory")
+      .where("type", "==", "badge").get(),
     db.collection("users").doc(uid).collection("inventory").where("type", "==", "vehicle").get(),
   ]);
   if (!userSnap.exists) {
     throw new functions.https.HttpsError("not-found", "المستخدم غير موجود");
   }
   const user = userSnap.data() || {};
-  if (user.isBanned === true || user.banned === true || user.isActive === false) {
+  if (user.isBanned === true || user.banned === true) {
     throw new functions.https.HttpsError("not-found", "المستخدم غير موجود");
   }
 
@@ -1461,3 +1514,113 @@ export const getLinkedAuthProvidersAccount = functions.region("us-central1").htt
   },
 );
 
+/// حل رموز @ والإشارات — royalId أو الاسم → uid + بيانات عامة
+/// تُستخدم في إشعارات المنشن وفتح بروفايل المُشار إليه
+export const resolveSocialMentions = functions.region("us-central1").https.onCall(
+  async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول");
+    }
+    const raw: unknown[] = Array.isArray(data?.tokens) ? data.tokens : [];
+    const tokens: string[] = [...new Set<string>(
+      raw.map((t) => String(t ?? "").trim())
+        .filter((t) => t.length > 0 && t.length <= 64)
+    )].slice(0, 10);
+    if (tokens.length === 0) return {resolved: {}};
+
+    const db = admin.firestore();
+    const resolved: Record<string, {uid: string; name: string; profilePic: string}> = {};
+    await Promise.all(tokens.map(async (token) => {
+      try {
+        const key = royalIdKey(token);
+        let snap = await db.collection("users")
+          .where("royalIdKey", "==", key).limit(1).get();
+        if (snap.empty) {
+          snap = await db.collection("users")
+            .where("name", "==", token).limit(1).get();
+        }
+        if (snap.empty) {
+          snap = await db.collection("users")
+            .where("royalId", "==", token).limit(1).get();
+        }
+        if (snap.empty) {
+          snap = await db.collection("users")
+            .where("shortId", "==", token).limit(1).get();
+        }
+        if (!snap.empty) {
+          const d = snap.docs[0].data() || {};
+          resolved[token] = {
+            uid: snap.docs[0].id,
+            name: d.name?.toString() || token,
+            profilePic: (d.profilePic || d.profile_pic || "").toString(),
+          };
+        }
+      } catch (_) {}
+    }));
+    return {resolved};
+  },
+);
+
+// --- Backfill: ملء حقل hashtags للمنشورات والريلزات القديمة ---
+// يُستدعى مرة واحدة عبر HTTPS مع مفتاح سري، ثم يمكن حذفه
+const HASHTAG_TOKEN_RE = /([#@])([A-Za-z0-9_ء-ي٠-٩\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]+)/g;
+const HASHTAG_TRAILING_RE = /[.,!?:;،؛]+$/;
+
+function extractHashtagsFromText(text: string): string[] {
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  HASHTAG_TOKEN_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = HASHTAG_TOKEN_RE.exec(text)) !== null) {
+    if (m[1] !== "#") continue;
+    const tag = m[2].replace(HASHTAG_TRAILING_RE, "").toLowerCase();
+    if (tag && !seen.has(tag)) {
+      seen.add(tag);
+      tags.push(tag);
+    }
+  }
+  return tags;
+}
+
+export const backfillSocialHashtags = functions
+  .region("us-central1")
+  .https.onRequest(async (req, res) => {
+    const secret = "rd-bf-" + crypto.createHash("sha256")
+      .update("royaldoor-hashtag-backfill-2026").digest("hex").slice(0, 24);
+    if (req.query.key !== secret && req.headers["x-backfill-key"] !== secret) {
+      res.status(403).send("forbidden");
+      return;
+    }
+    const db = admin.firestore();
+    const stats: Record<string, number> = {};
+
+    for (const coll of ["posts", "reels"]) {
+      const snap = await db.collection(coll).get();
+      let batch = db.batch();
+      let pending = 0;
+      let updated = 0;
+      for (const doc of snap.docs) {
+        const data = doc.data() || {};
+        const text = coll === "posts"
+          ? (data.content || "")
+          : (data.caption || data.description || data.text || "");
+        const tags = extractHashtagsFromText(String(text));
+        const existing = Array.isArray(data.hashtags) ? data.hashtags : null;
+        const same = existing &&
+          existing.length === tags.length &&
+          tags.every((t) => existing.includes(t));
+        if (same) continue;
+        batch.update(doc.ref, {hashtags: tags});
+        pending++;
+        updated++;
+        if (pending === 400) {
+          await batch.commit();
+          batch = db.batch();
+          pending = 0;
+        }
+      }
+      if (pending > 0) await batch.commit();
+      stats[coll] = {scanned: snap.size, updated} as any;
+    }
+    res.status(200).json(stats);
+  });

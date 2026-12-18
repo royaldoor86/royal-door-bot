@@ -29,6 +29,7 @@ class _StorePageState extends State<StorePage>
     with TickerProviderStateMixin, AutomaticKeepAliveClientMixin {
   late TabController _tabController;
   late TabController _idCategoryTabController;
+  late TabController _profileGifTabController;
   final FirestoreService _firestoreService = FirestoreService();
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirebaseFunctions _functions = FirebaseFunctions.instance;
@@ -50,6 +51,7 @@ class _StorePageState extends State<StorePage>
     _tabController = TabController(length: 11, vsync: this);
     _idCategoryTabController =
         TabController(length: _idCategories.length, vsync: this);
+    _profileGifTabController = TabController(length: 4, vsync: this);
     _idCategoryTabController.addListener(() {
       if (mounted) setState(() {});
     });
@@ -59,6 +61,7 @@ class _StorePageState extends State<StorePage>
   void dispose() {
     _tabController.dispose();
     _idCategoryTabController.dispose();
+    _profileGifTabController.dispose();
     super.dispose();
   }
 
@@ -1262,42 +1265,63 @@ class _StorePageState extends State<StorePage>
               if (!kindLabels.containsKey(kind)) continue;
               byKind.putIfAbsent(kind, () => []).add(d);
             }
-            return ListView(
-              padding: const EdgeInsets.all(12),
+            return Column(
               children: [
-                for (final entry in kindLabels.entries) ...[
-                  if ((byKind[entry.key] ?? []).isNotEmpty) ...[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 8),
-                      child: Text(entry.value,
-                          style: const TextStyle(
-                              color: DesignTokens.primaryGold,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold)),
-                    ),
-                    GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        childAspectRatio: 0.72,
-                        crossAxisSpacing: 10,
-                        mainAxisSpacing: 10,
-                      ),
-                      itemCount: byKind[entry.key]!.length,
-                      itemBuilder: (context, i) => _buildProfileGifCard(
-                          byKind[entry.key]![i], entry.key, owned),
-                    ),
-                    const SizedBox(height: 16),
+                TabBar(
+                  controller: _profileGifTabController,
+                  isScrollable: true,
+                  indicatorColor: DesignTokens.primaryGold,
+                  labelColor: DesignTokens.primaryGold,
+                  unselectedLabelColor: DesignTokens.neutralGray500,
+                  labelStyle: const TextStyle(
+                    fontFamily: DesignTokens.primaryFont,
+                    fontWeight: DesignTokens.fontWeightBold,
+                  ),
+                  unselectedLabelStyle: const TextStyle(
+                    fontFamily: DesignTokens.primaryFont,
+                    fontWeight: DesignTokens.fontWeightNormal,
+                  ),
+                  tabs: const [
+                    Tab(text: 'إطار النخبة'),
+                    Tab(text: 'الإطار العسكري'),
+                    Tab(text: 'بروفايل متحرك'),
+                    Tab(text: 'زخارف البروفايل'),
                   ],
-                ],
+                ),
+                Expanded(
+                  child: TabBarView(
+                    controller: _profileGifTabController,
+                    children: [
+                      for (final kind in kindLabels.keys)
+                        _buildProfileGifsGrid(
+                            byKind[kind] ?? const [], kind, owned),
+                    ],
+                  ),
+                ),
               ],
             );
           },
         );
       },
+    );
+  }
+
+  Widget _buildProfileGifsGrid(List<QueryDocumentSnapshot> docs, String kind,
+      Set<String> owned) {
+    if (docs.isEmpty) {
+      return _buildEmptyState('لا توجد عناصر في هذا القسم حالياً');
+    }
+    return GridView.builder(
+      padding: const EdgeInsets.all(12),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        childAspectRatio: 0.72,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+      ),
+      itemCount: docs.length,
+      itemBuilder: (context, i) =>
+          _buildProfileGifCard(docs[i], kind, owned),
     );
   }
 

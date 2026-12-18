@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../theme/design_tokens.dart';
 
@@ -45,7 +44,7 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
       'cost': 100,
       'currency': 'points',
       'color': const Color(0xFFCD7F32),
-      'image': 'assets/images/box_bronze.png',
+      'image': 'assets/images/box_bronze.gif',
       'icon': Icons.inventory_2_outlined,
       'gradient': [const Color(0xFF8B4513), const Color(0xFFCD7F32)],
     },
@@ -54,7 +53,7 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
       'cost': 500,
       'currency': 'points',
       'color': const Color(0xFFC0C0C0),
-      'image': 'assets/images/box_silver.png',
+      'image': 'assets/images/box_silver.gif',
       'icon': Icons.inventory_2_rounded,
       'gradient': [const Color(0xFF708090), const Color(0xFFC0C0C0)],
     },
@@ -63,7 +62,7 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
       'cost': 1000,
       'currency': 'points',
       'color': const Color(0xFFFFD700),
-      'image': 'assets/images/box_gold.png',
+      'image': 'assets/images/box_gold.gif',
       'icon': Icons.auto_awesome,
       'gradient': [const Color(0xFFDAA520), const Color(0xFFFFD700)],
     },
@@ -93,25 +92,6 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
     _glowController.dispose();
     _floatController.dispose();
     super.dispose();
-  }
-
-  Future<Map<String, dynamic>?> _pickRandomGift(int boxCost) async {
-    try {
-      final giftsSnap = await FirebaseFirestore.instance
-          .collection('gifts')
-          .where('showInStore', isEqualTo: true)
-          .get();
-
-      if (giftsSnap.docs.isEmpty) return null;
-
-      List<Map<String, dynamic>> possibleGifts =
-          giftsSnap.docs.map((doc) => {...doc.data(), 'id': doc.id}).toList();
-
-      possibleGifts.shuffle();
-      return possibleGifts.first;
-    } catch (e) {
-      return null;
-    }
   }
 
   void _confirmPurchase(Map<String, dynamic> box) async {
@@ -504,11 +484,24 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
                 children: [
                   Center(
                     child: CachedNetworkImage(
-                      imageUrl: _wonGift!['imageUrl'],
+                      imageUrl: (_wonGift!['imageUrl'] ?? '').toString(),
                       width: MediaQuery.of(context).size.width * 0.8,
                       height: MediaQuery.of(context).size.height * 0.5,
                       fit: BoxFit.contain,
                       placeholder: (c, u) => const CircularProgressIndicator(color: DesignTokens.primaryGold),
+                      errorWidget: (c, u, s) => Container(
+                        width: MediaQuery.of(context).size.width * 0.8,
+                        height: MediaQuery.of(context).size.height * 0.5,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(colors: [
+                            DesignTokens.primaryGold,
+                            Colors.transparent,
+                          ]),
+                        ),
+                        child: const Icon(Icons.card_giftcard,
+                            color: DesignTokens.primaryGold, size: 90),
+                      ),
                     ),
                   ),
                   const Positioned(

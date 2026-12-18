@@ -1,9 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'leaderboard_sheet.dart';
 
 class RoomLevelDetailsPage extends StatelessWidget {
   final String roomId;
   const RoomLevelDetailsPage({super.key, required this.roomId});
+
+  String _levelName(int level) {
+    if (level >= 40) return 'أسطوري';
+    if (level >= 20) return 'ماسي';
+    if (level >= 10) return 'ذهبي';
+    if (level >= 5) return 'فضي';
+    return 'برونزي';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -21,8 +30,19 @@ class RoomLevelDetailsPage extends StatelessWidget {
           title: const Text('مستوى النادي', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
           centerTitle: true,
           actions: [
-            IconButton(icon: const Icon(Icons.help_outline, color: Colors.amber), onPressed: () {}),
-            IconButton(icon: const Icon(Icons.emoji_events_outlined, color: Colors.amber), onPressed: () {}),
+            IconButton(
+              icon: const Icon(Icons.help_outline, color: Colors.amber),
+              onPressed: () => _showHelpDialog(context),
+            ),
+            IconButton(
+              icon: const Icon(Icons.emoji_events_outlined, color: Colors.amber),
+              onPressed: () => showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (_) => LeaderboardSheet(roomId: roomId),
+              ),
+            ),
           ],
         ),
         body: StreamBuilder<DocumentSnapshot>(
@@ -47,23 +67,23 @@ class RoomLevelDetailsPage extends StatelessWidget {
                   
                   // إجمالي الخبرة
                   const Text('إجمالي خبرة النادي (XP) لهذه الدورة', style: TextStyle(color: Colors.white70, fontSize: 14)),
-                  Text('$currentExp', style: const TextStyle(color: Colors.amber, fontSize: 32, fontWeight: FontWeight.bold)),
-                  const Text('الدورة الإحصائية: 18/01/2026 - 25/01/2026', style: TextStyle(color: Colors.white38, fontSize: 10)),
+                  Text('$currentExp XP', style: const TextStyle(color: Colors.amber, fontSize: 32, fontWeight: FontWeight.bold)),
+                  Text('الهدف للمستوى التالي: ${level * 10000} XP', style: const TextStyle(color: Colors.white38, fontSize: 10)),
                   
                   const SizedBox(height: 30),
                   
                   // شريط التقدم والمراحل
-                  _buildMilestones(currentExp),
+                  _buildMilestones(currentExp, level),
                   
                   const SizedBox(height: 40),
                   
                   // شعار المستوى الحالي
-                  _buildLevelBadge(level),
+                  _buildLevelBadge(level, currentExp),
                   
                   const SizedBox(height: 30),
                   
                   // الامتيازات
-                  _buildPrivilegesSection(),
+                  _buildPrivilegesSection(level),
                   
                   const SizedBox(height: 30),
                   
@@ -115,22 +135,26 @@ class RoomLevelDetailsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildMilestones(int exp) {
+  Widget _buildMilestones(int exp, int level) {
+    final target = level * 10000;
+    final progress = target > 0 ? (exp / target).clamp(0.0, 1.0) : 0.0;
     return Column(
       children: [
-        Stack(
-          children: [
-            Container(
-              height: 6,
-              width: double.infinity,
-              decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(3)),
-            ),
-            Container(
-              height: 6,
-              width: 150, 
-              decoration: BoxDecoration(color: Colors.amber, borderRadius: BorderRadius.circular(3)),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) => Stack(
+            children: [
+              Container(
+                height: 6,
+                width: double.infinity,
+                decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(3)),
+              ),
+              Container(
+                height: 6,
+                width: constraints.maxWidth * progress,
+                decoration: BoxDecoration(color: Colors.amber, borderRadius: BorderRadius.circular(3)),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 10),
         Row(
@@ -154,7 +178,9 @@ class RoomLevelDetailsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildLevelBadge(int level) {
+  Widget _buildLevelBadge(int level, int currentExp) {
+    final target = level * 10000;
+    final remaining = (target - currentExp).clamp(0, target);
     return Column(
       children: [
         Stack(
@@ -167,23 +193,23 @@ class RoomLevelDetailsPage extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        const Text('الذهبي', style: TextStyle(color: Colors.amber, fontSize: 20, fontWeight: FontWeight.bold)),
-        const Text('لم يتم الوصول بعد إلى هذا المستوى.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+        Text(_levelName(level), style: const TextStyle(color: Colors.amber, fontSize: 20, fontWeight: FontWeight.bold)),
+        Text('متبقي $remaining XP للمستوى التالي', style: const TextStyle(color: Colors.white38, fontSize: 12)),
       ],
     );
   }
 
-  Widget _buildPrivilegesSection() {
+  Widget _buildPrivilegesSection(int level) {
     return Column(
       children: [
-        const Row(
+        Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.auto_awesome, color: Colors.amber, size: 18),
-            SizedBox(width: 10),
-            Text('الامتيازات 3/8', style: TextStyle(color: Colors.amber, fontSize: 16, fontWeight: FontWeight.bold)),
-            SizedBox(width: 10),
-            Icon(Icons.auto_awesome, color: Colors.amber, size: 18),
+            const Icon(Icons.auto_awesome, color: Colors.amber, size: 18),
+            const SizedBox(width: 10),
+            Text('امتيازات ${_levelName(level)}', style: const TextStyle(color: Colors.amber, fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(width: 10),
+            const Icon(Icons.auto_awesome, color: Colors.amber, size: 18),
           ],
         ),
         const SizedBox(height: 20),
@@ -191,7 +217,7 @@ class RoomLevelDetailsPage extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              _privilegeCard('شعار المستوى', 'المستوى الذهبي'),
+              _privilegeCard('شعار المستوى', 'المستوى ${_levelName(level)}'),
               _privilegeCard('موضوع الغرفة المخصص', '1 مرة/ الأسبوع'),
               _privilegeCard('استدعاء الأعضاء', '1 مرة/ الأسبوع'),
             ],
@@ -256,6 +282,30 @@ class RoomLevelDetailsPage extends StatelessWidget {
         children: [
           Text(title, style: const TextStyle(color: Colors.white70, fontSize: 13)),
           Text(points, style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 13)),
+        ],
+      ),
+    );
+  }
+
+  void _showHelpDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF2A1A0A),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('كيف يعمل مستوى النادي؟',
+            style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold),
+            textAlign: TextAlign.center),
+        content: const Text(
+          'يزداد مستوى الغرفة مع تراكم نقاط الخبرة (XP) من نشاط الأعضاء: الدردشة، الانضمام، الهدايا، والمعارك.\n\nكل مستوى يرفع مكانة الغرفة ويفتح امتيازات إضافية لأعضائها.',
+          style: TextStyle(color: Colors.white70, fontSize: 14),
+          textAlign: TextAlign.center,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('فهمت', style: TextStyle(color: Colors.amber)),
+          ),
         ],
       ),
     );

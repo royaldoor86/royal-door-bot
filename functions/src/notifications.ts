@@ -318,7 +318,7 @@ export const sendNewPostNotification = functions.firestore
         type: "post",
         postId: snapshot.id,
         senderId: postData.authorId,
-        isRead: false,
+        read: false,
         timestamp: admin.firestore.FieldValue.serverTimestamp(),
       }));
     });
@@ -405,7 +405,7 @@ export const sendNewStoryNotification = functions.firestore
         type: "story",
         storyId: snapshot.id,
         senderId: authorId,
-        isRead: false,
+        read: false,
         timestamp: admin.firestore.FieldValue.serverTimestamp(),
       }));
     });
@@ -503,7 +503,7 @@ export const sendInteractionNotification = functions.firestore
   .document("posts/{postId}/comments/{commentId}")
   .onCreate(async (snapshot, context) => {
     const comment = snapshot.data();
-    if (!comment) {
+    if (!comment || !comment.userId) {
       return null;
     }
 
@@ -513,23 +513,16 @@ export const sendInteractionNotification = functions.firestore
       return null;
     }
 
-    const authorDoc = await admin.firestore().collection("users").doc(authorId).get();
-    const token = authorDoc.data()?.fcmToken;
-    if (!token) {
-      return null;
-    }
-
-    const message: admin.messaging.Message = {
-      token: token,
-      notification: {
-        title: "تعليق جديد 💬",
-        body: `علق ${comment.userName} على منشورك`,
-      },
-      android: androidConfig,
-      data: {type: "post", postId: context.params.postId},
-    };
-
-    return admin.messaging().send(message);
+    // إشعار داخلي + Push مع اسم المعلّق — نفس نظام ريلزات/منشورات الأخرى
+    return notifyContentActors({
+      ownerId: authorId,
+      actorIds: [comment.userId],
+      contentType: "post",
+      contentId: context.params.postId,
+      action: "comment",
+      commentText: comment.text,
+      commentId: context.params.commentId,
+    });
   });
 
 // 11. Story Interaction
@@ -548,7 +541,23 @@ export const sendStoryInteractionNotification = functions.firestore
     }
 
     const ownerDoc = await admin.firestore().collection("users").doc(ownerId).get();
-    const token = ownerDoc.data()?.fcmToken;
+    const ownerData = ownerDoc.data();
+
+    // إشعار داخلي — يظهر في مركز الإشعارات ويفتح القصة عند الضغط
+    await admin.firestore().collection("notifications").doc(ownerId)
+      .collection("items").add({
+        title: "رد على قصتك 🗨️",
+        body: `${replyData.userName || "مستخدم"} رد على الستوري الخاصة بك`,
+        type: "story_reply",
+        read: false,
+        timestamp: admin.firestore.FieldValue.serverTimestamp(),
+        senderId: replyData.userId,
+        senderName: replyData.userName || "مستخدم",
+        senderPic: replyData.userPic || "",
+        storyId: context.params.storyId,
+      });
+
+    const token = ownerData?.fcmToken;
     if (!token) {
       return null;
     }
@@ -942,3 +951,246 @@ export const sendFamilyMemberJoinedNotification = functions.firestore
     return admin.messaging().sendEachForMulticast(message);
   });
 
+
+// ==================== إشعارات الإعجاب والتعليق على المنشورات والريلز ====================
+// كل معجب/معلّق جديد يُشعِر صاحب المحتوى — إشعار داخلي (مع الاسم والصورة) + Push
+
+interface ContentActorNotificationParams {
+  ownerId: string;
+  actorIds: string[];
+  contentType: "post" | "reel";
+  contentId: string;
+  action: "like" | "comment";
+  commentText?: string;
+  commentId?: string;
+}
+
+async function notifyContentActors(params: ContentActorNotificationParams): Promise<null> {
+  const db = admin.firestore();
+  const ownerSnap = await db.collection("users").doc(params.ownerId).get();
+  const ownerData = ownerSnap.data();
+  if (!ownerData) {
+    return null;
+  }
+
+  const pushEnabled = ownerData.pushNotificationsEnabled ?? true;
+  const settingEnabled = params.action === "like"
+    ? (ownerData.likeNotificationsEnabled ?? true)
+    : (ownerData.commentNotificationsEnabled ?? true);
+  const canPush = pushEnabled && settingEnabled && !!ownerData.fcmToken;
+
+  const contentLabel = params.contentType === "reel" ? "ريلز" : "منشور";
+  const actionLabel = params.action === "like" ? "أعجب بـ" : "علّق على";
+
+  for (const actorId of params.actorIds) {
+    if (actorId === params.ownerId) {
+      continue;
+    }
+    const actorSnap = await db.collection("users").doc(actorId).get();
+    const actorData = actorSnap.data();
+    const actorName = actorData?.name || actorData?.displayName || "مستخدم";
+    const actorPic = actorData?.profilePic || actorData?.photo || "";
+
+    // إشعار داخلي في مركز الإشعارات — يتضمن من هو الفاعل
+    let body = `${actorName} ${actionLabel} ${contentLabel}ك`;
+    if (params.action === "comment" && params.commentText) {
+      const snippet = params.commentText.length > 60
+        ? `${params.commentText.slice(0, 60)}…`
+        : params.commentText;
+      body = `${actorName} علّق على ${contentLabel}ك: "${snippet}"`;
+    }
+
+    await db.collection("notifications").doc(params.ownerId)
+      .collection("items").add({
+        title: params.action === "like" ? "إعجاب جديد ❤️" : "تعليق جديد 💬",
+        body: body,
+        type: params.action,
+        read: false,
+        timestamp: admin.firestore.FieldValue.serverTimestamp(),
+        senderId: actorId,
+        senderName: actorName,
+        senderPic: actorPic,
+        targetId: params.contentId,
+        targetType: params.contentType,
+        ...(params.commentId ? {commentId: params.commentId} : {}),
+      });
+
+    if (canPush) {
+      const message: admin.messaging.Message = {
+        token: ownerData.fcmToken,
+        notification: {
+          title: params.action === "like" ? "إعجاب جديد ❤️" : "تعليق جديد 💬",
+          body: body,
+        },
+        android: androidConfig,
+        data: {
+          type: params.action,
+          targetId: params.contentId,
+          targetType: params.contentType,
+          senderId: actorId,
+          ...(params.commentId ? {commentId: params.commentId} : {}),
+        },
+      };
+      await admin.messaging().send(message).catch(() => null);
+    }
+  }
+  return null;
+}
+
+// 16. إعجاب جديد على منشور — كل معجب جديد يُشعِر الناشر
+export const sendPostLikeNotification = functions.firestore
+  .document("posts/{postId}")
+  .onUpdate(async (change) => {
+    const before = change.before.data();
+    const after = change.after.data();
+    if (!before || !after) {
+      return null;
+    }
+    const beforeLikes: string[] = Array.isArray(before.likes) ? before.likes : [];
+    const afterLikes: string[] = Array.isArray(after.likes) ? after.likes : [];
+    const authorId = after.authorId;
+    if (!authorId) {
+      return null;
+    }
+    const newLikers = afterLikes.filter(
+      (id: string) => !beforeLikes.includes(id) && id !== authorId,
+    );
+    if (newLikers.length === 0) {
+      return null;
+    }
+    return notifyContentActors({
+      ownerId: authorId,
+      actorIds: newLikers,
+      contentType: "post",
+      contentId: change.after.id,
+      action: "like",
+    });
+  });
+
+// 17. إعجاب جديد على ريلز — كل معجب جديد يُشعِر الناشر
+export const sendReelLikeNotification = functions.firestore
+  .document("reels/{reelId}")
+  .onUpdate(async (change) => {
+    const before = change.before.data();
+    const after = change.after.data();
+    if (!before || !after) {
+      return null;
+    }
+    const beforeLikes: string[] = Array.isArray(before.likes) ? before.likes : [];
+    const afterLikes: string[] = Array.isArray(after.likes) ? after.likes : [];
+    const authorId = after.authorId;
+    if (!authorId) {
+      return null;
+    }
+    const newLikers = afterLikes.filter(
+      (id: string) => !beforeLikes.includes(id) && id !== authorId,
+    );
+    if (newLikers.length === 0) {
+      return null;
+    }
+    return notifyContentActors({
+      ownerId: authorId,
+      actorIds: newLikers,
+      contentType: "reel",
+      contentId: change.after.id,
+      action: "like",
+    });
+  });
+
+// 18. تعليق جديد على ريلز — يُشعِر الناشر مع اسم المعلّق
+export const sendReelCommentNotification = functions.firestore
+  .document("reels/{reelId}/comments/{commentId}")
+  .onCreate(async (snapshot, context) => {
+    const comment = snapshot.data();
+    if (!comment || !comment.userId) {
+      return null;
+    }
+    const reelDoc = await admin.firestore()
+      .collection("reels").doc(context.params.reelId).get();
+    const authorId = reelDoc.data()?.authorId;
+    if (!authorId || authorId === comment.userId) {
+      return null;
+    }
+    return notifyContentActors({
+      ownerId: authorId,
+      actorIds: [comment.userId],
+      contentType: "reel",
+      contentId: context.params.reelId,
+      action: "comment",
+      commentText: comment.text,
+      commentId: context.params.commentId,
+    });
+  });
+
+// 19. إشعار نشر ريلز جديد — يصل المتابعين والأصدقاء ويفتح الريلز عند الضغط
+export const sendNewReelNotification = functions.firestore
+  .document("reels/{reelId}")
+  .onCreate(async (snapshot) => {
+    const reelData = snapshot.data();
+    if (!reelData) {
+      return null;
+    }
+    const authorDoc = await admin.firestore().collection("users").doc(reelData.authorId).get();
+    const authorName = authorDoc.data()?.name || "صديقك";
+
+    const followers = Array.isArray(authorDoc.data()?.followers) ? authorDoc.data()?.followers : [];
+    const friends = Array.isArray(authorDoc.data()?.friends) ? authorDoc.data()?.friends : [];
+
+    const recipients = Array.from(new Set([...(followers || []), ...(friends || [])])).filter((uid) => uid !== reelData.authorId);
+    if (recipients.length === 0) {
+      return null;
+    }
+
+    const notifTitle = "ريلز جديد 🎬";
+    const notifBody = `${authorName} نشر ريلزاً جديداً، شاهده الآن.`;
+
+    const writePromises: Array<Promise<unknown>> = [];
+    recipients.forEach((uid) => {
+      const ref = admin.firestore().collection("notifications").doc(uid).collection("items").doc();
+      writePromises.push(ref.set({
+        title: notifTitle,
+        body: notifBody,
+        type: "reel",
+        reelId: snapshot.id,
+        senderId: reelData.authorId,
+        read: false,
+        timestamp: admin.firestore.FieldValue.serverTimestamp(),
+      }));
+    });
+
+    const allTokens: string[] = [];
+    for (let i = 0; i < recipients.length; i += 10) {
+      const batch = recipients.slice(i, i + 10);
+      const usersSnap = await admin.firestore().collection("users").where(admin.firestore.FieldPath.documentId(), "in", batch).get();
+      usersSnap.forEach((u) => {
+        const t = u.data()?.fcmToken;
+        if (t) {
+          allTokens.push(t);
+        }
+      });
+    }
+
+    const sendPromises: Array<Promise<unknown>> = [];
+    for (let i = 0; i < allTokens.length; i += 500) {
+      const tokensBatch = allTokens.slice(i, i + 500);
+      if (tokensBatch.length === 0) {
+        continue;
+      }
+      const message: admin.messaging.MulticastMessage = {
+        tokens: tokensBatch,
+        notification: {
+          title: notifTitle,
+          body: notifBody,
+        },
+        android: androidConfig,
+        data: {type: "reel", reelId: snapshot.id, actionUrl: `app://reel/${snapshot.id}`},
+      };
+      sendPromises.push(admin.messaging().sendEachForMulticast(message));
+    }
+
+    await Promise.all(writePromises);
+    if (sendPromises.length === 0) {
+      return null;
+    }
+    return Promise.all(sendPromises);
+  });

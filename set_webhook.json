@@ -1,0 +1,4 @@
+{
+  "url": "https://us-central1-royaldoor86-e6489.cloudfunctions.net/telegramBotHandler",
+  "allowed_updates": ["message", "callback_query", "message_reaction", "message_reaction_count"]
+}

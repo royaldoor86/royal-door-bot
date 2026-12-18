@@ -11,6 +11,7 @@ import '../models/reel_model.dart';
 import '../models/chat_model.dart';
 import 'notifications_service.dart';
 import 'content_moderation_service.dart';
+import '../utils/social_text_parser.dart';
 import '../models/privacy_model.dart';
 import 'storage_service.dart';
 
@@ -292,7 +293,6 @@ class FirestoreService {
   static Future<void> earnProfileCompleteXP() =>
       _awardXP(source: 'profile_complete');
 
-
   // --- المستخدمون ---
   Future<UserModel?> getUserByRoyalId(String royalId) async {
     final normalizedId = royalId.trim();
@@ -304,7 +304,9 @@ class FirestoreService {
         .httpsCallable('searchUserByRoyalId')
         .call({'query': normalizedId});
     final response = result.data;
-    if (response is! Map || response['uid'] is! String || response['profile'] is! Map) {
+    if (response is! Map ||
+        response['uid'] is! String ||
+        response['profile'] is! Map) {
       return null;
     }
 
@@ -329,7 +331,8 @@ class FirestoreService {
         .httpsCallable('getPublicUserProfiles');
     final result = <String, UserModel>{};
     for (var i = 0; i < unique.length; i += 50) {
-      final chunk = unique.sublist(i, i + 50 > unique.length ? unique.length : i + 50);
+      final chunk =
+          unique.sublist(i, i + 50 > unique.length ? unique.length : i + 50);
       final response = await callable.call({'uids': chunk});
       final data = response.data;
       if (data is! Map || data['profiles'] is! Map) continue;
@@ -354,7 +357,9 @@ class FirestoreService {
     }
     final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
         .httpsCallable('getPublicUserProfiles')
-        .call({'uids': [trimmed]});
+        .call({
+      'uids': [trimmed]
+    });
     final data = result.data;
     if (data is! Map || data['profiles'] is! Map) return null;
     final profile = (data['profiles'] as Map)[trimmed];
@@ -390,7 +395,9 @@ class FirestoreService {
     }
     final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
         .httpsCallable('getPublicUserProfiles')
-        .call({'uids': [trimmed]});
+        .call({
+      'uids': [trimmed]
+    });
     final data = result.data;
     if (data is! Map || data['profiles'] is! Map) return null;
     final profile = (data['profiles'] as Map)[trimmed];
@@ -440,6 +447,17 @@ class FirestoreService {
         .set(data, SetOptions(merge: true));
   }
 
+  /// تحديث قائمة الشركاء المقربين المعروضة علناً في البروفايل
+  Future<void> updateUserPartners(String uid, List<String> partnerIds) async {
+    if (!_isValidId(uid)) return;
+    final cleaned = partnerIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty && id != uid)
+        .toSet()
+        .toList();
+    await updateSingleField(uid, 'partners', cleaned);
+  }
+
   Future<void> updateSingleField(
       String uid, String field, dynamic value) async {
     if (!_isValidId(uid)) return;
@@ -483,7 +501,8 @@ class FirestoreService {
             .toList());
   }
 
-  Stream<List<MessageModel>> streamMessages(String roomId, {int limit = 20, String? userId}) {
+  Stream<List<MessageModel>> streamMessages(String roomId,
+      {int limit = 20, String? userId}) {
     if (!_isValidId(roomId)) return Stream.value([]);
     return _db
         .collection('chatRooms')
@@ -493,8 +512,8 @@ class FirestoreService {
         .limit(limit)
         .snapshots()
         .map((snapshot) => snapshot.docs
-            .map((doc) => MessageModel.fromMap(doc.data(), doc.id))
-            .where((msg) {
+                .map((doc) => MessageModel.fromMap(doc.data(), doc.id))
+                .where((msg) {
               // إخفاء الرسائل المنتهية (الرسائل المختفية)
               final exp = msg.expiresAt;
               if (exp != null && exp.isBefore(DateTime.now())) return false;
@@ -503,8 +522,7 @@ class FirestoreService {
                 return !msg.deletedFor!.contains(userId);
               }
               return true;
-            })
-            .toList());
+            }).toList());
   }
 
   // --- تحسينات المحادثات العالمية ---
@@ -551,9 +569,7 @@ class FirestoreService {
 
   Future<void> refundChatMediaPoints(String userId, int cost) async {
     // الاسترداد يتم في السيرفر — يطابق أحدث شحنة غير مستردة
-    await FirebaseFunctions.instance
-        .httpsCallable('refundChatMedia')
-        .call({});
+    await FirebaseFunctions.instance.httpsCallable('refundChatMedia').call({});
   }
 
   Future<bool> claimRoyalLevelReward(String userId, int level) async {
@@ -592,8 +608,8 @@ class FirestoreService {
       videoUrl: data['videoUrl'],
       audioUrl: data['audioUrl'],
       location: data['location'] != null
-          ? (data['location'] as Map).map<String, double>(
-            (key, value) => MapEntry(key.toString(), (value as num).toDouble()))
+          ? (data['location'] as Map).map<String, double>((key, value) =>
+              MapEntry(key.toString(), (value as num).toDouble()))
           : null,
       contactData: data['contactData'],
       timestamp: DateTime.now(),
@@ -793,6 +809,22 @@ class FirestoreService {
   }
 
   Future<void> sendFriendRequest(String senderId, String receiverId) async {
+    // منع تكرار الطلبات لنفس الثنائية (كان .add() ينشئ وثائق مكررة
+    // فتختل أعداد الأصدقاء)
+    final existing = await _db
+        .collection('friendRequests')
+        .where('senderId', isEqualTo: senderId)
+        .where('receiverId', isEqualTo: receiverId)
+        .get();
+    final reverse = await _db
+        .collection('friendRequests')
+        .where('senderId', isEqualTo: receiverId)
+        .where('receiverId', isEqualTo: senderId)
+        .get();
+    final hasActive = [...existing.docs, ...reverse.docs].any((d) =>
+        d.data()['status'] != 'rejected' && d.data()['status'] != 'cancelled');
+    if (hasActive) return;
+
     await _db.collection('friendRequests').add({
       'senderId': senderId,
       'receiverId': receiverId,
@@ -809,12 +841,14 @@ class FirestoreService {
     try {
       // التحقق من صحة المعرفات
       if (requestId.isEmpty || senderId.isEmpty || receiverId.isEmpty) {
-        debugPrint('Invalid IDs provided: requestId=$requestId, senderId=$senderId, receiverId=$receiverId');
+        debugPrint(
+            'Invalid IDs provided: requestId=$requestId, senderId=$senderId, receiverId=$receiverId');
         throw Exception('Invalid IDs provided');
       }
 
       // التحقق من وجود طلب الصداقة
-      final requestDoc = await _db.collection('friendRequests').doc(requestId).get();
+      final requestDoc =
+          await _db.collection('friendRequests').doc(requestId).get();
       if (!requestDoc.exists) {
         debugPrint('Friend request not found: $requestId');
         throw Exception('Friend request not found');
@@ -822,18 +856,20 @@ class FirestoreService {
 
       final requestData = requestDoc.data() as Map<String, dynamic>;
       debugPrint('Friend request data: $requestData');
-      
+
       if (requestData['status'] != 'pending') {
-        debugPrint('Friend request is not pending, status: ${requestData['status']}');
+        debugPrint(
+            'Friend request is not pending, status: ${requestData['status']}');
         throw Exception('Friend request is not pending');
       }
 
       // التحقق من أن الـ senderId و receiverId في الطلب يطابقون المعاملات
       final actualSenderId = requestData['senderId'];
       final actualReceiverId = requestData['receiverId'];
-      
+
       if (actualSenderId != senderId || actualReceiverId != receiverId) {
-        debugPrint('ID mismatch: expected sender=$actualSenderId, receiver=$actualReceiverId, got sender=$senderId, receiver=$receiverId');
+        debugPrint(
+            'ID mismatch: expected sender=$actualSenderId, receiver=$actualReceiverId, got sender=$senderId, receiver=$receiverId');
         // استخدام المعرفات الفعلية من الطلب
         senderId = actualSenderId;
         receiverId = actualReceiverId;
@@ -849,8 +885,9 @@ class FirestoreService {
         'friends': FieldValue.arrayUnion([senderId])
       });
       await batch.commit();
-      
-      debugPrint('Friend request accepted successfully: $requestId, sender=$senderId, receiver=$receiverId');
+
+      debugPrint(
+          'Friend request accepted successfully: $requestId, sender=$senderId, receiver=$receiverId');
     } catch (e) {
       debugPrint('Error accepting friend request: $e');
       rethrow;
@@ -867,7 +904,7 @@ class FirestoreService {
           .collection('friendRequests')
           .doc(requestId)
           .update({'status': 'rejected'});
-      
+
       debugPrint('Friend request rejected successfully: $requestId');
     } catch (e) {
       debugPrint('Error rejecting friend request: $e');
@@ -947,13 +984,15 @@ class FirestoreService {
     }
   }
 
-
   Future<void> toggleFollow(String currentUid, String targetUid) async {
+    if (currentUid == targetUid) return;
     final targetRef = _db.collection('users').doc(targetUid);
     final currentRef = _db.collection('users').doc(currentUid);
-    final doc = await targetRef.get();
-    List followers = List.from(doc.data()?['followers'] ?? []);
-    if (followers.contains(currentUid)) {
+    // قراءة وثيقة الهدف مقيّدة بالقواعد — نعتمد على حقل following في وثيقة
+    // المستخدم نفسه لمعرفة حالة المتابعة ثم نزامن الوثيقتين
+    final selfDoc = await currentRef.get();
+    final following = List<String>.from(selfDoc.data()?['following'] ?? []);
+    if (following.contains(targetUid)) {
       await targetRef.update({
         'followers': FieldValue.arrayRemove([currentUid])
       });
@@ -1037,7 +1076,8 @@ class FirestoreService {
       'level': 1,
       'exp': 0,
       'micMode': micMode,
-      'requireMicApproval': true, // تفعيل طلب الموافقة افتراضياً لضمان الاحترافية
+      'requireMicApproval':
+          true, // تفعيل طلب الموافقة افتراضياً لضمان الاحترافية
       'muteChat': false,
       'mutePublic': false,
       'adminOnlyMic': false,
@@ -1143,9 +1183,108 @@ class FirestoreService {
           'عذراً، يحتوي منشورك على كلمات تخالف قوانين رويال دور الملكية 🛡️');
     }
 
-    await _db.collection('posts').add(post.toMap());
+    final map = post.toMap();
+    map['hashtags'] = extractHashtags(post.content);
+    final docRef = await _db.collection('posts').add(map);
+
+    // إشعارات المنشن — بدون انتظار المستخدمين
+    unawaited(_notifyMentions(
+      text: post.content,
+      senderId: post.authorId,
+      senderName: post.authorName,
+      type: 'post',
+      targetId: docRef.id,
+      postId: docRef.id,
+      targetType: 'post',
+      excerpt: post.content,
+    ));
 
     // إشعار نشر اليوميات سيتم عبر Cloud Function بعد حفظ المنشور
+  }
+
+  /// إرسال إشعارات المنشن (@) للمستخدمين المُشار إليهم — بدون انتظار
+  Future<void> _notifyMentions({
+    required String text,
+    required String senderId,
+    required String senderName,
+    required String type,
+    required String targetId,
+    required String excerpt,
+    String? targetType,
+    String? postId,
+    String? reelId,
+    String? storyId,
+    String? commentId,
+  }) async {
+    try {
+      final tokens = extractMentions(text);
+      if (tokens.isEmpty) return;
+
+      // حل الرموز عبر Cloud Function — مجموعة users غير مقروءة للعموم
+      final resolved = <String, String>{}; // uid -> display token
+      try {
+        final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
+            .httpsCallable('resolveSocialMentions')
+            .call({'tokens': tokens});
+        final data = result.data;
+        if (data is Map && data['resolved'] is Map) {
+          for (final entry in (data['resolved'] as Map).entries) {
+            final info = entry.value;
+            if (info is Map && info['uid'] != null) {
+              final uid = info['uid'].toString();
+              if (uid != senderId) resolved[uid] = entry.key.toString();
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('resolveSocialMentions error: $e');
+        return;
+      }
+      if (resolved.isEmpty) return;
+
+      String senderPic = '';
+      try {
+        final u = await getPublicUserProfile(senderId);
+        senderPic = u?.profilePic ?? '';
+      } catch (_) {}
+
+      final short = excerpt.length > 60 ? '${excerpt.substring(0, 60)}…' : excerpt;
+      final contextLabel = switch (type) {
+        'post' => 'منشور',
+        'reel' => 'ريلز',
+        'reel_comment' => 'تعليق على ريلز',
+        'comment' => 'تعليق على منشور',
+        'story' => 'قصة',
+        'story_reply' => 'رد على قصة',
+        _ => 'محتوى',
+      };
+
+      final batch = _db.batch();
+      for (final entry in resolved.entries) {
+        final itemRef =
+            _db.collection('notifications').doc(entry.key).collection('items').doc();
+        batch.set(itemRef, {
+          'type': 'mention',
+          'title': 'تم الإشارة إليك 👑',
+          'body': '$senderName أشار إليك في $contextLabel: "$short"',
+          'message': '$senderName أشار إليك في $contextLabel',
+          'senderId': senderId,
+          'senderName': senderName,
+          'senderPic': senderPic,
+          'targetType': targetType,
+          'targetId': targetId,
+          if (postId != null) 'postId': postId,
+          if (reelId != null) 'reelId': reelId,
+          if (storyId != null) 'storyId': storyId,
+          if (commentId != null) 'commentId': commentId,
+          'read': false,
+          'timestamp': FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    } catch (e) {
+      debugPrint('Mention notify error: $e');
+    }
   }
 
   Future<void> toggleLike(String postId, String userId) async {
@@ -1174,7 +1313,10 @@ class FirestoreService {
       _db.collection('posts').doc(postId).delete();
 
   Future<void> updatePostContent(String postId, String content) =>
-      _db.collection('posts').doc(postId).update({'content': content});
+      _db.collection('posts').doc(postId).update({
+        'content': content,
+        'hashtags': extractHashtags(content),
+      });
 
   Future<void> updatePost(String postId, Map<String, dynamic> data) =>
       _db.collection('posts').doc(postId).update(data);
@@ -1193,7 +1335,11 @@ class FirestoreService {
   Future<void> addPostComment(
       String postId, String userId, String name, String pic, String text,
       {String? parentId, String? replyToName}) async {
-    await _db.collection('posts').doc(postId).collection('comments').add({
+    final commentRef = await _db
+        .collection('posts')
+        .doc(postId)
+        .collection('comments')
+        .add({
       'userId': userId,
       'userName': name,
       'userPic': pic,
@@ -1202,6 +1348,7 @@ class FirestoreService {
       'parentId': parentId,
       'replyToName': replyToName,
       'likes': [],
+      'hashtags': extractHashtags(text),
     });
 
     // زيادة عداد التعليقات في المنشور
@@ -1209,6 +1356,19 @@ class FirestoreService {
         .collection('posts')
         .doc(postId)
         .update({'commentCount': FieldValue.increment(1)});
+
+    // إشعار منشن على التعليق — بدون انتظار
+    unawaited(_notifyMentions(
+      text: text,
+      senderId: userId,
+      senderName: name,
+      type: 'comment',
+      targetId: postId,
+      postId: postId,
+      targetType: 'post',
+      commentId: commentRef.id,
+      excerpt: text,
+    ));
   }
 
   Future<void> editPostComment(String postId, String commentId, String text) =>
@@ -1262,9 +1422,11 @@ class FirestoreService {
         .handleError((error) {
       _handleError("streamStories", error);
     }).map((snap) {
-      final list = snap.docs
-          .map((doc) => StoryModel.fromMap(doc.data(), doc.id))
-          .toList();
+      final list = snap.docs.map((doc) {
+        final story = StoryModel.fromMap(doc.data(), doc.id);
+        return story.copyWith(
+            viewers: _visibleViewers(story.viewers, story.userId));
+      }).toList();
       // ترتيب القصص برمجياً لتجنب الحاجة لـ Index مركب
       list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return list;
@@ -1288,7 +1450,7 @@ class FirestoreService {
   }) async {
     try {
       debugPrint('📝 Adding story for user: $userId');
-      
+
       final storyData = {
         'userId': userId,
         'userName': userName,
@@ -1298,8 +1460,8 @@ class FirestoreService {
         'imageStoragePath': imageStoragePath,
         'videoStoragePath': videoStoragePath,
         'createdAt': FieldValue.serverTimestamp(),
-        'expiresAt': Timestamp.fromDate(
-            DateTime.now().add(const Duration(hours: 24))),
+        'expiresAt':
+            Timestamp.fromDate(DateTime.now().add(const Duration(hours: 24))),
         'privacy': 'public',
         'viewers': <String>[],
         'likes': <String>[],
@@ -1329,6 +1491,15 @@ class FirestoreService {
         storyData['storyFilter'] = storyFilter;
       }
 
+      // الهاشتاقات من نص القصة أو المنشور المشترك
+      final storyHashtags = <String>{
+        ...extractHashtags(storyText ?? ''),
+        ...extractHashtags(postContent ?? ''),
+      }.toList();
+      if (storyHashtags.isNotEmpty) {
+        storyData['hashtags'] = storyHashtags;
+      }
+
       // التحقق من وجود محتوى على الأقل
       if (imageUrl == null && videoUrl == null && storyText == null) {
         throw Exception('Story must have at least image, video, or text');
@@ -1336,6 +1507,18 @@ class FirestoreService {
 
       final docRef = await _db.collection('stories').add(storyData);
       debugPrint('✅ Story added successfully with ID: ${docRef.id}');
+
+      // إشعارات المنشن على نص القصة — بدون انتظار
+      unawaited(_notifyMentions(
+        text: '${storyText ?? ''} ${postContent ?? ''}',
+        senderId: userId,
+        senderName: userName,
+        type: 'story',
+        targetId: docRef.id,
+        storyId: docRef.id,
+        targetType: 'story',
+        excerpt: storyText ?? postContent ?? '',
+      ));
 
       // إشعار نشر القصة سيتم عبر Cloud Function بعد حفظ المستند
     } catch (e) {
@@ -1383,19 +1566,34 @@ class FirestoreService {
         .snapshots()
         .map((snap) => snap.docs.map((doc) {
               final data = doc.data();
-              return StoryModel.fromMap(data, doc.id);
+              final story = StoryModel.fromMap(data, doc.id);
+              return story.copyWith(
+                  viewers: _visibleViewers(story.viewers, story.userId));
             }).toList());
   }
 
   Future<void> addStoryReply(String storyId, String userId, String name,
-          String pic, String text) =>
-      _db.collection('stories').doc(storyId).collection('replies').add({
-        'userId': userId,
-        'userName': name,
-        'userPic': pic,
-        'text': text,
-        'createdAt': FieldValue.serverTimestamp()
-      });
+      String pic, String text) async {
+    await _db.collection('stories').doc(storyId).collection('replies').add({
+      'userId': userId,
+      'userName': name,
+      'userPic': pic,
+      'text': text,
+      'hashtags': extractHashtags(text),
+      'createdAt': FieldValue.serverTimestamp()
+    });
+
+    unawaited(_notifyMentions(
+      text: text,
+      senderId: userId,
+      senderName: name,
+      type: 'story_reply',
+      targetId: storyId,
+      storyId: storyId,
+      targetType: 'story',
+      excerpt: text,
+    ));
+  }
 
   Future<void> deleteStory(String storyId) async {
     try {
@@ -1465,7 +1663,8 @@ class FirestoreService {
   }
 
   Future<void> recordProfileVisit(String viewerUid, String targetUid) async {
-    if (!_isValidId(targetUid)) return;
+    if (!_isValidId(targetUid) || !_isValidId(viewerUid)) return;
+    if (viewerUid == targetUid) return;
     await _db
         .collection('users')
         .doc(targetUid)
@@ -1475,16 +1674,32 @@ class FirestoreService {
   }
 
   Future<void> toggleProfileLike(String visitorId, String targetUid) async {
-    final ref = _db.collection('users').doc(targetUid);
-    final doc = await ref.get();
-    List likes = List.from(doc.data()?['profileLikes'] ?? []);
-    if (likes.contains(visitorId)) {
-      await ref.update({
+    if (!_isValidId(visitorId) ||
+        !_isValidId(targetUid) ||
+        visitorId == targetUid) {
+      return;
+    }
+    final targetRef = _db.collection('users').doc(targetUid);
+    final selfRef = _db.collection('users').doc(visitorId);
+
+    // قراءة وثائق المستخدمين الآخرين مقيّدة بالقواعد — نقرأ حالة الإعجاب
+    // من حقل likedProfiles في وثيقة الزائر نفسه ثم نعدّل مصفوفة الهدف فقط
+    final selfDoc = await selfRef.get();
+    final liked = List<String>.from(selfDoc.data()?['likedProfiles'] ?? []);
+
+    if (liked.contains(targetUid)) {
+      await targetRef.update({
         'profileLikes': FieldValue.arrayRemove([visitorId])
       });
+      await selfRef.update({
+        'likedProfiles': FieldValue.arrayRemove([targetUid])
+      });
     } else {
-      await ref.update({
+      await targetRef.update({
         'profileLikes': FieldValue.arrayUnion([visitorId])
+      });
+      await selfRef.update({
+        'likedProfiles': FieldValue.arrayUnion([targetUid])
       });
       // مكافأة الإعجاب بالبروفايل
       await _rewardSocialAction(
@@ -1505,6 +1720,7 @@ class FirestoreService {
       final twentyFourHoursAgo = now.subtract(const Duration(hours: 24));
 
       for (var d in snap.docs) {
+        if (d.id == uid) continue; // تجاهل الزيارات الذاتية القديمة
         final data = d.data();
         final timestamp = data['timestamp'] as Timestamp?;
 
@@ -1544,11 +1760,8 @@ class FirestoreService {
   }
 
   Stream<List<UserModel>> streamUsersFromList(List<String> uids) {
-    final unique = uids
-        .map((u) => u.trim())
-        .where((u) => u.isNotEmpty)
-        .toSet()
-        .toList();
+    final unique =
+        uids.map((u) => u.trim()).where((u) => u.isNotEmpty).toSet().toList();
     if (unique.isEmpty) return Stream.value([]);
     return Stream.fromFuture(getPublicUserProfiles(unique))
         .map((profiles) => profiles.values.toList());
@@ -1595,6 +1808,14 @@ class FirestoreService {
     await userRef.update({'following_rooms': followingRooms});
   }
 
+  /// قوائم المشاهدين خاصة بالمالك فقط — لغيره نُبقي معرّفه فقط إن وُجد
+  /// (للحفاظ على حالة "شوهدت" في واجهة القصص)
+  List<String> _visibleViewers(List<String> viewers, String ownerId) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || ownerId == uid) return viewers;
+    return viewers.contains(uid) ? [uid] : const [];
+  }
+
   // --- الريلز المنفصلة عن اليوميات ---
   Stream<List<ReelModel>> streamReels({String? authorId}) {
     Query<Map<String, dynamic>> query = _db.collection('reels');
@@ -1606,7 +1827,11 @@ class FirestoreService {
       debugPrint('Error streaming reels: $error');
     }).map((snapshot) {
       final reels = snapshot.docs
-          .map((doc) => ReelModel.fromMap(doc.data(), doc.id))
+          .map((doc) {
+            final reel = ReelModel.fromMap(doc.data(), doc.id);
+            return reel.copyWith(
+                viewers: _visibleViewers(reel.viewers, reel.authorId));
+          })
           .where((reel) => reel.privacy == PrivacyLevel.public)
           .toList();
       reels.sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -1621,13 +1846,29 @@ class FirestoreService {
         .where('authorId', isEqualTo: userId)
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) => ReelModel.fromMap(doc.data(), doc.id))
-            .toList());
+        .map((snapshot) => snapshot.docs.map((doc) {
+              final reel = ReelModel.fromMap(doc.data(), doc.id);
+              return reel.copyWith(
+                  viewers: _visibleViewers(reel.viewers, reel.authorId));
+            }).toList());
   }
 
   Future<String> addReel(ReelModel reel) async {
-    final ref = await _db.collection('reels').add(reel.toMap());
+    final map = reel.toMap();
+    map['hashtags'] = extractHashtags(reel.caption);
+    final ref = await _db.collection('reels').add(map);
+
+    // إشعارات المنشن على كابشن الريلز — بدون انتظار
+    unawaited(_notifyMentions(
+      text: reel.caption,
+      senderId: reel.authorId,
+      senderName: reel.authorName,
+      type: 'reel',
+      targetId: ref.id,
+      reelId: ref.id,
+      targetType: 'reel',
+      excerpt: reel.caption,
+    ));
     return ref.id;
   }
 
@@ -1635,20 +1876,16 @@ class FirestoreService {
     if (reelId.isEmpty) return null;
     final doc = await _db.collection('reels').doc(reelId).get();
     if (!doc.exists) return null;
-    return ReelModel.fromMap(doc.data()!, doc.id);
+    final reel = ReelModel.fromMap(doc.data()!, doc.id);
+    return reel.copyWith(
+        viewers: _visibleViewers(reel.viewers, reel.authorId));
   }
 
   Future<void> toggleReelLike(String reelId, String userId) async {
     if (reelId.isEmpty || userId.isEmpty) return;
     final ref = _db.collection('reels').doc(reelId);
-    
-    // الحصول على بيانات الريلز قبل التعديل
-    final reelDoc = await ref.get();
-    final reelData = reelDoc.data();
-    final reelAuthorId = reelData?['authorId'] as String?;
-    final currentLikes = List<String>.from(reelData?['likes'] ?? const []);
-    final isLiked = currentLikes.contains(userId);
-    
+
+    // الإشعار يُرسَل من Cloud Function (sendReelLikeNotification)
     await _db.runTransaction((transaction) async {
       final snapshot = await transaction.get(ref);
       if (!snapshot.exists) return;
@@ -1659,28 +1896,6 @@ class FirestoreService {
             : FieldValue.arrayUnion([userId]),
       });
     });
-    
-    // إرسال إشعار لصاحب الريلز إذا لم يكن هو من أعجب ولم يكن معجباً من قبل
-    if (reelAuthorId != null && reelAuthorId != userId && !isLiked) {
-      // الحصول على بيانات المستخدم الذي أعجب
-      final userDoc = await _db.collection('users').doc(userId).get();
-      final userData = userDoc.data();
-      final likerName = userData?['name'] as String? ?? 'مستخدم';
-      final reelCaption = reelData?['caption'] as String? ?? '';
-      
-      await _db.collection('notifications').doc(reelAuthorId).collection('items').add({
-        'title': 'إعجاب جديد على ريلزك',
-        'message': '$likerName أعجب بريلزك${reelCaption.isNotEmpty ? ': "${reelCaption.length > 50 ? reelCaption.substring(0, 50) : reelCaption}..."' : ''}',
-        'type': 'like',
-        'data': {
-          'reelId': reelId,
-          'likerId': userId,
-          'likerName': likerName,
-        },
-        'timestamp': FieldValue.serverTimestamp(),
-        'read': false,
-      });
-    }
   }
 
   Future<void> toggleReelSave(String reelId, String userId) async {
@@ -1689,7 +1904,8 @@ class FirestoreService {
     await _db.runTransaction((transaction) async {
       final snapshot = await transaction.get(ref);
       if (!snapshot.exists) return;
-      final savedBy = List<String>.from(snapshot.data()?['savedBy'] ?? const []);
+      final savedBy =
+          List<String>.from(snapshot.data()?['savedBy'] ?? const []);
       transaction.update(ref, {
         'savedBy': savedBy.contains(userId)
             ? FieldValue.arrayRemove([userId])
@@ -1720,21 +1936,21 @@ class FirestoreService {
         .collection('comments')
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) => {...doc.data(), 'id': doc.id})
-            .toList());
+        .map((snapshot) =>
+            snapshot.docs.map((doc) => {...doc.data(), 'id': doc.id}).toList());
   }
 
-  Future<void> addReelComment(String reelId, String userId, String name,
-      String pic, String text, {String? parentId, String? replyToName}) async {
+  Future<void> addReelComment(
+      String reelId, String userId, String name, String pic, String text,
+      {String? parentId, String? replyToName}) async {
     if (reelId.isEmpty || userId.isEmpty || text.trim().isEmpty) return;
-    
-    // الحصول على بيانات الريلز لإرسال إشعار للمالك
-    final reelDoc = await _db.collection('reels').doc(reelId).get();
-    final reelData = reelDoc.data();
-    final reelAuthorId = reelData?['authorId'] as String?;
-    
-    await _db.collection('reels').doc(reelId).collection('comments').add({
+
+    // الإشعار يُرسَل من Cloud Function (sendReelCommentNotification)
+    final commentRef = await _db
+        .collection('reels')
+        .doc(reelId)
+        .collection('comments')
+        .add({
       'userId': userId,
       'userName': name,
       'userPic': pic,
@@ -1743,27 +1959,24 @@ class FirestoreService {
       'parentId': parentId,
       'replyToName': replyToName,
       'likes': <String>[],
+      'hashtags': extractHashtags(text),
     });
     await _db.collection('reels').doc(reelId).update({
       'commentCount': FieldValue.increment(1),
     });
-    
-    // إرسال إشعار لصاحب الريلز إذا لم يكن هو من علق
-    if (reelAuthorId != null && reelAuthorId != userId) {
-      final truncatedText = text.length > 50 ? text.substring(0, 50) : text;
-      await _db.collection('notifications').doc(reelAuthorId).collection('items').add({
-        'title': 'تعليق جديد على ريلزك',
-        'message': '$name علق على ريلزك: "$truncatedText..."',
-        'type': 'comment',
-        'data': {
-          'reelId': reelId,
-          'commentAuthorId': userId,
-          'commentAuthorName': name,
-        },
-        'timestamp': FieldValue.serverTimestamp(),
-        'read': false,
-      });
-    }
+
+    // إشعارات المنشن على تعليق الريلز — بدون انتظار
+    unawaited(_notifyMentions(
+      text: text,
+      senderId: userId,
+      senderName: name,
+      type: 'reel_comment',
+      targetId: reelId,
+      reelId: reelId,
+      targetType: 'reel',
+      commentId: commentRef.id,
+      excerpt: text,
+    ));
   }
 
   Future<void> toggleReelCommentLike(
@@ -1776,10 +1989,7 @@ class FirestoreService {
         .doc(commentId);
     final doc = await ref.get();
     List likes = List.from(doc.data()?['likes'] ?? []);
-    final commentData = doc.data();
-    final commentAuthorId = commentData?['userId'] as String?;
-    final commentAuthorName = commentData?['userName'] as String?;
-    
+
     likes.contains(userId)
         ? await ref.update({
             'likes': FieldValue.arrayRemove([userId])
@@ -1787,28 +1997,6 @@ class FirestoreService {
         : await ref.update({
             'likes': FieldValue.arrayUnion([userId])
           });
-    
-    // إرسال إشعار لصاحب التعليق إذا لم يكن هو من أعجب
-    if (commentAuthorId != null && commentAuthorId != userId && !likes.contains(userId)) {
-      // الحصول على بيانات المستخدم الذي أعجب
-      final userDoc = await _db.collection('users').doc(userId).get();
-      final userData = userDoc.data();
-      final likerName = userData?['name'] as String? ?? 'مستخدم';
-      
-      await _db.collection('notifications').doc(commentAuthorId).collection('items').add({
-        'title': 'إعجاب جديد على تعليقك',
-        'message': '$likerName أعجب بتعليقك على ريلز',
-        'type': 'like',
-        'data': {
-          'reelId': reelId,
-          'commentId': commentId,
-          'likerId': userId,
-          'likerName': likerName,
-        },
-        'timestamp': FieldValue.serverTimestamp(),
-        'read': false,
-      });
-    }
   }
 
   Future<void> deleteReelComment(String reelId, String commentId) async {
@@ -1833,10 +2021,10 @@ class FirestoreService {
 
   Future<void> deleteReel(String reelId, String? storagePath) async {
     if (reelId.isEmpty) return;
-    
+
     // حذف من Firestore
     await _db.collection('reels').doc(reelId).delete();
-    
+
     // حذف الفيديو من Storage إذا كان هناك مسار
     if (storagePath != null && storagePath.isNotEmpty) {
       try {

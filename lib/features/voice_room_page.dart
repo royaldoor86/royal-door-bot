@@ -1,7 +1,8 @@
 import '../widgets/online_users_sheet.dart'; // تأكد من صحة المسار
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
-import 'profile/user_profile_page.dart';
+import '../models/user_model.dart';
+import 'profile/user_details_view_page.dart';
 import 'rooms/widgets/announced_room_info_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -29,10 +30,12 @@ import 'rooms/widgets/games/voting_game.dart';
 import 'rooms/widgets/games/lucky_draw_game.dart';
 import 'rooms/widgets/games/crocodile_game.dart';
 import 'rooms/widgets/mic_queue_sheet.dart';
+import 'rooms/widgets/royal_watch_player.dart';
 import '../widgets/web_banner_ad.dart';
 import '../widgets/royal_frame_widget.dart';
 import '../widgets/mic_frame_widget.dart';
 import '../services/royal_privilege_service.dart';
+import '../services/royal_watch_service.dart';
 
 import 'rooms/widgets/moderation/silence_user_sheet.dart';
 import 'rooms/widgets/moderation/ban_user_sheet.dart';
@@ -75,7 +78,10 @@ class VoiceRoomPage extends StatefulWidget {
 }
 
 class _VoiceRoomPageState extends State<VoiceRoomPage>
-    with TickerProviderStateMixin, WidgetsBindingObserver, AutomaticKeepAliveClientMixin {
+    with
+        TickerProviderStateMixin,
+        WidgetsBindingObserver,
+        AutomaticKeepAliveClientMixin {
   final FirestoreService _firestoreService = FirestoreService();
   late String _roomName;
   bool _showEntryBanner = false;
@@ -90,6 +96,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   final AudioPlayer _eventAudioPlayer = AudioPlayer();
 
   bool _isMuted = false;
+  bool _showRoomMessages = true;
   bool _isMicMuted = false;
   bool _noiseReduction = false;
   bool _eyeComfort = false;
@@ -156,6 +163,13 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   late VoiceRoomMicLogic _micLogic;
   late VoiceRoomBattleLogic _battleLogic;
   late VoiceRoomGiftLogic _giftLogic;
+  late final RoyalWatchService _watchService;
+  bool _watchExpanded = false;
+  bool _watchVisible = false;
+  bool _watchHidden = false;
+  bool _isRoyalWatchPurchased = false;
+  Offset? _watchMiniOffset;
+  String? _lastWatchVideoId;
 
   Widget _buildAutoScaleText(String text, TextStyle style,
       {double maxFontSize = 16, double minFontSize = 10}) {
@@ -305,16 +319,24 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
 
     _giftLogic = VoiceRoomGiftLogic(roomId: widget.roomId, context: context);
 
+    _watchService = RoyalWatchService(
+      roomId: widget.roomId,
+      userId: _currentUserId,
+      userName: _auth.currentUser?.displayName ?? 'مستخدم',
+    );
+    _watchService.addListener(_onWatchServiceChanged);
+    _syncRoyalWatchPermissions();
+
     // التحقق من المصادقة قبل تهيئة Agora
     _checkAuthenticationAndInit();
-    
+
     // تحميل مسبق للهدايا لتسريع العرض
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         PreloadService().init(context);
       }
     });
-    
+
     _loadUserVoiceSettings(); // إضافة تحميل إعدادات المستخدم
     _loadActiveVehicle().then((_) async {
       await _updatePresence(true);
@@ -336,6 +358,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     _micXpTimer = Timer.periodic(const Duration(hours: 1), (_) {
       if (mounted && _mySeat != null && !_isMicMuted) {
         FirestoreService.earnMicChatXP(widget.roomId);
+        _addRoomContribution(5);
       }
     });
 
@@ -421,11 +444,11 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       debugPrint('✅ User authenticated successfully');
       _initAgora();
 
-    if (kIsWeb) {
-      _agoraService.audioBlockedStream.listen((blocked) {
-        if (mounted) setState(() => _audioBlockedByBrowser = blocked);
-      });
-    }
+      if (kIsWeb) {
+        _agoraService.audioBlockedStream.listen((blocked) {
+          if (mounted) setState(() => _audioBlockedByBrowser = blocked);
+        });
+      }
     } catch (e) {
       debugPrint('❌ Authentication refresh failed: $e');
       if (mounted) {
@@ -496,7 +519,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
               .doc(_currentUserId)
               .get();
           if (!currentSnap.exists && mounted) {
-            _performForcedExit(reason: 'لقد تم طردك من الغرفة من قبل الإدارة 🛡️');
+            _performForcedExit(
+                reason: 'لقد تم طردك من الغرفة من قبل الإدارة 🛡️');
           }
         });
       }
@@ -667,7 +691,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
             borderRadius: BorderRadius.circular(20),
             side: const BorderSide(color: Colors.redAccent, width: 1.5)),
         title: const Text('طلب المايك مرفوض 🚫',
-            style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
+            style:
+                TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
             textAlign: TextAlign.center),
         content: const Text(
           'عذراً، لقد تم رفض طلبك للصعود على المايك من قبل الإدارة. هل تود البقاء كمستمع أم مغادرة الغرفة؟',
@@ -681,15 +706,19 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
               Navigator.pop(context);
               _performForcedExit();
             },
-            child: const Text('مغادرة الغرفة', style: TextStyle(color: Colors.redAccent)),
+            child: const Text('مغادرة الغرفة',
+                style: TextStyle(color: Colors.redAccent)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.royalGold,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
             ),
             onPressed: () => Navigator.pop(context),
-            child: const Text('البقاء كمستمع', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+            child: const Text('البقاء كمستمع',
+                style: TextStyle(
+                    color: Colors.black, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -814,7 +843,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
         duration: const Duration(seconds: 3),
         content: Row(
           children: [
-            const Icon(Icons.notifications_active, color: Colors.white, size: 18),
+            const Icon(Icons.notifications_active,
+                color: Colors.white, size: 18),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -933,12 +963,14 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       final userDoc = await _db.collection('users').doc(_currentUserId).get();
       final udata = userDoc.data() ?? <String, dynamic>{};
       final String noble = udata['nobleLevel'] ?? 'N1';
-      final String name = _auth.currentUser?.displayName ?? 'مستخدم';
+      final String name =
+          udata['name'] ?? _auth.currentUser?.displayName ?? 'مستخدم';
 
       // امتيازات خفية: إخفاء الترتيب + الرجل الغامض
-      final int myRoyalLevel = (udata['userLevel'] ?? udata['level'] ?? 1) is num
-          ? ((udata['userLevel'] ?? udata['level']) as num).toInt()
-          : 1;
+      final int myRoyalLevel =
+          (udata['userLevel'] ?? udata['level'] ?? 1) is num
+              ? ((udata['userLevel'] ?? udata['level']) as num).toInt()
+              : 1;
       final myPrivilegeSettings =
           Map<String, dynamic>.from(udata['privilegeSettings'] as Map? ?? {});
       final myPrivileges = udata['privileges'] as List? ?? const [];
@@ -958,11 +990,14 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       await roomRef.collection('online_users').doc(_currentUserId).set({
         'uid': _currentUserId,
         'name': mysteryManFlag ? 'مستخدم غامض' : name,
+        'photoUrl': udata['profilePic'] ?? _auth.currentUser?.photoURL ?? '',
         'joinedAt': FieldValue.serverTimestamp(),
         'nobleLevel': noble,
+        'contributionPoints': 0,
         'hideRank': hideRankFlag,
         'mysteryMan': mysteryManFlag,
       });
+      _addRoomContribution(40);
       if (mounted) {
         final roomSnapshot = await roomRef.get();
         final roomData = roomSnapshot.data();
@@ -982,16 +1017,22 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
         }
 
         // عرض المركبة إذا كانت مفعلة، وإلا عرض الترحيب العادي
-        if (_activeVehicle != null && _activeVehicle!['enabled'] == true) {
-          _showVehicleEntry = true;
+        setState(() {
+          if (_activeVehicle != null && _activeVehicle!['enabled'] == true) {
+            _showVehicleEntry = true;
+          } else if (_roomNotificationPrefs.shouldShow('welcome')) {
+            _entryBannerText = welcomeMessage;
+            _showEntryBanner = true;
+          }
+        });
+        if (_showVehicleEntry || _showEntryBanner) {
           Future.delayed(const Duration(seconds: 5), () {
-            if (mounted) _showVehicleEntry = false;
-          });
-        } else if (_roomNotificationPrefs.shouldShow('welcome')) {
-          _entryBannerText = welcomeMessage;
-          _showEntryBanner = true;
-          Future.delayed(const Duration(seconds: 5), () {
-            if (mounted) _showEntryBanner = false;
+            if (mounted) {
+              setState(() {
+                _showVehicleEntry = false;
+                _showEntryBanner = false;
+              });
+            }
           });
         }
       }
@@ -1016,6 +1057,21 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     }
   }
 
+  /// يضيف نقاط مساهمة للمستخدم الحالي في تصنيف الغرفة (يعمل فقط أثناء التواجد)
+  Future<void> _addRoomContribution(int points) async {
+    if (_currentUserId.isEmpty) return;
+    try {
+      await _db
+          .collection('rooms')
+          .doc(widget.roomId)
+          .collection('online_users')
+          .doc(_currentUserId)
+          .update({'contributionPoints': FieldValue.increment(points)});
+    } catch (_) {
+      // المستخدم غادر الغرفة — لا شيء نفعله
+    }
+  }
+
   Future<void> _loadUserVoiceSettings() async {
     try {
       final doc = await _db.collection('users').doc(_currentUserId).get();
@@ -1031,6 +1087,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
         final bool speakerAutoEnabled = data['speakerAutoEnabled'] ?? true;
 
         _noiseReduction = noiseCancel;
+        _eyeComfort = data['eyeComfort'] ?? false;
 
         // تطبيق على Agora
         await _agoraService.engine
@@ -1074,9 +1131,11 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
             _dynamicBgImage = data['backgroundImage'];
             _dynamicRoomImage = data['roomImage'];
             _roomNoticeText = data['notice'] ?? _roomNoticeText;
+            _showRoomMessages = data['showRoomMessage'] ?? true;
             _lockedSeats = Set<int>.from(data['lockedSeats'] ?? []);
             _moderators = List<String>.from(data['moderators'] ?? []);
-            _admins = List<String>.from(data['admins'] ?? []); // تحميل المسؤولين
+            _admins =
+                List<String>.from(data['admins'] ?? []); // تحميل المسؤولين
             _micMode = data['micMode'] ?? 'normal';
             _muteChatGlobal = data['muteChat'] ?? false;
             _mutePublic = data['mutePublic'] ?? false;
@@ -1091,6 +1150,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
             _maxSeats = data['maxSeats'] ?? 8;
             _micAccentColor = (data['micAccentColor'] ?? '').toString();
             if (_micAccentColor!.isEmpty) _micAccentColor = null;
+            _isRoyalWatchPurchased = data['isRoyalWatchPurchased'] ?? false;
 
             // تحديث بيانات منطق المايك عند حدوث تغييرات في الغرفة
             _micLogic = VoiceRoomMicLogic(
@@ -1139,10 +1199,11 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                 _resultShown = true;
               }
               _battleData = newBattleData;
-            _activeGame = data['activeGame'];
+              _activeGame = data['activeGame'];
               _battleTimer?.cancel();
             }
           });
+          _syncRoyalWatchPermissions();
         }
       }
     });
@@ -1188,7 +1249,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
 
         // مزامنة حالة أكورا تلقائياً عند تغيير المقعد (يدوياً أو بواسطة مشرف)
         if (!wasOnMic && isNowOnMic) {
-          debugPrint('🎙️ Auto-activating mic: User assigned to seat $foundMySeat');
+          debugPrint(
+              '🎙️ Auto-activating mic: User assigned to seat $foundMySeat');
           _agoraService.updateClientRole(true);
           _isMicMuted = false;
           _playRoomEventFeedback('mic');
@@ -1241,16 +1303,18 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
 
     switch (state) {
       case AppLifecycleState.paused:
-      case AppLifecycleState.inactive:
-        // عند الاحتفاظ بالغرفة أو التبديل إلى تطبيق آخر
-        unawaited(_agoraService.setBackgroundMode(true));
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        // وضع التطبيق في الخلفية أو الخروج منه: طرد كامل من الغرفة
+        unawaited(_performAppBackgroundExit());
         break;
       case AppLifecycleState.resumed:
         // عند العودة إلى التطبيق
         unawaited(_agoraService.setBackgroundMode(false));
         break;
-      case AppLifecycleState.detached:
-      case AppLifecycleState.hidden:
+      case AppLifecycleState.inactive:
+        // عند الاحتفاظ بالغرفة أو التبديل إلى تطبيق آخر
+        unawaited(_agoraService.setBackgroundMode(true));
         break;
     }
   }
@@ -1287,6 +1351,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     _micXpTimer?.cancel();
 
     _messageController.dispose();
+    _watchService.removeListener(_onWatchServiceChanged);
+    _watchService.dispose();
     _eventAudioPlayer.dispose();
     _giftAnimController.dispose();
     _speakingAnimController.dispose();
@@ -1318,10 +1384,10 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   /// - تحويل المستخدم إلى متحدث (Broadcaster) - يبدأ احتساب التكلفة
   void _takeMic(int seatNumber) async {
     HapticFeedback.lightImpact(); // اهتزاز خفيف عند لمس المايك
-    
+
     // المنطق الآن محمي بالكامل داخل _micLogic
     await _micLogic.takeMic(seatNumber, _mySeat);
-    
+
     // تحديث الحالة المحلية إذا تم أخذ المايك (المشرفين فقط أو إذا كانت الموافقة معطلة)
     if (_mySeat == seatNumber) {
       setState(() {
@@ -1454,21 +1520,28 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       builder: (context) => GameSelectorSheet(
         roomId: widget.roomId,
         hasPower: _hasPower,
+        isFullPower: _currentUserId == widget.ownerId ||
+            _admins.contains(_currentUserId),
+        moderatorPermissions: _moderatorPermissions,
       ),
     );
   }
 
-  void _showUserProfileBottomSheet(String userId) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (context) => _UserProfileBottomSheet(
-        userId: userId,
-        roomId: widget.roomId,
-        currentUserId: _auth.currentUser?.uid ?? '',
-      ),
-    );
+  Future<void> _openUserDetailsPage(String userId) async {
+    try {
+      final userSnap = await _db.collection('users').doc(userId).get();
+      if (!mounted || !userSnap.exists) return;
+      final user = UserModel.fromMap(
+          userSnap.data() as Map<String, dynamic>, userSnap.id);
+      Navigator.push(context,
+          MaterialPageRoute(builder: (_) => UserDetailsViewPage(user: user)));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('تعذر فتح الملف الشخصي ❌'),
+            backgroundColor: Colors.redAccent));
+      }
+    }
   }
 
   Future<void> _requestMic() async {
@@ -1499,8 +1572,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('فشل إرسال الطلب ❌'),
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('فشل إرسال الطلب ❌'),
             backgroundColor: Colors.redAccent));
       }
     }
@@ -1532,7 +1605,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                 final userDoc = await _db.collection('users').doc(uid).get();
                 final udata = userDoc.data() ?? <String, dynamic>{};
                 final currentFrame = udata['currentFrame'];
-                
+
                 await _db
                     .collection('rooms')
                     .doc(widget.roomId)
@@ -1546,18 +1619,18 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                   'isMuted': false,
                   'agoraUid': 0,
                   'currentFrame': currentFrame,
-                  'micFrame': (udata['currentMicFrame'] ?? '').toString()
-                          .isNotEmpty
-                      ? udata['currentMicFrame']
-                      : (_userHasPrivilege(udata, 'mic_frame')
-                          ? 'style:mf_gold_royal'
-                          : ''),
-                  'seatKey': (udata['currentRoyalSeat'] ?? '').toString()
-                          .isNotEmpty
-                      ? udata['currentRoyalSeat']
-                      : (_userHasPrivilege(udata, 'exclusive_seat')
-                          ? 'style:rs_throne_gold'
-                          : ''),
+                  'micFrame':
+                      (udata['currentMicFrame'] ?? '').toString().isNotEmpty
+                          ? udata['currentMicFrame']
+                          : (_userHasPrivilege(udata, 'mic_frame')
+                              ? 'style:mf_gold_royal'
+                              : ''),
+                  'seatKey':
+                      (udata['currentRoyalSeat'] ?? '').toString().isNotEmpty
+                          ? udata['currentRoyalSeat']
+                          : (_userHasPrivilege(udata, 'exclusive_seat')
+                              ? 'style:rs_throne_gold'
+                              : ''),
                 });
                 await _db
                     .collection('rooms')
@@ -1603,7 +1676,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       if (_isSilenced && !isOwnerOrModerator) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('تم إصماتك مؤقتاً ولا يمكنك إرسال الرسائل الآن 🔇')));
+              content:
+                  Text('تم إصماتك مؤقتاً ولا يمكنك إرسال الرسائل الآن 🔇')));
         }
         return;
       }
@@ -1621,7 +1695,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       if (userLevel < _minLevelRequired && !isOwnerOrModerator) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text('يجب أن يكون مستواك $_minLevelRequired على الأقل للدردشة 🏆')));
+              content: Text(
+                  'يجب أن يكون مستواك $_minLevelRequired على الأقل للدردشة 🏆')));
         }
         return;
       }
@@ -1662,6 +1737,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     });
     if (!isSystem) {
       FirestoreService.earnMessageXP(widget.roomId);
+      _addRoomContribution(1);
     }
   }
 
@@ -1743,199 +1819,209 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                   if (isBattleActive) _buildBattleNotificationOverlay(),
                   _buildGiftEventListener(),
                   Expanded(
-                    child: Stack(
-                      children: [
-                        CustomScrollView(
-                          physics: const BouncingScrollPhysics(),
-                          slivers: [
-                            if (isBattleActive)
-                              SliverToBoxAdapter(child: _buildBattleBar()),
-                            // 1. المايكات وتوزيعها الديناميكي حسب النمط
-                            SliverPadding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 15),
-                                sliver: _buildDynamicMicLayout(isBattleActive)),
-                            SliverToBoxAdapter(
-                                child: Column(children: [
-                              const SizedBox(height: 10),
-                              _buildRoomNotice()
-                            ])),
-                          ],
-                        ),
-                        if (_activeGame != null) 
-                          Positioned(
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            child: _buildActiveGameOverlay(),
-                          ),
-                        if (isBattleActive)
-                          Positioned.fill(
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTapDown: (d) =>
-                                        _handleTap(true, d.globalPosition),
-                                    behavior: HitTestBehavior.translucent,
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.centerLeft,
-                                          end: Alignment.centerRight,
-                                          colors: [
-                                            Color(_battleData!['blueColor'] ??
-                                                    Colors.blue.value)
-                                                .withValues(alpha: 0.08),
-                                            Colors.transparent,
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTapDown: (d) =>
-                                        _handleTap(false, d.globalPosition),
-                                    behavior: HitTestBehavior.translucent,
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.centerRight,
-                                          end: Alignment.centerLeft,
-                                          colors: [
-                                            Color(_battleData!['redColor'] ??
-                                                    Colors.red.value)
-                                                .withValues(alpha: 0.08),
-                                            Colors.transparent,
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        return Stack(
+                          children: [
+                            CustomScrollView(
+                              physics: const BouncingScrollPhysics(),
+                              slivers: [
+                                if (isBattleActive)
+                                  SliverToBoxAdapter(child: _buildBattleBar()),
+                                // 1. المايكات وتوزيعها الديناميكي حسب النمط
+                                SliverPadding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 15),
+                                    sliver:
+                                        _buildDynamicMicLayout(isBattleActive)),
+                                SliverToBoxAdapter(
+                                    child: Column(children: [
+                                  const SizedBox(height: 10),
+                                  _buildRoomNotice()
+                                ])),
                               ],
                             ),
-                          ),
-                        ...(_dataSaverMode ? [] : _floatingHearts),
-                        if (_audioBlockedByBrowser)
-                          Positioned.fill(
-                            child: Container(
-                              color: Colors.black87,
-                              child: Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
+                            if (_activeGame != null)
+                              Positioned(
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                child: _buildActiveGameOverlay(),
+                              ),
+                            if (isBattleActive)
+                              Positioned.fill(
+                                child: Row(
                                   children: [
-                                    const Icon(Icons.volume_off,
-                                        size: 64, color: Colors.amber),
-                                    const SizedBox(height: 16),
-                                    const Text(
-                                      "المتصفح يمنع تشغيل الصوت تلقائياً",
-                                      style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.bold),
+                                    Expanded(
+                                      child: GestureDetector(
+                                        onTapDown: (d) =>
+                                            _handleTap(true, d.globalPosition),
+                                        behavior: HitTestBehavior.translucent,
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              begin: Alignment.centerLeft,
+                                              end: Alignment.centerRight,
+                                              colors: [
+                                                Color(_battleData![
+                                                            'blueColor'] ??
+                                                        Colors.blue.value)
+                                                    .withValues(alpha: 0.08),
+                                                Colors.transparent,
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                    const SizedBox(height: 8),
-                                    const Text(
-                                      "اضغط على الزر لتفعيل الصوت",
-                                      style: TextStyle(
-                                          color: Colors.white70, fontSize: 14),
-                                    ),
-                                    const SizedBox(height: 24),
-                                    ElevatedButton.icon(
-                                      onPressed: () async {
-                                        await _agoraService.resumeAudio();
-                                        if (mounted) {
-                                          setState(() =>
-                                              _audioBlockedByBrowser = false);
-                                        }
-                                      },
-                                      icon: const Icon(Icons.volume_up),
-                                      label: const Text("تفعيل الصوت"),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.amber,
-                                        foregroundColor: Colors.black,
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 32, vertical: 12),
-                                        shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(25)),
+                                    Expanded(
+                                      child: GestureDetector(
+                                        onTapDown: (d) =>
+                                            _handleTap(false, d.globalPosition),
+                                        behavior: HitTestBehavior.translucent,
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              begin: Alignment.centerRight,
+                                              end: Alignment.centerLeft,
+                                              colors: [
+                                                Color(_battleData![
+                                                            'redColor'] ??
+                                                        Colors.red.value)
+                                                    .withValues(alpha: 0.08),
+                                                Colors.transparent,
+                                              ],
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
-                          ),
-                        if (_showVehicleEntry && _activeVehicle != null)
-                          Positioned(
-                              top: 20,
-                              left: 0,
-                              right: 0,
-                              child: Center(
-                                  child: Container(
-                                      width: 300,
-                                      height: 200,
-                                      decoration: BoxDecoration(
-                                          color: Colors.black
-                                              .withValues(alpha: 0.8),
-                                          borderRadius:
-                                              BorderRadius.circular(20),
-                                          boxShadow: const [
-                                            BoxShadow(
-                                                color: Colors.black26,
-                                                blurRadius: 10,
-                                                offset: Offset(0, 4))
-                                          ]),
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          const Text(
-                                            '🚗 دخول ملكي',
-                                            style: TextStyle(
-                                                color: AppTheme.royalGold,
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 16),
+                            ...(_dataSaverMode ? [] : _floatingHearts),
+                            if (_audioBlockedByBrowser)
+                              Positioned.fill(
+                                child: Container(
+                                  color: Colors.black87,
+                                  child: Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.volume_off,
+                                            size: 64, color: Colors.amber),
+                                        const SizedBox(height: 16),
+                                        const Text(
+                                          "المتصفح يمنع تشغيل الصوت تلقائياً",
+                                          style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.bold),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        const Text(
+                                          "اضغط على الزر لتفعيل الصوت",
+                                          style: TextStyle(
+                                              color: Colors.white70,
+                                              fontSize: 14),
+                                        ),
+                                        const SizedBox(height: 24),
+                                        ElevatedButton.icon(
+                                          onPressed: () async {
+                                            await _agoraService.resumeAudio();
+                                            if (mounted) {
+                                              setState(() =>
+                                                  _audioBlockedByBrowser =
+                                                      false);
+                                            }
+                                          },
+                                          icon: const Icon(Icons.volume_up),
+                                          label: const Text("تفعيل الصوت"),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: Colors.amber,
+                                            foregroundColor: Colors.black,
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 32, vertical: 12),
+                                            shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(25)),
                                           ),
-                                          const SizedBox(height: 10),
-                                          Expanded(
-                                            child: _buildVehicleAnimation(
-                                                _activeVehicle!['url'],
-                                                _activeVehicle!['type']),
-                                          ),
-                                        ],
-                                      )))),
-                        if (_showEntryBanner)
-                          Positioned(
-                              top: 20,
-                              left: 0,
-                              right: 0,
-                              child: Center(
-                                  child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          vertical: 8, horizontal: 20),
-                                      decoration: BoxDecoration(
-                                          color: Colors.amber
-                                              .withValues(alpha: 0.9),
-                                          borderRadius:
-                                              BorderRadius.circular(25),
-                                          boxShadow: const [
-                                            BoxShadow(
-                                                color: Colors.black26,
-                                                blurRadius: 10,
-                                                offset: Offset(0, 4))
-                                          ]),
-                                      child: Text(_entryBannerText,
-                                          style: const TextStyle(
-                                              color: Colors.black,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 14))))),
-                        if (_showCapsule && _capsuleData != null)
-                          _buildRoyalCapsule(),
-                      ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (_showVehicleEntry && _activeVehicle != null)
+                              Positioned(
+                                  top: 20,
+                                  left: 0,
+                                  right: 0,
+                                  child: Center(
+                                      child: Container(
+                                          width: 300,
+                                          height: 200,
+                                          decoration: BoxDecoration(
+                                              color: Colors.black
+                                                  .withValues(alpha: 0.8),
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              boxShadow: const [
+                                                BoxShadow(
+                                                    color: Colors.black26,
+                                                    blurRadius: 10,
+                                                    offset: Offset(0, 4))
+                                              ]),
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              const Text(
+                                                '🚗 دخول ملكي',
+                                                style: TextStyle(
+                                                    color: AppTheme.royalGold,
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 16),
+                                              ),
+                                              const SizedBox(height: 10),
+                                              Expanded(
+                                                child: _buildVehicleAnimation(
+                                                    _activeVehicle!['url'],
+                                                    _activeVehicle!['type']),
+                                              ),
+                                            ],
+                                          )))),
+                            if (_showEntryBanner)
+                              Positioned(
+                                  top: 20,
+                                  left: 0,
+                                  right: 0,
+                                  child: Center(
+                                      child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 8, horizontal: 20),
+                                          decoration: BoxDecoration(
+                                              color: Colors.amber
+                                                  .withValues(alpha: 0.9),
+                                              borderRadius:
+                                                  BorderRadius.circular(25),
+                                              boxShadow: const [
+                                                BoxShadow(
+                                                    color: Colors.black26,
+                                                    blurRadius: 10,
+                                                    offset: Offset(0, 4))
+                                              ]),
+                                          child: Text(_entryBannerText,
+                                              style: const TextStyle(
+                                                  color: Colors.black,
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 14))))),
+                            if (_showCapsule && _capsuleData != null)
+                              _buildRoyalCapsule(),
+                            _buildRoyalWatchOverlay(constraints),
+                          ],
+                        );
+                      },
                     ),
                   ),
                   _buildChatArea(),
@@ -1974,7 +2060,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
           ),
         ),
       );
-    } else if (_micMode == '4-4' || (_maxSeats == 8 && _micMode != 'broadcast-5')) {
+    } else if (_micMode == '4-4' ||
+        (_maxSeats == 8 && _micMode != 'broadcast-5')) {
       return SliverToBoxAdapter(
         child: Column(
           children: [
@@ -2073,7 +2160,9 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
           delegate: SliverChildBuilderDelegate((context, index) {
             int seatNumber = index + 1;
             if (seatNumber > 15) return null;
-            return _buildMicSeat(seatNumber);
+            // FittedBox يضمن تناسق المقعد مع الخلية على كل أحجام الشاشات
+            return FittedBox(
+                fit: BoxFit.scaleDown, child: _buildMicSeat(seatNumber));
           }, childCount: 15),
         ),
       );
@@ -2383,6 +2472,10 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
 
   Widget _buildVipEntryOverlay() {
     if (_currentEntryEffect == null) return const SizedBox.shrink();
+    final String effectUrl = _currentEntryEffect!.trim();
+    final bool isEffectUrl =
+        effectUrl.startsWith('http') && Uri.tryParse(effectUrl)?.host.isNotEmpty == true;
+    final bool isLottie = effectUrl.contains('.json');
     return IgnorePointer(
         child: AnimatedBuilder(
             animation: _entryAnimController,
@@ -2416,9 +2509,27 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                         ],
                       ),
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.auto_awesome,
-                            color: AppTheme.royalGold, size: 64),
-                        const SizedBox(height: 10),
+                        if (isEffectUrl) ...[
+                          SizedBox(
+                            width: 140,
+                            height: 140,
+                            child: isLottie
+                                ? Lottie.network(effectUrl,
+                                    fit: BoxFit.contain)
+                                : CachedNetworkImage(
+                                    imageUrl: effectUrl,
+                                    fit: BoxFit.contain,
+                                    errorWidget: (_, __, ___) =>
+                                        const Icon(Icons.auto_awesome,
+                                            color: AppTheme.royalGold,
+                                            size: 64)),
+                          ),
+                          const SizedBox(height: 10),
+                        ] else ...[
+                          const Icon(Icons.auto_awesome,
+                              color: AppTheme.royalGold, size: 64),
+                          const SizedBox(height: 10),
+                        ],
                         const Text("👑 وصول فخم 👑",
                             style: TextStyle(
                                 color: Colors.amber,
@@ -2837,11 +2948,13 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
           .doc(_currentUserId)
           .snapshots(),
       builder: (context, snap) {
-        bool alreadyRequested = snap.hasData && snap.data!.exists;
+        bool alreadyRequested = snap.hasData &&
+            snap.data!.exists &&
+            (snap.data!.data() as Map<String, dynamic>?)?['status'] ==
+                'pending';
         return IconButton(
           icon: Icon(alreadyRequested ? Icons.hourglass_top : Icons.mic_none,
-              color: alreadyRequested ? Colors.amber : Colors.white,
-              size: 26),
+              color: alreadyRequested ? Colors.amber : Colors.white, size: 26),
           onPressed: alreadyRequested
               ? () {
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -2856,7 +2969,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   Widget _buildAdminQueueButton() {
     if (!_hasPower) {
       return IconButton(
-        icon: const Icon(Icons.mic_external_on, color: Colors.white70, size: 26),
+        icon:
+            const Icon(Icons.mic_external_on, color: Colors.white70, size: 26),
         onPressed: _showMicQueue,
       );
     }
@@ -2866,12 +2980,14 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
           .collection('rooms')
           .doc(widget.roomId)
           .collection('mic_requests')
+          .where('status', isEqualTo: 'pending')
           .snapshots(),
       builder: (context, snap) {
         final count = snap.hasData ? snap.data!.docs.length : 0;
         if (count == 0) {
           return IconButton(
-              icon: const Icon(Icons.mic_external_on, color: Colors.white70, size: 26),
+              icon: const Icon(Icons.mic_external_on,
+                  color: Colors.white70, size: 26),
               onPressed: _showMicQueue);
         }
 
@@ -2891,7 +3007,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
               ),
             ),
             IconButton(
-                icon: const Icon(Icons.mic_external_on, color: Colors.amber, size: 26),
+                icon: const Icon(Icons.mic_external_on,
+                    color: Colors.amber, size: 26),
                 onPressed: _showMicQueue),
             Positioned(
               right: 2,
@@ -2989,8 +3106,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
               icon: Icon(_isMuted ? Icons.volume_off : Icons.volume_up,
                   color: _isMuted ? Colors.redAccent : Colors.white, size: 26),
               onPressed: () async {
-                _isMuted = !_isMuted;
-                await _agoraService.toggleMuteFromChat(_isMuted);
+                setState(() => _isMuted = !_isMuted);
+                await _agoraService.muteRoomAudio(_isMuted);
               }),
         ],
       ),
@@ -3013,6 +3130,220 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     }
   }
 
+  void _syncRoyalWatchPermissions() {
+    _watchService.updatePermissions(
+      ownerId: widget.ownerId ?? '',
+      admins: _admins,
+      moderators: _moderators,
+      moderatorPermissions: _moderatorPermissions,
+    );
+  }
+
+  void _onWatchServiceChanged() {
+    final watchKey = _watchService.hasActiveWatch
+        ? (_watchService.state?.videoId ?? '')
+        : '';
+    if (watchKey.isNotEmpty && watchKey != _lastWatchVideoId) {
+      _watchHidden = false;
+      if (!_watchVisible) {
+        _watchVisible = true;
+        _watchExpanded = false;
+      }
+    }
+    if (watchKey.isEmpty) {
+      _watchVisible = false;
+      _watchExpanded = false;
+      _watchHidden = false;
+      _watchMiniOffset = null;
+    }
+    _lastWatchVideoId = watchKey;
+    if (mounted) setState(() {});
+  }
+
+  void _showRoyalWatch() {
+    if (!_isRoyalWatchPurchased) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'Royal Watch ميزة مدفوعة (50000 نقطة) — فعّلها من قائمة المزيد 👑'),
+      ));
+      return;
+    }
+    HapticFeedback.selectionClick();
+    setState(() {
+      _watchVisible = true;
+      _watchHidden = false;
+      _watchExpanded = true;
+    });
+  }
+
+  void _collapseRoyalWatch() {
+    setState(() => _watchExpanded = false);
+  }
+
+  Future<void> _closeRoyalWatch() async {
+    if (!_watchService.hasActiveWatch) {
+      setState(() {
+        _watchVisible = false;
+        _watchExpanded = false;
+        _watchHidden = false;
+      });
+      return;
+    }
+
+    if (_watchService.canManageWatch) {
+      final action = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: const Color(0xFF17102E),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: const Text(
+            'Royal Watch 👑',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
+          content: const Text(
+            'اختر ما تريد فعله بالمشغل الجماعي.',
+            style: TextStyle(color: Colors.white70),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'local'),
+              child: const Text('إخفاء لديّ فقط',
+                  style: TextStyle(color: Colors.white54)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'minimize'),
+              child: const Text('تصغير',
+                  style: TextStyle(color: Color(0xFF67E8F9))),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFEC4899),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, 'end'),
+              child: const Text('إنهاء للجميع'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted || action == null) return;
+      if (action == 'minimize') {
+        setState(() {
+          _watchVisible = true;
+          _watchExpanded = false;
+          _watchHidden = false;
+        });
+      } else if (action == 'end') {
+        await _watchService.endWatch();
+        if (mounted) {
+          setState(() {
+            _watchVisible = false;
+            _watchExpanded = false;
+            _watchHidden = false;
+          });
+        }
+      } else {
+        setState(() {
+          _watchVisible = false;
+          _watchExpanded = false;
+          _watchHidden = true;
+        });
+      }
+      return;
+    }
+
+    setState(() {
+      _watchVisible = false;
+      _watchExpanded = false;
+      _watchHidden = true;
+    });
+  }
+
+  Size _watchMiniSize(BoxConstraints constraints) {
+    final width = (constraints.maxWidth * 0.46).clamp(150.0, 210.0);
+    final height = width * 9 / 16 + 38;
+    return Size(
+      width.clamp(0, constraints.maxWidth),
+      height.clamp(0, constraints.maxHeight),
+    );
+  }
+
+  Offset _watchMiniOffsetFor(Size size, BoxConstraints constraints) {
+    return Offset(
+      constraints.maxWidth - size.width - 12,
+      constraints.maxHeight - size.height - 12,
+    );
+  }
+
+  void _onWatchDragUpdate(Offset delta, BoxConstraints constraints) {
+    final size = _watchMiniSize(constraints);
+    final current = _watchMiniOffset ?? _watchMiniOffsetFor(size, constraints);
+    final next = current + delta;
+    setState(() {
+      _watchMiniOffset = Offset(
+        next.dx.clamp(0.0, constraints.maxWidth - size.width),
+        next.dy.clamp(0.0, constraints.maxHeight - size.height),
+      );
+    });
+  }
+
+  Widget _buildRoyalWatchOverlay(BoxConstraints constraints) {
+    final hasWatch = _watchService.hasActiveWatch;
+
+    if (!hasWatch) {
+      if (!_watchVisible || !_watchExpanded) return const SizedBox.shrink();
+      return Positioned.fill(
+        child: RoyalWatchSurface(
+          key: const ValueKey('royal_watch_surface'),
+          service: _watchService,
+          expanded: true,
+          constraints: constraints,
+          onMinimize: _collapseRoyalWatch,
+          onClose: _closeRoyalWatch,
+        ),
+      );
+    }
+
+    // While a watch is active the surface must stay mounted at all times —
+    // unmounting it would reload the YouTube iframe and restart playback.
+    // Visibility is toggled with Offstage instead.
+    final hidden = _watchHidden || !_watchVisible;
+    final surface = RoyalWatchSurface(
+      key: const ValueKey('royal_watch_surface'),
+      service: _watchService,
+      expanded: _watchExpanded,
+      constraints: constraints,
+      onMinimize: () =>
+          _watchExpanded ? _collapseRoyalWatch() : _showRoyalWatch(),
+      onClose: _closeRoyalWatch,
+      onDragUpdate: (delta) => _onWatchDragUpdate(delta, constraints),
+    );
+
+    if (_watchExpanded) {
+      return Positioned.fill(
+        child: Offstage(offstage: hidden, child: surface),
+      );
+    }
+
+    if (hidden) {
+      return Positioned.fill(
+        child: Offstage(offstage: true, child: surface),
+      );
+    }
+
+    final size = _watchMiniSize(constraints);
+    final offset = _watchMiniOffset ?? _watchMiniOffsetFor(size, constraints);
+    return Positioned(
+      left: offset.dx.clamp(0.0, constraints.maxWidth - size.width),
+      top: offset.dy.clamp(0.0, constraints.maxHeight - size.height),
+      width: size.width,
+      height: size.height,
+      child: Offstage(offstage: false, child: surface),
+    );
+  }
+
   void _showMoreMenu(BuildContext context) {
     showModalBottomSheet(
         context: context,
@@ -3033,10 +3364,19 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
               onNoiseReductionChanged: (v) {
                 _noiseReduction = v;
                 _updateNoiseReduction(v);
+                _db.collection('users').doc(_currentUserId).update({
+                  'noiseCancellation': v,
+                }).catchError((_) {});
               },
-              onEyeComfortChanged: (v) => setState(() => _eyeComfort = v),
+              onEyeComfortChanged: (v) {
+                setState(() => _eyeComfort = v);
+                _db.collection('users').doc(_currentUserId).update({
+                  'eyeComfort': v,
+                }).catchError((_) {});
+              },
               onEndBattle: _endBattle,
               onShowGames: _showGamesSelector,
+              onShowRoyalWatch: _showRoyalWatch,
               onFixAudio: () async {
                 // إعادة تهيئة الصوت لحل المشكلات
                 await _agoraService.leave();
@@ -3248,11 +3588,16 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                                         maxFontSize: 16,
                                         minFontSize: 10),
                                     subtitle: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         IDAnimatedText(
-                                          idValue: userData['shortId'] ?? userData['royalId'] ?? (memberUid.length > 8 ? memberUid.substring(0, 8) : memberUid),
+                                          idValue: userData['shortId'] ??
+                                              userData['royalId'] ??
+                                              (memberUid.length > 8
+                                                  ? memberUid.substring(0, 8)
+                                                  : memberUid),
                                           style: const TextStyle(
                                               color: Colors.amber,
                                               fontSize: 11),
@@ -3475,7 +3820,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                               width: 66,
                               height: 66,
                               fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                              errorWidget: (_, __, ___) =>
+                                  const SizedBox.shrink(),
                             ),
                           ),
 
@@ -3513,16 +3859,18 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                                       seatData['photoUrl']
                                           .toString()
                                           .isNotEmpty &&
-                                      Uri.tryParse(seatData['photoUrl'].toString())
-                                          ?.host
-                                          .isNotEmpty ==
+                                      Uri.tryParse(seatData['photoUrl']
+                                                  .toString())
+                                              ?.host
+                                              .isNotEmpty ==
                                           true)
                                   ? CachedNetworkImageProvider(
                                       seatData['photoUrl'].toString())
                                   : null,
                               child: (seatData['photoUrl'] == null ||
                                       seatData['photoUrl'].toString().isEmpty)
-                                  ? const Icon(Icons.person, size: 28, color: Colors.white70)
+                                  ? const Icon(Icons.person,
+                                      size: 28, color: Colors.white70)
                                   : null,
                             );
                             final micW = MicFrameWidget(
@@ -3542,7 +3890,9 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                             }
                             return micW;
                           })
-                        else if (isOccupied && seatData['currentFrame'] != null && seatData['currentFrame'].toString().isNotEmpty)
+                        else if (isOccupied &&
+                            seatData['currentFrame'] != null &&
+                            seatData['currentFrame'].toString().isNotEmpty)
                           RoyalFrameWidget(
                             frameUrl: seatData['currentFrame']?.toString(),
                             size: 66,
@@ -3553,16 +3903,18 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                                       seatData['photoUrl']
                                           .toString()
                                           .isNotEmpty &&
-                                      Uri.tryParse(seatData['photoUrl'].toString())
-                                          ?.host
-                                          .isNotEmpty ==
+                                      Uri.tryParse(seatData['photoUrl']
+                                                  .toString())
+                                              ?.host
+                                              .isNotEmpty ==
                                           true)
                                   ? CachedNetworkImageProvider(
                                       seatData['photoUrl'].toString())
                                   : null,
                               child: (seatData['photoUrl'] == null ||
                                       seatData['photoUrl'].toString().isEmpty)
-                                  ? const Icon(Icons.person, size: 28, color: Colors.white70)
+                                  ? const Icon(Icons.person,
+                                      size: 28, color: Colors.white70)
                                   : null,
                             ),
                           )
@@ -3591,30 +3943,42 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                                       ? CircleAvatar(
                                           radius: 29,
                                           backgroundColor: Colors.transparent,
-                                          backgroundImage: (seatData['photoUrl'] != null &&
+                                          backgroundImage: (seatData[
+                                                          'photoUrl'] !=
+                                                      null &&
                                                   seatData['photoUrl']
                                                       .toString()
                                                       .isNotEmpty &&
-                                                  Uri.tryParse(seatData['photoUrl'].toString())
+                                                  Uri.tryParse(seatData[
+                                                                  'photoUrl']
+                                                              .toString())
                                                           ?.host
                                                           .isNotEmpty ==
                                                       true)
                                               ? CachedNetworkImageProvider(
-                                                  seatData['photoUrl'].toString())
+                                                  seatData['photoUrl']
+                                                      .toString())
                                               : null,
-                                          child: (seatData['photoUrl'] == null ||
+                                          child: (seatData['photoUrl'] ==
+                                                      null ||
                                                   seatData['photoUrl']
                                                       .toString()
                                                       .isEmpty ||
-                                                  Uri.tryParse(seatData['photoUrl']?.toString() ?? '')?.host.isEmpty ==
+                                                  Uri.tryParse(seatData[
+                                                                      'photoUrl']
+                                                                  ?.toString() ??
+                                                              '')
+                                                          ?.host
+                                                          .isEmpty ==
                                                       true)
                                               ? const Icon(Icons.person,
                                                   color: Colors.white, size: 30)
                                               : null,
                                         )
-                                    : Icon(Icons.mic,
-                                        color: seatThemeColor.withValues(alpha: 0.6),
-                                        size: 24))),
+                                      : Icon(Icons.mic,
+                                          color: seatThemeColor.withValues(
+                                              alpha: 0.6),
+                                          size: 24))),
 
                         // 4. علامة الكتم
                         if (isOccupied && isMuted)
@@ -3773,7 +4137,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                   Colors.blueAccent,
                   () {
                     Navigator.pop(context);
-                    _showUserCard(_currentUserId);
+                    _openUserDetailsPage(_currentUserId);
                   },
                 ),
               ] else if (isOccupied) ...[
@@ -3783,7 +4147,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                   Colors.blueAccent,
                   () {
                     Navigator.pop(context);
-                    _showUserProfileBottomSheet(targetUserId!);
+                    _openUserDetailsPage(targetUserId!);
                   },
                 ),
                 if (_hasPermission('canManageMic')) ...[
@@ -3800,9 +4164,15 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
               ] else ...[
                 if (!isLocked || _hasPower)
                   _buildModernMenuItem(
-                    (_requireMicApproval && !_hasPower) ? 'طلب صعود للمايك' : 'الصعود للمايك',
-                    (_requireMicApproval && !_hasPower) ? Icons.hourglass_top : Icons.mic_external_on_rounded,
-                    (_requireMicApproval && !_hasPower) ? Colors.amberAccent : Colors.greenAccent,
+                    (_requireMicApproval && !_hasPower)
+                        ? 'طلب صعود للمايك'
+                        : 'الصعود للمايك',
+                    (_requireMicApproval && !_hasPower)
+                        ? Icons.hourglass_top
+                        : Icons.mic_external_on_rounded,
+                    (_requireMicApproval && !_hasPower)
+                        ? Colors.amberAccent
+                        : Colors.greenAccent,
                     () {
                       Navigator.pop(context);
                       if (_requireMicApproval && !_hasPower) {
@@ -3889,99 +4259,113 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-              Stack(alignment: Alignment.center, children: [
-                Container(
-                    height: 120,
-                    decoration: const BoxDecoration(
-                        color: Colors.amber,
-                        borderRadius:
-                            BorderRadius.vertical(top: Radius.circular(28)))),
-                Positioned(
-                    top: 20,
-                    child: SizedBox(
-                      width: 140,
-                      height: 140,
-                      child: RoyalFrameWidget(
-                        frameUrl: (userFrame != null &&
-                                userFrame.isNotEmpty &&
-                                Uri.tryParse(userFrame)?.host.isNotEmpty == true)
-                            ? userFrame
-                            : null,
-                        size: 140,
-                        child: CircleAvatar(
-                            radius: 45,
-                            backgroundColor: Colors.white,
+                  Stack(alignment: Alignment.center, children: [
+                    Container(
+                        height: 120,
+                        decoration: const BoxDecoration(
+                            color: Colors.amber,
+                            borderRadius: BorderRadius.vertical(
+                                top: Radius.circular(28)))),
+                    Positioned(
+                        top: 20,
+                        child: SizedBox(
+                          width: 140,
+                          height: 140,
+                          child: RoyalFrameWidget(
+                            frameUrl: (userFrame != null &&
+                                    userFrame.isNotEmpty &&
+                                    Uri.tryParse(userFrame)?.host.isNotEmpty ==
+                                        true)
+                                ? userFrame
+                                : null,
+                            size: 140,
                             child: CircleAvatar(
-                                radius: 43,
-                                backgroundImage:
-                                    (data['profilePic'] != null &&
-                                            data['profilePic']
-                                                .toString()
-                                                .isNotEmpty &&
-                                        Uri.tryParse(data['profilePic']
-                                                    .toString())
-                                                ?.host
-                                                .isNotEmpty ==
-                                            true)
-                                        ? CachedNetworkImageProvider(
-                                            data['profilePic'].toString())
-                                        : null)),
-                      ),
-                    )),
-              ]),
-              const SizedBox(height: 50),
-              Text(data['name'] ?? 'مستخدم ملكي',
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      decoration: TextDecoration.none)),
-              IDAnimatedText(
-                idValue: data['royalId'] ?? '---',
-                style: const TextStyle(
-                    color: Colors.amber,
-                    fontSize: 14,
-                    decoration: TextDecoration.none),
-                iconSize: 14,
-              ),
-              const Divider(
-                  color: Colors.white10, indent: 30, endIndent: 30, height: 30),
-              if (_hasPower && userId != _currentUserId)
-                Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
-                  child: Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      _cardActionBtn('طرد', Colors.red, () {
-                        Navigator.pop(context);
-                        _showModerationSheet("kick", userId, data['name']);
-                      }),
-                      _cardActionBtn('حظر', Colors.black, () {
-                        Navigator.pop(context);
-                        _showModerationSheet("ban", userId, data['name']);
-                      }),
-                      _cardActionBtn('إصمات', Colors.orange, () {
-                        Navigator.pop(context);
-                        _showModerationSheet("silence", userId, data['name']);
-                      }),
-                      _cardActionBtn('عقوبة', Colors.purple, () {
-                        Navigator.pop(context);
-                        _showModerationSheet("penalty", userId, data['name']);
-                      }),
-                      _cardActionBtn('كتم', Colors.blueGrey, () {
-                        Navigator.pop(context);
-                        _showModerationSheet("mute", userId, data['name']);
-                      }),
-                      _cardActionBtn('ازالة', Colors.redAccent, () {
-                        Navigator.pop(context);
-                        _removeUserModeration(userId);
-                      }),
-                    ],
+                                radius: 45,
+                                backgroundColor: Colors.white,
+                                child: CircleAvatar(
+                                    radius: 43,
+                                    backgroundImage:
+                                        (data['profilePic'] != null &&
+                                                data['profilePic']
+                                                    .toString()
+                                                    .isNotEmpty &&
+                                                Uri.tryParse(data['profilePic']
+                                                            .toString())
+                                                        ?.host
+                                                        .isNotEmpty ==
+                                                    true)
+                                            ? CachedNetworkImageProvider(
+                                                data['profilePic'].toString())
+                                            : null)),
+                          ),
+                        )),
+                  ]),
+                  const SizedBox(height: 50),
+                  Text(data['name'] ?? 'مستخدم ملكي',
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          decoration: TextDecoration.none)),
+                  IDAnimatedText(
+                    idValue: data['royalId'] ?? '---',
+                    style: const TextStyle(
+                        color: Colors.amber,
+                        fontSize: 14,
+                        decoration: TextDecoration.none),
+                    iconSize: 14,
                   ),
-                ),
+                  const Divider(
+                      color: Colors.white10,
+                      indent: 30,
+                      endIndent: 30,
+                      height: 30),
+                  if (_hasPower && userId != _currentUserId)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 15),
+                      child: Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          if (_hasPermission('canKick'))
+                            _cardActionBtn('طرد', Colors.red, () {
+                              Navigator.pop(context);
+                              _showModerationSheet(
+                                  "kick", userId, data['name']);
+                            }),
+                          if (_hasPermission('canBan'))
+                            _cardActionBtn('حظر', Colors.black, () {
+                              Navigator.pop(context);
+                              _showModerationSheet("ban", userId, data['name']);
+                            }),
+                          if (_hasPermission('canMute'))
+                            _cardActionBtn('إصمات', Colors.orange, () {
+                              Navigator.pop(context);
+                              _showModerationSheet(
+                                  "silence", userId, data['name']);
+                            }),
+                          if (_hasPermission('canPenalty'))
+                            _cardActionBtn('عقوبة', Colors.purple, () {
+                              Navigator.pop(context);
+                              _showModerationSheet(
+                                  "penalty", userId, data['name']);
+                            }),
+                          if (_hasPermission('canMute'))
+                            _cardActionBtn('كتم', Colors.blueGrey, () {
+                              Navigator.pop(context);
+                              _showModerationSheet(
+                                  "mute", userId, data['name']);
+                            }),
+                          if (_hasPermission('canKick'))
+                            _cardActionBtn('ازالة', Colors.redAccent, () {
+                              Navigator.pop(context);
+                              _removeUserModeration(userId);
+                            }),
+                        ],
+                      ),
+                    ),
                   const SizedBox(height: 20),
                 ],
               ),
@@ -4128,21 +4512,33 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       final bluePoints = _battleData!['bluePoints'] ?? 0;
       final mode = _battleData!['mode'] ?? 'team';
 
+      String winnerTeam = 'draw';
       if (reason == 'red_escaped') {
         _onSendPressed(
-            customText: '🚩 انتهت المعركة بانسحاب الطرف الأول!', isSystem: true);
+            customText: '🚩 انتهت المعركة بانسحاب الطرف الأول!',
+            isSystem: true);
+        winnerTeam = 'blue';
         if (mode == 'individual') {
           FirestoreService.earnBattleWinXP(widget.roomId); // الفائز هو الأزرق
+          if (_battleData!['blueId'] == _currentUserId) {
+            _addRoomContribution(10);
+          }
         }
       } else if (reason == 'blue_escaped') {
         _onSendPressed(
-            customText: '🚩 انتهت المعركة بانسحاب الطرف الثاني!', isSystem: true);
+            customText: '🚩 انتهت المعركة بانسحاب الطرف الثاني!',
+            isSystem: true);
+        winnerTeam = 'red';
         if (mode == 'individual') {
           FirestoreService.earnBattleWinXP(widget.roomId); // الفائز هو الأحمر
+          if (_battleData!['redId'] == _currentUserId) {
+            _addRoomContribution(10);
+          }
         }
       } else {
         // فوز طبيعي بالنقاط
         if (redPoints > bluePoints) {
+          winnerTeam = 'red';
           _onSendPressed(
               customText: '🏆 مبروك للفريق الأحمر الفوز بالمعركة!',
               isSystem: true);
@@ -4150,9 +4546,11 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
             final redId = _battleData!['redId'];
             if (redId == _currentUserId) {
               FirestoreService.earnBattleWinXP(widget.roomId);
+              _addRoomContribution(10);
             }
           }
         } else if (bluePoints > redPoints) {
+          winnerTeam = 'blue';
           _onSendPressed(
               customText: '🏆 مبروك للفريق الأزرق الفوز بالمعركة!',
               isSystem: true);
@@ -4160,12 +4558,36 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
             final blueId = _battleData!['blueId'];
             if (blueId == _currentUserId) {
               FirestoreService.earnBattleWinXP(widget.roomId);
+              _addRoomContribution(10);
             }
           }
         } else {
           _onSendPressed(
               customText: '🤝 انتهت المعركة بالتعادل!', isSystem: true);
         }
+      }
+
+      // تسجيل المعركة في السجل (معرّف ثابت = بدون تكرار من بقية الأجهزة)
+      try {
+        final startTs = _battleData!['startTime'];
+        final startMs = startTs is Timestamp
+            ? startTs.millisecondsSinceEpoch
+            : DateTime.now().millisecondsSinceEpoch;
+        await _db
+            .collection('battle_history')
+            .doc('${widget.roomId}_$startMs')
+            .set({
+          'roomId': widget.roomId,
+          'roomName': widget.roomName,
+          'redPoints': redPoints,
+          'bluePoints': bluePoints,
+          'winnerTeam': winnerTeam,
+          'mode': mode,
+          'endReason': reason ?? 'normal',
+          'timestamp': FieldValue.serverTimestamp(),
+        });
+      } catch (e) {
+        debugPrint("Error saving battle history: $e");
       }
     }
 
@@ -4209,9 +4631,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   /// يفتح صندوق الحظ عبر السيرفر — يعيد الهدية الفائزة للعرض
   Future<Map<String, dynamic>?> _openBox(String type) async {
     try {
-      final result = await FirebaseFunctions.instance
-          .httpsCallable('openLuckyBox')
-          .call({
+      final result =
+          await FirebaseFunctions.instance.httpsCallable('openLuckyBox').call({
         'roomId': widget.roomId,
         'boxType': type,
         'roomName': widget.roomName,
@@ -4352,6 +4773,9 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   }
 
   Widget _buildRoomNotice() {
+    if (!_showRoomMessages || _roomNoticeText.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return VoiceRoomUIWidgets.buildRoomNotice(_roomNoticeText);
   }
 
@@ -4443,6 +4867,36 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     );
   }
 
+  /// تنظيف عضوية الغرفة: مغادرة المايك، حذف الحضور، وإيقاف الصوت
+  Future<void> _cleanupRoomPresence() async {
+    try {
+      await _micLogic.leaveMic(_mySeat);
+    } catch (e) {
+      debugPrint('Cleanup: could not leave mic: $e');
+    }
+    try {
+      await _updatePresence(false);
+    } catch (e) {
+      debugPrint('Cleanup: could not update presence: $e');
+    }
+    try {
+      await _agoraService.stopMusic();
+      await _agoraService.leave();
+    } catch (e) {
+      debugPrint('Cleanup: could not stop audio: $e');
+    }
+    RoomPresenceService().closeMinimized();
+  }
+
+  /// طرد كامل من الغرفة عند وضع التطبيق في الخلفية أو الخروج منه
+  Future<void> _performAppBackgroundExit() async {
+    if (!mounted) return;
+    await _cleanupRoomPresence();
+    if (mounted && Navigator.canPop(context)) {
+      Navigator.pop(context);
+    }
+  }
+
   Future<void> _performMinimizeExit() async {
     // حفظ البيانات الضرورية قبل إغلاق الواجهة
     final String rId = widget.roomId;
@@ -4450,7 +4904,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     final String? rImg = _dynamicRoomImage ?? widget.roomImage;
     final String? oId = widget.ownerId;
 
-    // تفعيل وضع الخلفية لضمان استمرار الصوت
+    // تفعيل وضع الخلفية لضمان استمرار الصوت أثناء التجوال داخل التطبيق
     await _agoraService.setBackgroundMode(true);
 
     // إذا كان المستخدم على المايك، يفضل النزول عند الاحتفاظ لتوفير التكلفة (اختياري حسب سياسة التطبيق)
@@ -4463,6 +4917,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       rId,
       rName,
       rImg,
+      onAppPaused: () => unawaited(_cleanupRoomPresence()),
       onRoomTap: () {
         // عند العودة للغرفة، نفتح الصفحة مجدداً
         Navigator.push(
@@ -4503,25 +4958,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       }
 
       HapticFeedback.mediumImpact();
-      try {
-        await _micLogic.leaveMic(_mySeat);
-      } catch (e) {
-        debugPrint('Exit cleanup: could not leave mic: $e');
-      }
-
-      try {
-        await _updatePresence(false);
-      } catch (e) {
-        debugPrint('Exit cleanup: could not update presence: $e');
-      }
-
-      try {
-        await _agoraService.stopMusic();
-        await _agoraService.leave();
-      } catch (e) {
-        debugPrint('Exit cleanup: could not stop audio: $e');
-      }
-      RoomPresenceService().closeMinimized();
+      await _cleanupRoomPresence();
     } finally {
       if (mounted && Navigator.canPop(context)) {
         Navigator.pop(context);
@@ -5058,52 +5495,6 @@ class _RoyalMusicPlayerSheetState extends State<RoyalMusicPlayerSheet>
             ],
           ),
           const SizedBox(height: 15),
-        ],
-      ),
-    );
-  }
-}
-
-class _UserProfileBottomSheet extends StatelessWidget {
-  final String userId;
-  final String? roomId;
-  final String currentUserId;
-
-  const _UserProfileBottomSheet({
-    required this.userId,
-    this.roomId,
-    required this.currentUserId,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
-
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.85,
-      decoration: const BoxDecoration(
-        color: Color(0xFF0F1B25),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
-      ),
-      padding: EdgeInsets.fromLTRB(20, 20, 20, bottomPadding + 20),
-      child: Column(
-        children: [
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Expanded(
-            child: UserProfilePage(
-              userId: userId,
-              roomId: roomId,
-              useScaffold: false,
-            ),
-          ),
         ],
       ),
     );

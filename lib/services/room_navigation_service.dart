@@ -42,6 +42,24 @@ class RoomNavigationService {
       return;
     }
 
+    // 1.5 التحقق من الحظر — المستخدم المحظور لا يدخل أصلاً
+    try {
+      final banDoc = await FirebaseFirestore.instance
+          .collection('rooms')
+          .doc(roomId)
+          .collection('bans')
+          .doc(user.uid)
+          .get();
+      if (banDoc.exists) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('أنت محظور من هذه الغرفة 🚫'),
+              backgroundColor: Colors.redAccent));
+        }
+        return;
+      }
+    } catch (_) {}
+
     // 2. التحقق من صلاحيات VIP لتجاوز الأقفال (باقة رويال دور)
     final userDoc = await FirebaseFirestore.instance
         .collection('users')

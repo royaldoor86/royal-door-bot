@@ -14,6 +14,7 @@ import '../../models/post_model.dart';
 import '../../models/chat_model.dart';
 import '../../models/user_model.dart';
 import '../../models/reel_model.dart';
+import 'widgets/mention_text.dart';
 import '../../services/firestore_service.dart';
 import '../../app_theme.dart';
 String formatPostDate(DateTime dt) {
@@ -269,7 +270,8 @@ void _showShareToFriendsSheet(
   );
 }
 
-void openCommentsSheet(BuildContext context, PostModel post) {
+void openCommentsSheet(BuildContext context, PostModel post,
+    {String? focusCommentId}) {
   final FirestoreService firestoreService = FirestoreService();
   final String currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
   final TextEditingController controller = TextEditingController();
@@ -347,7 +349,7 @@ void openCommentsSheet(BuildContext context, PostModel post) {
                                 replyingToId = id;
                                 replyingToName = name;
                               });
-                            }),
+                            }, highlight: cm['id'] == focusCommentId),
 
                             // عرض الردود تحت التعليق
                             if (replies.isNotEmpty)
@@ -366,7 +368,10 @@ void openCommentsSheet(BuildContext context, PostModel post) {
                                                   commentId; // الردود ترتبط بالتعليق الأب
                                               replyingToName = name;
                                             });
-                                          }, isReply: true))
+                                          },
+                                          isReply: true,
+                                          highlight:
+                                              reply['id'] == focusCommentId))
                                       .toList(),
                                 ),
                               ),
@@ -497,7 +502,7 @@ Widget _buildCommentItem(
     String currentUid,
     FirestoreService fs,
     Function(String, String) onReply,
-    {bool isReply = false}) {
+    {bool isReply = false, bool highlight = false}) {
   final bool isMe = cm['userId'] == currentUid;
   final List likes = List.from(cm['likes'] ?? []);
   final bool isLiked = likes.contains(currentUid);
@@ -520,6 +525,9 @@ Widget _buildCommentItem(
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: isReply ? 0.03 : 0.06),
                   borderRadius: BorderRadius.circular(15),
+                  border: highlight
+                      ? Border.all(color: AppTheme.royalGold, width: 1.5)
+                      : null,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -551,9 +559,9 @@ Widget _buildCommentItem(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold)),
                       ),
-                    Text(cm['text'] ?? '',
-                        style:
-                            const TextStyle(color: Colors.white, fontSize: 13)),
+                    MentionTagText(cm['text'] ?? '',
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 13)),
                   ],
                 ),
               ),

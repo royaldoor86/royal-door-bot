@@ -14,6 +14,7 @@ import '../../theme/reusable_widgets.dart';
 import '../voice_room_page.dart';
 import '../profile/profile_page.dart';
 import '../../widgets/feature_lock_wrapper.dart';
+import '../../widgets/royal_frame_widget.dart';
 import '../../services/room_navigation_service.dart';
 
 class VoiceRoomsPage extends StatefulWidget {
@@ -810,6 +811,7 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
 
           final userData = snapshot.data!.data() as Map<String, dynamic>? ?? {};
           final String? profilePic = userData['profilePic'];
+          final String? frameUrl = userData['currentFrame'] as String?;
 
           return GestureDetector(
             onTap: () => Navigator.push(context,
@@ -820,19 +822,23 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
                   shape: BoxShape.circle,
                   border:
                       Border.all(color: DesignTokens.primaryGold, width: 1)),
-              child: CircleAvatar(
-                radius: 15,
-                backgroundColor:
-                    DesignTokens.neutralWhite.withValues(alpha: 0.1),
-                backgroundImage: (profilePic != null && profilePic.isNotEmpty)
-                    ? NetworkImage(profilePic)
-                    : null,
-                child: (profilePic == null || profilePic.isEmpty)
-                    ? Icon(Icons.person,
-                        size: 18,
-                        color:
-                            DesignTokens.neutralWhite.withValues(alpha: 0.24))
-                    : null,
+              child: RoyalFrameWidget(
+                frameUrl: frameUrl,
+                size: 34,
+                child: CircleAvatar(
+                  radius: 15,
+                  backgroundColor:
+                      DesignTokens.neutralWhite.withValues(alpha: 0.1),
+                  backgroundImage: (profilePic != null && profilePic.isNotEmpty)
+                      ? NetworkImage(profilePic)
+                      : null,
+                  child: (profilePic == null || profilePic.isEmpty)
+                      ? Icon(Icons.person,
+                          size: 18,
+                          color:
+                              DesignTokens.neutralWhite.withValues(alpha: 0.24))
+                      : null,
+                ),
               ),
             ),
           );

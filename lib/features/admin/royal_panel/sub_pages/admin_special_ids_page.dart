@@ -4,6 +4,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'dart:io';
+import '../../../../../core/royal_id_key.dart';
 
 class AdminSpecialIdsPage extends StatefulWidget {
   const AdminSpecialIdsPage({super.key});
@@ -383,6 +384,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
 
   void _showAddIdDialog() {
     final priceController = TextEditingController();
+    final idController = TextEditingController();
     String category = 'ملكي';
     String currencyType = 'stars';
     String? imageUrl;
@@ -460,6 +462,12 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                       foregroundColor: Colors.black),
                 ),
                 const SizedBox(height: 15),
+                _buildLabel('قيمة الآيدي (أي صيغة: أرقام، حروف، فواصل مثل 1-2 أو s&a)'),
+                TextField(
+                    controller: idController,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: _inputDeco('مثال: 1-2, 111_222, aaa-111, s&a')),
+                const SizedBox(height: 15),
                 _buildLabel('نوع العملة للسعر'),
                 Row(
                   children: [
@@ -521,12 +529,48 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                     style: TextStyle(color: Colors.white38))),
             ElevatedButton(
               onPressed: () async {
-                if (imageUrl != null && priceController.text.isNotEmpty) {
+                final newId = idController.text.trim();
+                if (newId.isNotEmpty &&
+                    imageUrl != null &&
+                    priceController.text.isNotEmpty) {
+                  final idKey = royalIdKey(newId);
+                  // منع التكرار: فحص النص الخام + المفتاح المطبّع + المتجر
+                  final dupRoyal = await _db
+                      .collection('users')
+                      .where('royalId', isEqualTo: newId)
+                      .limit(1)
+                      .get();
+                  final dupKey = await _db
+                      .collection('users')
+                      .where('royalIdKey', isEqualTo: idKey)
+                      .limit(1)
+                      .get();
+                  final dupStore = await _db
+                      .collection('special_ids')
+                      .where('royalId', isEqualTo: newId)
+                      .limit(1)
+                      .get();
+                  if (dupRoyal.docs.isNotEmpty ||
+                      dupKey.docs.isNotEmpty ||
+                      dupStore.docs.isNotEmpty) {
+                    if (ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+                        content:
+                            Text('هذا الآيدي مستخدم أو موجود في المتجر ⚠️'),
+                        backgroundColor: Colors.red,
+                      ));
+                    }
+                    return;
+                  }
                   await _db.collection('special_ids').add({
+                    'royalId': newId,
+                    'royalIdKey': idKey,
                     'imageUrl': imageUrl,
                     'price': int.parse(priceController.text),
                     'currencyType': currencyType,
                     'category': category,
+                    'showInStore': true,
+                    'isSold': false,
                     'createdAt': FieldValue.serverTimestamp(),
                   });
                   if (ctx.mounted) {
@@ -535,7 +579,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                 } else {
                   ScaffoldMessenger.of(ctx).showSnackBar(
                     const SnackBar(
-                      content: Text('يرجى اختيار صورة وإدخال السعر'),
+                      content: Text('يرجى إدخال الآيدي واختيار صورة والسعر'),
                       backgroundColor: Colors.red,
                     ),
                   );
@@ -758,23 +802,40 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
 
     setState(() => _isGranting = true);
     try {
-      // Check if the new ID exists in special_ids store
+      final newIdKey = royalIdKey(newId);
+      // Check if the new ID exists in special_ids store (نص خام + مفتاح مطبّع)
       final existingStoreId = await _db
           .collection('special_ids')
           .where('royalId', isEqualTo: newId)
           .get();
+      final existingStoreKey = await _db
+          .collection('special_ids')
+          .where('royalIdKey', isEqualTo: newIdKey)
+          .get();
 
-      if (existingStoreId.docs.isNotEmpty) {
+      if (existingStoreId.docs.isNotEmpty ||
+          existingStoreKey.docs.isNotEmpty) {
         throw 'هذا المعرف موجود في متجر الآيديات المميزة ⚠️';
       }
 
       // Check if the new ID is already used by another user
+      // (نص خام + مفتاح مطبّع — يمنع تكرار مثل Abas_84 / abas_84)
       final existingIdCheck = await _db
           .collection('users')
           .where('royalId', isEqualTo: newId)
           .get();
+      final existingKeyCheck = await _db
+          .collection('users')
+          .where('royalIdKey', isEqualTo: newIdKey)
+          .get();
+      final existingShortKeyCheck = await _db
+          .collection('users')
+          .where('shortIdKey', isEqualTo: newIdKey)
+          .get();
 
-      if (existingIdCheck.docs.isNotEmpty) {
+      if (existingIdCheck.docs.isNotEmpty ||
+          existingKeyCheck.docs.isNotEmpty ||
+          existingShortKeyCheck.docs.isNotEmpty) {
         throw 'هذا المعرف مستخدم بالفعل من قبل مستخدم آخر ⚠️';
       }
 
@@ -782,6 +843,8 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
       await _db.collection('users').doc(_foundUserId).update({
         'royalId': newId,
         'shortId': newId,
+        'royalIdKey': newIdKey,
+        'shortIdKey': newIdKey,
         'royalIdUpdatedAt': FieldValue.serverTimestamp(),
       });
 
@@ -812,18 +875,22 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
   Future<void> _seedInitialData() async {
     await _db.collection('special_ids').add({
       'royalId': '777',
+      'royalIdKey': royalIdKey('777'),
       'price': 5000,
       'currencyType': 'stars',
       'category': 'شائع',
       'showInStore': true,
+      'isSold': false,
       'createdAt': FieldValue.serverTimestamp()
     });
     await _db.collection('special_ids').add({
       'royalId': 'ROYAL',
+      'royalIdKey': royalIdKey('ROYAL'),
       'price': 20000,
       'currencyType': 'points',
       'category': 'ملكي',
       'showInStore': true,
+      'isSold': false,
       'createdAt': FieldValue.serverTimestamp()
     });
   }

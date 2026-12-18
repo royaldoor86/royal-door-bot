@@ -32,8 +32,10 @@ class AgoraService {
   final _musicPositionController = StreamController<int>.broadcast();
   Stream<int> get musicPositionStream => _musicPositionController.stream;
 
-  final _mixingStateController = StreamController<AudioMixingStateType>.broadcast();
-  Stream<AudioMixingStateType> get mixingStateStream => _mixingStateController.stream;
+  final _mixingStateController =
+      StreamController<AudioMixingStateType>.broadcast();
+  Stream<AudioMixingStateType> get mixingStateStream =>
+      _mixingStateController.stream;
 
   String getAppId() {
     // استخدام App ID من ملف .env أو استخدام App ID افتراضي للاختبار
@@ -150,7 +152,7 @@ class AgoraService {
             }
             _connectionController
                 .add(ConnectionStateType.connectionStateConnected);
-            
+
             // تحسين: تفعيل السبيكر فقط إذا لم يتم كتمه مسبقاً
             if (!_isSpeakerMuted) {
               _engine?.setEnableSpeakerphone(true);
@@ -178,10 +180,11 @@ class AgoraService {
             _connectionController
                 .add(ConnectionStateType.connectionStateDisconnected);
           },
-          onAudioMixingStateChanged: (AudioMixingStateType state, AudioMixingReasonType reason) {
+          onAudioMixingStateChanged:
+              (AudioMixingStateType state, AudioMixingReasonType reason) {
             debugPrint("🎵 Agora Mixing State: $state, Reason: $reason");
             _mixingStateController.add(state);
-            if (state == AudioMixingStateType.audioMixingStateStopped || 
+            if (state == AudioMixingStateType.audioMixingStateStopped ||
                 state == AudioMixingStateType.audioMixingStateFailed) {
               _isMusicPlaying = false;
               _isMusicPaused = false;
@@ -277,7 +280,8 @@ class AgoraService {
       );
 
       final String userId = FirebaseAuth.instance.currentUser?.uid ?? '';
-      final int numericUid = userId.isEmpty ? 0 : (userId.hashCode & 0x7FFFFFFF);
+      final int numericUid =
+          userId.isEmpty ? 0 : (userId.hashCode & 0x7FFFFFFF);
 
       debugPrint(
           "🔊 Joining Agora channel: $channelId, uid: $numericUid, token: ${token != null ? 'provided' : 'null'}");
@@ -308,7 +312,7 @@ class AgoraService {
       if (_joined && !_isSpeakerMuted) {
         await _engine!.setEnableSpeakerphone(true);
       }
-      
+
       // التأكد من كتم المايك محلياً إذا كان داخلاً كمستمع فقط
       if (!asSpeaker) {
         await _engine!.muteLocalAudioStream(true);
@@ -324,8 +328,7 @@ class AgoraService {
 
   Future<void> updateClientRole(bool asSpeaker) async {
     if (kIsWeb) {
-      // WebRTC handles this automatically based on asSpeaker parameter in joinChannel
-      debugPrint("🔄 WebRTC role update not needed (handled in joinChannel)");
+      await _webRTCService.updateSpeakerRole(asSpeaker);
       return;
     }
 
@@ -405,14 +408,14 @@ class AgoraService {
       }
     } catch (e) {
       debugPrint("! Token fetch error: $e");
-      
+
       // التعامل مع أخطاء App Check و Timeout
       if (e is FirebaseFunctionsException) {
         if (e.code == 'deadline-exceeded') {
           debugPrint("⏰ Cloud Function timeout (DEADLINE_EXCEEDED)");
         }
       }
-      
+
       return null;
     }
   }
@@ -484,9 +487,10 @@ class AgoraService {
 
       // تحسين مؤقت الموضع باستخدام بيانات Agora
       _musicTimer?.cancel();
-      _musicTimer = Timer.periodic(const Duration(milliseconds: 500), (timer) async {
+      _musicTimer =
+          Timer.periodic(const Duration(milliseconds: 500), (timer) async {
         if (!_isMusicPlaying || _isMusicPaused) return;
-        
+
         final position = await _engine!.getAudioMixingCurrentPosition();
         if (position >= 0) {
           _musicPositionController.add(position); // Agora returns milliseconds
@@ -582,9 +586,13 @@ class AgoraService {
 
   /// كتم صوت الغرفة بالكامل (remote audio)
   Future<void> muteRoomAudio(bool muted) async {
+    _isRoomMuted = muted;
+    if (kIsWeb) {
+      await _webRTCService.muteRemoteAudio(muted);
+      return;
+    }
     if (_engine == null) return;
     try {
-      _isRoomMuted = muted;
       await _engine?.muteAllRemoteAudioStreams(muted);
       debugPrint('✅ Room audio ${muted ? "muted" : "unmuted"}');
     } catch (e) {
@@ -594,18 +602,22 @@ class AgoraService {
 
   /// كتم السبيكر (speakerphone)
   Future<void> muteSpeaker(bool muted) async {
+    _isSpeakerMuted = muted;
+    if (kIsWeb) {
+      await _webRTCService.setSpeakerphone(!muted);
+      return;
+    }
     if (_engine == null || !_joined) {
-      _isSpeakerMuted = muted;
       debugPrint('ℹ️ Speaker state saved until Agora joins the channel');
       return;
     }
     try {
-      _isSpeakerMuted = muted;
       await _engine?.setEnableSpeakerphone(!muted);
       debugPrint('✅ Speaker ${muted ? "muted" : "unmuted"}');
     } catch (e) {
       if (e.toString().contains('(-3')) {
-        debugPrint('ℹ️ Speaker route is unavailable on the current audio session');
+        debugPrint(
+            'ℹ️ Speaker route is unavailable on the current audio session');
       } else {
         debugPrint('❌ Error muting speaker: $e');
       }
@@ -619,7 +631,8 @@ class AgoraService {
   bool get isSpeakerMuted => _isSpeakerMuted;
 
   /// Web only: Check if audio is blocked by browser
-  bool get isAudioBlockedByBrowser => kIsWeb && _webRTCService.audioAutoplayBlocked;
+  bool get isAudioBlockedByBrowser =>
+      kIsWeb && _webRTCService.audioAutoplayBlocked;
 
   /// Web only: Stream for autoplay blocked state
   Stream<bool> get audioBlockedStream => _webRTCService.autoplayBlockedStream;
@@ -638,12 +651,11 @@ class AgoraService {
   Future<void> setBackgroundMode(bool inBackground) async {
     _isInBackground = inBackground;
 
-    // عند الاحتفاظ بالغرفة: أبقِ الصوت شغال دائماً
-    if (inBackground) {
-      // إلغاء كتم صوت الغرفة وتفعيل السبيكر
-      await muteRoomAudio(false);
-      await muteSpeaker(false);
+    // تطبيق حالة الكتم المحفوظة — في الخلفية والأمامية على حد سواء
+    await muteRoomAudio(_isRoomMuted);
+    await muteSpeaker(_isSpeakerMuted);
 
+    if (inBackground) {
       // إعدادات إضافية للصوت في الخلفية
       await _engine?.setParameters('{"che.audio.keep.audiosession":true}');
       await _engine?.setParameters('{"che.audio.focus.request":true}');
@@ -657,29 +669,14 @@ class AgoraService {
 
       debugPrint('✅ Background: Room audio continues');
     } else {
-      // عند العودة من الاحتفاظ، استعد حالة الصوت الأصلية
-      if (_isSpeakerMuted) {
-        await muteRoomAudio(true);
-        await muteSpeaker(true);
-      } else {
-        await muteRoomAudio(false);
-        await muteSpeaker(false);
-      }
       debugPrint('✅ Foreground: Room audio restored');
     }
   }
 
-  /// كتم/إلغاء كتم الصوت من شريط المحادثة
+  /// كتم/إلغاء كتم صوت الغرفة من شريط المحادثة
   Future<void> toggleMuteFromChat(bool muted) async {
-    _isSpeakerMuted = muted;
     await muteSpeaker(muted);
-
-    // إذا كان في الوضع الخلفي، كتم صوت الغرفة أيضاً
-    if (_isInBackground) {
-      await muteRoomAudio(muted);
-      debugPrint(
-          '✅ Chat toggle: Room audio ${muted ? "muted" : "unmuted"} (background mode)');
-    }
+    await muteRoomAudio(muted);
   }
 
   // --- Music State Getters ---

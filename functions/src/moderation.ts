@@ -31,11 +31,18 @@ export const applyRoomPenalty = functions.https.onCall(async (data, context) => 
     const room = roomSnap.data() ?? {};
     const admins = Array.isArray(room.admins) ? room.admins : [];
     const moderators = Array.isArray(room.moderators) ? room.moderators : [];
-    const isManager = room.ownerId === context.auth!.uid ||
-      admins.includes(context.auth!.uid) ||
-      moderators.includes(context.auth!.uid);
-    if (!isManager) {
+    const isOwnerOrAdmin = room.ownerId === context.auth!.uid ||
+      admins.includes(context.auth!.uid);
+    const isModerator = moderators.includes(context.auth!.uid);
+    if (!isOwnerOrAdmin && !isModerator) {
       throw new functions.https.HttpsError("permission-denied", "لا تملك صلاحية العقوبة");
+    }
+    // المشرفون يحتاجون صلاحية العقوبة المحددة من المالك
+    if (isModerator && !isOwnerOrAdmin) {
+      const perms = (room.moderatorPermissions ?? {}) as Record<string, unknown>;
+      if (perms["canPenalty"] !== true) {
+        throw new functions.https.HttpsError("permission-denied", "لا تملك صلاحية العقوبة");
+      }
     }
 
     const userSnap = await transaction.get(userRef);

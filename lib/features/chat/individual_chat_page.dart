@@ -35,6 +35,7 @@ import 'widgets/media_viewers.dart';
 import '../profile/user_profile_page.dart';
 import '../diaries/single_post_page.dart';
 import '../diaries/reels_feed_page.dart';
+import '../rooms/widgets/gift_animation_widget.dart';
 import '../../widgets/purchase_feedback.dart';
 
 export 'chat_message_widgets.dart';
@@ -94,6 +95,12 @@ class _IndividualChatPageState extends State<IndividualChatPage>
   String? _pendingScrollMessageId;
   final Map<String, GlobalKey> _messageKeys = {};
 
+  final Set<String> _seenMessageIds = <String>{};
+  bool _giftMessagesPrimed = false;
+  final List<MessageModel> _incomingGiftQueue = <MessageModel>[];
+  bool _isGiftAnimationVisible = false;
+  String _myDisplayName = '';
+
   Duration _audioPosition = Duration.zero;
 
   @override
@@ -111,6 +118,13 @@ class _IndividualChatPageState extends State<IndividualChatPage>
 
     _setupMessageSubscription();
     _setupRoomSubscription();
+
+    _firestoreService.getUserData(_currentUserId).then((data) {
+      final name = data?['name']?.toString() ?? '';
+      if (name.isNotEmpty && mounted) {
+        setState(() => _myDisplayName = name);
+      }
+    });
 
     _typingSubscription = FirebaseFirestore.instance
         .collection('chatRooms')
@@ -228,6 +242,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
         .streamMessages(widget.roomId, limit: _messageLimit, userId: _currentUserId)
         .listen((messages) {
       if (messages.isNotEmpty) {
+        _processIncomingGiftMessages(messages);
         final latestMsg = messages.first;
         if (_lastMessageId != null && latestMsg.id != _lastMessageId) {
           if (latestMsg.senderId != _currentUserId) {
@@ -262,6 +277,100 @@ class _IndividualChatPageState extends State<IndividualChatPage>
         }
       }
     });
+  }
+
+  void _processIncomingGiftMessages(List<MessageModel> messages) {
+    if (!_giftMessagesPrimed) {
+      // أول تحميل: لا نعرض هدايا قديمة، لكن نعرض الهدية إن كانت غير مقروءة
+      for (final m in messages.reversed) {
+        _seenMessageIds.add(m.id);
+        if (m.type == MessageType.gift &&
+            m.senderId != _currentUserId &&
+            !m.isRead) {
+          _incomingGiftQueue.add(m);
+        }
+      }
+      _giftMessagesPrimed = true;
+      _showNextGiftAnimation();
+      return;
+    }
+    for (final m in messages.reversed) {
+      if (m.id.isEmpty || _seenMessageIds.contains(m.id)) continue;
+      _seenMessageIds.add(m.id);
+      if (m.type == MessageType.gift && m.senderId != _currentUserId) {
+        _incomingGiftQueue.add(m);
+      }
+    }
+    _showNextGiftAnimation();
+  }
+
+  void _showNextGiftAnimation() {
+    if (_incomingGiftQueue.isEmpty ||
+        _isGiftAnimationVisible ||
+        !mounted) {
+      return;
+    }
+    final message = _incomingGiftQueue.removeAt(0);
+    _showGiftAnimationForMessage(message);
+  }
+
+  Future<void> _showGiftAnimationForMessage(MessageModel message,
+      {bool isSender = false}) async {
+    if (_isGiftAnimationVisible || !mounted) return;
+    _isGiftAnimationVisible = true;
+    try {
+      Map<String, dynamic>? giftData;
+      final giftId = message.giftId;
+      if (giftId != null && giftId.isNotEmpty) {
+        try {
+          final doc = await FirebaseFirestore.instance
+              .collection('gifts')
+              .doc(giftId)
+              .get();
+          if (doc.exists) giftData = doc.data();
+        } catch (_) {}
+      }
+      if (!mounted) return;
+
+      final giftType = message.giftType ??
+          giftData?['giftType']?.toString() ??
+          giftData?['type']?.toString();
+      final imageUrl = message.giftImage ??
+          giftData?['imageUrl']?.toString() ??
+          '';
+      final storedVideo = giftData?['videoUrl']?.toString() ?? '';
+      final giftVideoUrl = storedVideo.isNotEmpty
+          ? storedVideo
+          : (giftType == 'video' ? imageUrl : null);
+      final myName =
+          _myDisplayName.isNotEmpty ? _myDisplayName : 'أنت';
+      final senderName = isSender ? myName : widget.otherUser.name;
+      final receiverName = isSender ? widget.otherUser.name : myName;
+
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        barrierColor: Colors.black.withValues(alpha: 0.5),
+        builder: (ctx) => RoyalGiftAnimation(
+          giftName: message.giftName ??
+              giftData?['name']?.toString() ??
+              'هدية',
+          giftImageUrl: imageUrl,
+          giftVideoUrl: giftVideoUrl,
+          senderName: senderName,
+          receiverName: receiverName,
+          count: 1,
+          giftType: giftType,
+          soundUrl: giftData?['soundUrl']?.toString(),
+          onComplete: () {
+            if (ctx.mounted) Navigator.pop(ctx);
+          },
+        ),
+      );
+    } finally {
+      _isGiftAnimationVisible = false;
+      _showNextGiftAnimation();
+    }
   }
 
   @override
@@ -1526,6 +1635,9 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                         onTap: () {
                           if (_isSelectionMode) {
                             _toggleSelection(message.id);
+                          } else if (message.type == MessageType.gift) {
+                            _showGiftAnimationForMessage(message,
+                                isSender: isMe);
                           } else if (isMe) {
                             _showMessageInfo(message);
                           }
@@ -2244,6 +2356,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
           _firestoreService.sendMessage(widget.roomId, message);
           _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
           setState(() => _replyingTo = null);
+          _showGiftAnimationForMessage(message, isSender: true);
         },
       ),
     );

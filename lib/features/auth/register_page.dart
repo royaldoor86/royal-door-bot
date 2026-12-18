@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:country_picker/country_picker.dart';
 import '../../app_theme.dart';
+import '../../core/royal_id_key.dart';
 import '../../services/user_bootstrap_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/session_tracking_service.dart';
@@ -350,6 +351,7 @@ class _RegisterPageState extends State<RegisterPage> {
         'stars': 0,
         'userLevel': 1,
         'royalId': user.uid.substring(0, 8),
+        'royalIdKey': royalIdKey(user.uid.substring(0, 8)),
         'role': 'user',
         'isAgent': false,
         'isPrivate': false,
