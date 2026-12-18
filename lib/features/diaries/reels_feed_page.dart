@@ -530,6 +530,14 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
               },
             ),
             ListTile(
+              leading: const Icon(Icons.download_outlined, color: Colors.white),
+              title: const Text('تحميل الريلز', style: TextStyle(color: Colors.white)),
+              onTap: () {
+                Navigator.pop(ctx);
+                downloadMedia(context, reel.videoUrl, isImage: false);
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.link_rounded, color: Colors.white),
               title: const Text('نسخ الرابط', style: TextStyle(color: Colors.white)),
               onTap: () {

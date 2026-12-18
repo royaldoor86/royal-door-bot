@@ -14,6 +14,7 @@ import '../../app_theme.dart';
 import '../../widgets/feature_lock_wrapper.dart';
 import '../../widgets/royal_frame_widget.dart';
 import 'widgets/mention_text.dart';
+import 'diaries_utils.dart';
 
 class StoryViewer extends StatefulWidget {
   final List<StoryModel> stories;
@@ -470,12 +471,28 @@ class _StoryViewerState extends State<StoryViewer> {
                             ],
                           ),
                         ),
+                        if (story.videoUrl?.isNotEmpty == true ||
+                            story.imageUrl?.isNotEmpty == true)
+                          const PopupMenuItem<String>(
+                            value: 'download',
+                            child: Row(
+                              children: [
+                                Icon(Icons.download_outlined,
+                                    color: Colors.white70, size: 20),
+                                SizedBox(width: 12),
+                                Text('تحميل القصة',
+                                    style: TextStyle(color: Colors.white)),
+                              ],
+                            ),
+                          ),
                       ],
                       onSelected: (String value) {
                         if (value == 'viewers') {
                           _showViewers();
                         } else if (value == 'delete') {
                           _showDeleteConfirmation();
+                        } else if (value == 'download') {
+                          _downloadStory();
                         }
                       },
                     )
@@ -530,6 +547,20 @@ class _StoryViewerState extends State<StoryViewer> {
                             ],
                           ),
                         ),
+                        if (story.videoUrl?.isNotEmpty == true ||
+                            story.imageUrl?.isNotEmpty == true)
+                          const PopupMenuItem<String>(
+                            value: 'download',
+                            child: Row(
+                              children: [
+                                Icon(Icons.download_outlined,
+                                    color: Colors.white70, size: 20),
+                                SizedBox(width: 12),
+                                Text('تحميل القصة',
+                                    style: TextStyle(color: Colors.white)),
+                              ],
+                            ),
+                          ),
                       ],
                       onSelected: (String value) {
                         if (value == 'archive') {
@@ -538,6 +569,8 @@ class _StoryViewerState extends State<StoryViewer> {
                           _showReportStory();
                         } else if (value == 'close') {
                           _closeViewer();
+                        } else if (value == 'download') {
+                          _downloadStory();
                         }
                       },
                     ),
@@ -896,6 +929,20 @@ class _StoryViewerState extends State<StoryViewer> {
       debugPrint('Error sending private reply: $e');
     }
 
+    _resume();
+  }
+
+  Future<void> _downloadStory() async {
+    final s = _currentStory;
+    final hasVideo = s.videoUrl != null && s.videoUrl!.isNotEmpty;
+    final url = hasVideo ? s.videoUrl! : s.imageUrl;
+    if (url == null || url.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('لا توجد وسائط في هذه القصة')));
+      return;
+    }
+    _pause();
+    await downloadMedia(context, url, isImage: !hasVideo);
     _resume();
   }
 

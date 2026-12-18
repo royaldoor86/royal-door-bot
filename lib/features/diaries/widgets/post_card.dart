@@ -381,6 +381,7 @@ class _PostCardState extends State<PostCard> {
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(leading: const Icon(Icons.share_outlined, color: Colors.white), title: const Text('مشاركة المنشور', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'share')),
+          ListTile(leading: const Icon(Icons.download_outlined, color: Colors.white), title: const Text('تحميل المنشور', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'download')),
           if (!isOwner) ListTile(leading: const Icon(Icons.report_problem_outlined, color: Colors.orangeAccent), title: const Text('إبلاغ عن المنشور', style: TextStyle(color: Colors.orangeAccent)), onTap: () => Navigator.pop(ctx, 'report')),
           if (isOwner) ListTile(leading: const Icon(Icons.edit_outlined, color: Colors.white), title: const Text('تعديل المنشور', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'edit')),
           if (isOwner) ListTile(leading: const Icon(Icons.delete_forever_outlined, color: Colors.redAccent), title: const Text('حذف المنشور', style: TextStyle(color: Colors.redAccent)), onTap: () => Navigator.pop(ctx, 'delete')),
@@ -390,6 +391,7 @@ class _PostCardState extends State<PostCard> {
     );
 
     if (res == 'share') sharePostWithMedia(context, post);
+    if (res == 'download') downloadPostMedia(context, post);
     if (res == 'report') _reportPost(context, post);
     if (res == 'edit') {
       if (context.mounted) {

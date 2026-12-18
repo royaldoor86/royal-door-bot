@@ -5,8 +5,9 @@ import 'package:intl/intl.dart';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:dio/dio.dart';
+import 'package:gal/gal.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -36,25 +37,91 @@ String formatPostDate(DateTime dt) {
   }
 }
 
+Future<bool> _ensureGalleryAccess(BuildContext context) async {
+  try {
+    if (await Gal.hasAccess()) return true;
+    if (await Gal.requestAccess()) return true;
+  } catch (_) {}
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('يلزم إذن الوصول إلى المعرض لحفظ الملف')),
+    );
+  }
+  return false;
+}
+
+Future<void> _saveRemoteToGallery(String url, {required bool isVideo}) async {
+  final tempDir = await getTemporaryDirectory();
+  final path =
+      '${tempDir.path}/royal_dl_${DateTime.now().millisecondsSinceEpoch}_${url.hashCode.abs()}.${isVideo ? 'mp4' : 'jpg'}';
+  await Dio().download(url, path);
+  if (isVideo) {
+    await Gal.putVideo(path);
+  } else {
+    await Gal.putImage(path);
+  }
+  try {
+    await File(path).delete();
+  } catch (_) {}
+}
+
 Future<void> downloadMedia(BuildContext context, String url,
     {required bool isImage}) async {
+  if (url.isEmpty) return;
   try {
-    final status = await Permission.storage.request();
-    if (!status.isGranted) {
-      if (Platform.isAndroid) {
-        await Permission.photos.request();
-        await Permission.videos.request();
-      }
-    }
-    final uri = Uri.parse(url);
-    final res = await http.get(uri);
-    final dir = await getTemporaryDirectory();
-    final file = File(
-        '${dir.path}/download_${DateTime.now().millisecondsSinceEpoch}.${isImage ? 'jpg' : 'mp4'}');
-    await file.writeAsBytes(res.bodyBytes);
+    if (!await _ensureGalleryAccess(context)) return;
+    await _saveRemoteToGallery(url, isVideo: !isImage);
     if (context.mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('تم التحميل بنجاح ✅')));
+          .showSnackBar(const SnackBar(content: Text('تم الحفظ في المعرض ✅')));
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('فشل التحميل')));
+    }
+  }
+}
+
+Future<void> downloadPostMedia(BuildContext context, PostModel post) async {
+  final List<({String url, bool isVideo})> media = [];
+  if (post.videoUrl != null && post.videoUrl!.isNotEmpty) {
+    media.add((url: post.videoUrl!, isVideo: true));
+  } else {
+    final urls = (post.imageUrls != null && post.imageUrls!.isNotEmpty)
+        ? post.imageUrls!
+        : (post.imageUrl != null && post.imageUrl!.isNotEmpty
+            ? [post.imageUrl!]
+            : <String>[]);
+    for (final u in urls) {
+      if (u.isNotEmpty) media.add((url: u, isVideo: false));
+    }
+  }
+
+  if (media.isEmpty) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('لا توجد وسائط في هذا المنشور')));
+    }
+    return;
+  }
+
+  try {
+    if (!await _ensureGalleryAccess(context)) return;
+    var saved = 0;
+    for (final m in media) {
+      try {
+        await _saveRemoteToGallery(m.url, isVideo: m.isVideo);
+        saved++;
+      } catch (_) {}
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(saved > 0
+                ? 'تم حفظ $saved ملف في المعرض ✅'
+                : 'فشل تحميل الوسائط')),
+      );
     }
   } catch (e) {
     if (context.mounted) {
