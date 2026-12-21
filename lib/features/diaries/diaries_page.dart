@@ -14,7 +14,6 @@ import '../../services/content_visibility_service.dart';
 import '../../services/storage_service.dart';
 import '../../services/localization_service.dart';
 import '../../models/post_model.dart';
-import '../../models/privacy_model.dart';
 import '../../models/story_model.dart';
 import '../../models/reel_model.dart';
 import '../../models/user_model.dart';
@@ -790,7 +789,6 @@ class _ReelsSection extends StatelessWidget {
                 BlockedUsersService.instance
                     .filterReels(firestoreService.streamReels()),
                 authorIdOf: (r) => r.authorId,
-                isPublicContentOf: (r) => r.privacy == PrivacyLevel.public,
               ),
               builder: (context, snapshot) {
                 final reels = snapshot.data ?? const <ReelModel>[];
@@ -1249,7 +1247,6 @@ class _StoriesSectionState extends State<_StoriesSection> {
           BlockedUsersService.instance
               .filterStories(firestoreService.streamStories()),
           authorIdOf: (s) => s.userId,
-          isPublicContentOf: (s) => s.privacy == PrivacyLevel.public,
         ),
         builder: (context, snapshot) {
           if (!snapshot.hasData) {

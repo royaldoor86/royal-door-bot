@@ -1087,6 +1087,9 @@ const PUBLIC_PROFILE_FIELDS = [
   "isOnline", "lastSeen", "vipRank", "vipExpiryDate", "vipIncognito", "createdAt",
   "privilegeSettings", "privileges",
   "friends", "following", "followers", "profileLikes",
+  // إعدادات الخصوصية التفاعلية — آمنة للعرض العام لأنها تقرر سلوكهم هم
+  "allowFriendRequests", "allowMessagesFromEveryone",
+  "allowMessagesFromFriendsOnly", "allowMessagesFromNoOne",
 ];
 
 function buildPublicProfile(

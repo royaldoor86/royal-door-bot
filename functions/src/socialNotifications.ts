@@ -322,14 +322,12 @@ async function processSocialContent(params: SocialContentParams): Promise<void> 
   const senderPic = (senderData.profilePic || senderData.photo || senderData.profile_pic || "").toString();
   const excerpt = params.excerpt ?? params.text ?? "";
 
-  // الحسابات الخاصة: إشعارات المنشن/الهاشتاق تقتصر على متابعيها وأصدقائها
-  const senderIsPrivate = senderData.isPrivate === true;
-  const recipientFilter = senderIsPrivate
-    ? new Set<string>([
-      ...((senderData.followers as string[] | undefined) ?? []),
-      ...((senderData.friends as string[] | undefined) ?? []),
-    ])
-    : null;
+  // الإشعارات مقتصرة على شبكة علاقات المُرسِل: متابعوه وأصدقاؤه فقط —
+  // لا يصل أي إشعار (منشن/هاشتاق) من شخص ليس في شبكتك
+  const recipientFilter = new Set<string>([
+    ...((senderData.followers as string[] | undefined) ?? []),
+    ...((senderData.friends as string[] | undefined) ?? []),
+  ]);
 
   const jobs: Array<Promise<void>> = [];
   if (mentions.length > 0) {

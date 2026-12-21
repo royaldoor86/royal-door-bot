@@ -3,13 +3,13 @@ import 'package:flutter/foundation.dart';
 
 import 'firestore_service.dart';
 
-/// يتحكم في رؤية المحتوى الاجتماعي (ريلز / قصص / منشورات) حسب الخصوصية:
+/// يتحكم في رؤية المحتوى الاجتماعي (ريلز / قصص / منشورات) — نظام مغلق:
 ///
+/// - لا يظهر أي محتوى إلا لأشخاص لهم علاقة بصاحب المحتوى:
+///   المتابعون (followers) والأصدقاء (friends) — مثل تيك توك/إنستغرام
+///   في وضع الحسابات الخاصة، لكن مطبّق على مستوى الشبكة كلها.
 /// - صاحب المحتوى يرى كل شيء خاص به.
-/// - من أتابعك أو كان صديقك (أنت موجود في following/friends الخاصة بك)
-///   يرى كل محتواك — حتى لو كان حسابك خاصاً.
-/// - الغرباء يرون فقط المحتوى ذو privacy=general العام من الحسابات
-///   غير الخاصة (isPrivate = false).
+/// - الغرباء لا يرون أي ريلز/قصة/منشور حتى لو كان الحساب عاماً.
 ///
 /// ملاحظة: هذه فلترة واجهة مستخدم. الإنفاذ الحقيقي للمستندات المفردة
 /// يتم في firestore.rules (allow get)، وللإشعارات في Cloud Functions.
@@ -35,93 +35,37 @@ class ContentVisibilityService {
     }
   }
 
-  final Map<String, bool> _isPrivateCache = {};
   final Map<String, bool> _notifyCache = {};
 
-  /// هل حساب هذا المؤلف خاص؟ (مع كاش — تبديل الخصوصية نادر)
-  Future<bool> _isPrivateAuthor(String authorId) async {
-    final cached = _isPrivateCache[authorId];
-    if (cached != null) return cached;
-    try {
-      final profiles = await _firestore.getPublicUserProfiles([authorId]);
-      final isPrivate = profiles[authorId]?.isPrivate ?? false;
-      _isPrivateCache[authorId] = isPrivate;
-      return isPrivate;
-    } catch (e) {
-      debugPrint('ContentVisibility: profile lookup failed for $authorId: $e');
-      return false; // fail-open: لا نُخفي محتوى عاماً بسبب خطأ شبكة
-    }
-  }
-
-  /// هل يمكنني رؤية محتوى هذا المؤلف؟
-  /// [isPublicContent] = هل خصوصية المحتوى نفسه public.
-  Future<bool> canView(
-    String authorId, {
-    required bool isPublicContent,
-  }) async {
+  /// هل يمكنني رؤية محتوى هذا المؤلف؟ (شبكة فقط — لا استثناء للعامة)
+  Future<bool> canView(String authorId) async {
     final uid = _myUid;
     if (uid == null) return false;
     if (authorId == uid) return true;
     final network = await _myNetworkIds();
-    if (network.contains(authorId)) return true;
-    if (!isPublicContent) return false;
-    return !(await _isPrivateAuthor(authorId));
+    return network.contains(authorId);
   }
 
-  /// فلترة قائمة كاملة بكفاءة: جلب بروفايلات المؤلفين على دفعات (50/طلب).
+  /// فلترة قائمة كاملة: تُبقي فقط محتوى شبكة العلاقات الخاصة بي.
   Future<List<T>> filterVisible<T>(
     List<T> items, {
     required String Function(T) authorIdOf,
-    required bool Function(T) isPublicContentOf,
   }) async {
     final uid = _myUid;
     if (uid == null) return const [];
     final network = await _myNetworkIds();
-
-    // المؤلفون غير المرتبطين بمحتوى عام — يحتاجون فحص isPrivate
-    final needCheck = <String>{};
-    for (final item in items) {
-      final authorId = authorIdOf(item);
-      if (authorId == uid ||
-          network.contains(authorId) ||
-          !isPublicContentOf(item)) {
-        continue;
-      }
-      if (!_isPrivateCache.containsKey(authorId)) needCheck.add(authorId);
-    }
-
-    if (needCheck.isNotEmpty) {
-      try {
-        final profiles =
-            await _firestore.getPublicUserProfiles(needCheck.toList());
-        for (final id in needCheck) {
-          _isPrivateCache[id] = profiles[id]?.isPrivate ?? false;
-        }
-      } catch (e) {
-        debugPrint('ContentVisibility: batch profile lookup failed: $e');
-      }
-    }
-
-    return items.where((item) {
-      final authorId = authorIdOf(item);
-      if (authorId == uid || network.contains(authorId)) return true;
-      if (!isPublicContentOf(item)) return false;
-      return _isPrivateCache[authorId] != true;
-    }).toList();
+    return items
+        .where((item) => network.contains(authorIdOf(item)))
+        .toList();
   }
 
   /// نسخة Stream من filterVisible — تُعيد الإصدار عند كل تحديث للمصدر.
   Stream<List<T>> filterStream<T>(
     Stream<List<T>> source, {
     required String Function(T) authorIdOf,
-    required bool Function(T) isPublicContentOf,
   }) async* {
     await for (final items in source) {
-      yield await filterVisible(
-        items,
-        authorIdOf: authorIdOf,
-        isPublicContentOf: isPublicContentOf,
-      );
+      yield await filterVisible(items, authorIdOf: authorIdOf);
     }
   }
 
@@ -141,10 +85,12 @@ class ContentVisibilityService {
       final data = await _firestore.getPublicUserProfileData(targetUid);
       if (data == null) {
         allowed = true; // fail-open
-      } else if (data['isPrivate'] == true) {
-        final isFriend = data['isFriend'] == true;
+      } else {
+        // الإشعارات مقتصرة على شبكة العلاقات: من هم في
+        // متابعي المستلم أو أصدقائه — لا إشعار من أي غريب
         final followers = (data['followers'] as List?) ?? const [];
-        allowed = isFriend || followers.contains(actorId);
+        final friends = (data['friends'] as List?) ?? const [];
+        allowed = followers.contains(actorId) || friends.contains(actorId);
       }
     } catch (e) {
       debugPrint('ContentVisibility: notify check failed: $e');
@@ -156,7 +102,6 @@ class ContentVisibilityService {
 
   /// إبطال الكاش (مثلاً بعد تغيير إعدادات الخصوصية أو متابعة/إلغاء).
   void invalidate() {
-    _isPrivateCache.clear();
     _notifyCache.clear();
   }
 }

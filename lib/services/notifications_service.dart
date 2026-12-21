@@ -420,12 +420,9 @@ class NotificationsService {
       final authorId = storyData['userId'] as String?;
       if (authorId == null || authorId.isEmpty) return;
 
-      // لا نفتح قصص الحسابات الخاصة لغير المتابعين/الأصدقاء
-      final storyPrivacy = storyData['privacy']?.toString() ?? 'public';
-      final canView = await ContentVisibilityService.instance.canView(
-        authorId,
-        isPublicContent: storyPrivacy == 'public',
-      );
+      // لا نفتح قصص الحسابات التي ليست في شبكة علاقاتي
+      final canView =
+          await ContentVisibilityService.instance.canView(authorId);
       if (!canView) return;
 
       final storiesSnap = await _firestore

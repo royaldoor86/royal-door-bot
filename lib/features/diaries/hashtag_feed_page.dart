@@ -64,8 +64,7 @@ class _HashtagFeedPageState extends State<HashtagFeedPage>
       posts.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return posts;
     })),
-        authorIdOf: (p) => p.authorId,
-        isPublicContentOf: (p) => p.privacy == PrivacyLevel.public);
+        authorIdOf: (p) => p.authorId);
   }
 
   Stream<List<ReelModel>> _reelsStream() {
@@ -84,8 +83,7 @@ class _HashtagFeedPageState extends State<HashtagFeedPage>
       reels.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return reels;
     })),
-        authorIdOf: (r) => r.authorId,
-        isPublicContentOf: (r) => r.privacy == PrivacyLevel.public);
+        authorIdOf: (r) => r.authorId);
   }
 
   @override

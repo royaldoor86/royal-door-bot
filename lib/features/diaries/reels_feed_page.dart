@@ -13,7 +13,6 @@ import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
 import '../../services/blocked_users_service.dart';
 import '../../services/content_visibility_service.dart';
-import '../../models/privacy_model.dart';
 import '../profile/user_details_view_page.dart';
 import '../../widgets/royal_frame_widget.dart';
 import 'create_reel_page.dart';
@@ -106,7 +105,6 @@ class _ReelsFeedPageState extends State<ReelsFeedPage> {
             BlockedUsersService.instance
                 .filterReels(_firestore.streamReels(authorId: widget.authorId)),
             authorIdOf: (r) => r.authorId,
-            isPublicContentOf: (r) => r.privacy == PrivacyLevel.public,
           ),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {

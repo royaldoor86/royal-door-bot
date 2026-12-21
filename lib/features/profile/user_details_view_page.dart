@@ -681,11 +681,17 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         return;
       }
       if (_hasPendingRequest) {
-        final docRef = FirebaseFirestore.instance
+        // الطلبات تُنشأ بـ .add() (معرّف عشوائي) — نبحث بالحقول لا بالمعرّف
+        final outgoing = await FirebaseFirestore.instance
             .collection('friendRequests')
-            .doc('${_currentUserId}_${widget.user.uid}');
-        final doc = await docRef.get();
-        if (doc.exists) await docRef.delete();
+            .where('senderId', isEqualTo: _currentUserId)
+            .where('receiverId', isEqualTo: widget.user.uid)
+            .where('status', isEqualTo: 'pending')
+            .limit(1)
+            .get();
+        if (outgoing.docs.isNotEmpty) {
+          await outgoing.docs.first.reference.delete();
+        }
         if (mounted) setState(() => _hasPendingRequest = false);
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('تم إلغاء طلب الصداقة')));
@@ -2370,6 +2376,25 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   }
 
   Widget _buildMomentsTab() {
+    // اللحظات مرئية فقط لأصحابها أو من هم في شبكة علاقاتهم
+    // (متابع أو صديق) — لا تظهر لأي زائر آخر حتى لو كان الحساب عاماً
+    final isOwn = _currentUserId == widget.user.uid;
+    final isConnected = isOwn || _isFriend || _isFollowing;
+    if (!isConnected) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.lock_outline, color: Colors.white38, size: 40),
+            SizedBox(height: 8),
+            Text(
+              'اللحظات متاحة للمتابعين والأصدقاء فقط',
+              style: TextStyle(color: Colors.white38, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
     return StableStreamBuilder<QuerySnapshot>(
       stream: _momentsStream(),
       builder: (context, snapshot) {

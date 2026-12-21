@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../models/post_model.dart';
-import '../../models/privacy_model.dart';
 import '../../services/firestore_service.dart';
 import '../../services/content_visibility_service.dart';
 import '../../app_theme.dart';
@@ -48,10 +47,8 @@ class _SinglePostPageState extends State<SinglePostPage> {
         future: () async {
           final post = await fs.getPostById(widget.postId);
           if (post == null) return null;
-          final canView = await ContentVisibilityService.instance.canView(
-            post.authorId,
-            isPublicContent: post.privacy == PrivacyLevel.public,
-          );
+          final canView = await ContentVisibilityService.instance
+              .canView(post.authorId);
           return canView ? post : null;
         }(),
         builder: (context, snapshot) {

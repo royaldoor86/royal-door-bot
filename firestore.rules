@@ -112,8 +112,7 @@ service cloud.firestore {
 
     // الرؤية الكاملة لمستند واحد (get):
     // - صاحب المحتوى يرى كل شيء
-    // - المتابعون والأصدقاء يرون كل شيء (بما فيه الحسابات الخاصة)
-    // - الغرباء يرون فقط المحتوى public من الحسابات غير الخاصة
+    // - المتابعون والأصدقاء يرون كل شيء — لا يحق لأي زائر آخر القراءة
     function canViewUserContent(ownerId, privacy) {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/users/$(ownerId)) &&
@@ -122,19 +121,19 @@ service cloud.firestore {
           (
             isConnectedToUser(ownerId) &&
             !isBlockedBetween(ownerId)
-          ) ||
-          (
-            privacy == 'public' &&
-            get(/databases/$(database)/documents/users/$(ownerId)).data.get('isPrivate', false) == false &&
-            get(/databases/$(database)/documents/users/$(ownerId)).data.get('profileVisibilityPublic', true) == true &&
-            !isBlockedBetween(ownerId)
           )
         );
     }
 
     // --- 1. الإعدادات والبيانات العامة (لضمان استقرار الإقلاع) ---
     match /system_settings/{id} { allow read: if true; allow write: if isAdmin(); }
-    match /settings/{id} { allow read: if true; allow write: if isAdmin(); }
+    // وثائق الإعدادات العامة (marquee, app_announcement...) للأدمن فقط،
+    // أما settings/{uid} فإعدادات المستخدم نفسه — يكتبها هو فقط
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if isAdmin() ||
+          (isSignedIn() && request.auth.uid == id);
+    }
     match /app_texts/{id} { allow read: if true; allow write: if isAdmin(); }
     match /announcements/{id} { allow read: if true; allow write: if isAdmin(); }
     match /global_announcements/{id} {
@@ -1150,6 +1149,12 @@ service cloud.firestore {
     // --- 9.2 إدارة الإشعارات ---
     match /notification_templates/{id} { allow read, write: if isAdmin(); }
     match /notification_logs/{id} { allow read, write: if isAdmin(); }
+    // سجل محاولات إرسال Push من العميل — إنشاء فقط لأي مستخدم مسجل
+    match /push_logs/{id} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn();
+      allow update, delete: if false;
+    }
     match /broadcast_logs/{id} {
       allow read: if isAdmin();
       allow write: if false;

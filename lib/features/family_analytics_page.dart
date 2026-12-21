@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../app_theme.dart';
+import '../services/firestore_service.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyAnalyticsPage extends StatefulWidget {
@@ -697,18 +698,19 @@ class _ContributorStatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final contribution = contributor['totalContribution'] ?? 0;
-    final uid = contributor['uid'];
+    final uid = contributor['uid']?.toString() ?? '';
 
-    return StableStreamBuilder<DocumentSnapshot>(
+    // قراءة docs/users للآخرين مقيّدة بالمالك/الأدمن — نستخدم الملف العام
+    return StableStreamBuilder<dynamic>(
       stream:
-          FirebaseFirestore.instance.collection('users').doc(uid).snapshots(),
+          Stream.fromFuture(FirestoreService().getPublicUserProfile(uid)),
       builder: (context, snapshot) {
-        if (!snapshot.hasData) {
+        final user = snapshot.data;
+        if (user == null) {
           return const SizedBox.shrink();
         }
-        final userData = snapshot.data!.data() as Map<String, dynamic>?;
-        final name = userData?['name'] ?? 'بدون اسم';
-        final profilePic = userData?['profilePic'];
+        final name = user.name.isNotEmpty ? user.name : 'بدون اسم';
+        final profilePic = user.profilePic;
 
         return ListTile(
           leading: Row(

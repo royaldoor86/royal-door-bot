@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import '../app_theme.dart';
 import '../services/firestore_service.dart';
 import '../services/content_visibility_service.dart';
-import '../models/privacy_model.dart';
 import 'diaries/reels_feed_page.dart';
 import 'diaries/single_post_page.dart';
 import 'diaries/story_viewer.dart';
@@ -15,7 +14,6 @@ import 'chat/individual_chat_page.dart';
 import 'chat/group_chat_page.dart';
 import 'family_chat_page.dart';
 import 'profile/user_details_view_page.dart';
-import '../models/user_model.dart';
 import '../models/chat_model.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
@@ -537,11 +535,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   Future<void> _navigateToUserProfile(String userId) async {
     try {
-      final userDoc = await _db.collection('users').doc(userId).get();
-      if (!userDoc.exists) return;
-
+      // قراءة docs/users للآخرين مقيّدة بالمالك/الأدمن — نستخدم الملف العام
       final userData =
-          UserModel.fromMap(userDoc.data() as Map<String, dynamic>, userId);
+          await FirestoreService().getPublicUserProfile(userId);
+      if (!mounted || userData == null) return;
+
       if (mounted) {
         Navigator.push(
           context,
@@ -613,7 +611,6 @@ class _NotificationsPageState extends State<NotificationsPage> {
           .filterStream(
             FirestoreService().streamStories(),
             authorIdOf: (s) => s.userId,
-            isPublicContentOf: (s) => s.privacy == PrivacyLevel.public,
           )
           .first;
       if (!mounted) return;
@@ -716,11 +713,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
         orElse: () => '',
       );
       if (otherUserId.isEmpty) return;
-      final userDoc =
-          await _db.collection('users').doc(otherUserId).get();
-      if (!mounted || !userDoc.exists) return;
-      final otherUser = UserModel.fromMap(
-          userDoc.data() as Map<String, dynamic>, otherUserId);
+      final otherUser = await FirestoreService()
+          .getPublicUserProfile(otherUserId);
+      if (!mounted || otherUser == null) return;
       Navigator.push(
         context,
         MaterialPageRoute(

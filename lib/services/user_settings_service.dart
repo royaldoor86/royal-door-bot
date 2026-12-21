@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
+import 'firestore_service.dart';
+
 /// مركزية إدارة إعدادات المستخدم
 class UserSettingsService {
   static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -241,6 +243,19 @@ class UserSettingsService {
 
   // ==================== التحقق من الصلاحيات ====================
 
+  /// الملف العام للمستخدم الهدف عبر Cloud Function —
+  /// قراءة docs/users للآخرين مقيّدة بالمالك/الأدمن فقط
+  static Future<Map<String, dynamic>?> _targetPublicData(
+      String targetUserId) async {
+    try {
+      return await FirestoreService()
+          .getPublicUserProfileData(targetUserId);
+    } catch (e) {
+      debugPrint('Error fetching public profile: $e');
+      return null;
+    }
+  }
+
   /// التحقق مما إذا كان المستخدم يمكنه إرسال رسالة لمستخدم آخر
   static Future<bool> canSendMessageTo(String targetUserId) async {
     final currentUserId = _auth.currentUser?.uid;
@@ -248,23 +263,23 @@ class UserSettingsService {
 
     // التحقق من إعدادات المستخدم المستهدف
     try {
-      final doc = await _firestore.collection('users').doc(targetUserId).get();
-      if (doc.exists) {
-        final data = doc.data() as Map<String, dynamic>;
-        final allowFromEveryone = data['allowMessagesFromEveryone'] ?? true;
-        final allowFromFriendsOnly = data['allowMessagesFromFriendsOnly'] ?? false;
-        final allowFromNoOne = data['allowMessagesFromNoOne'] ?? false;
-
-        if ((data['blockedUsers'] as List?)?.contains(currentUserId) == true ||
+      final data = await _targetPublicData(targetUserId);
+      if (data != null) {
+        // المستهدف حظرني (blockedMe) أو أنا حظرته
+        if (data['blockedMe'] == true ||
             await isUserBlocked(targetUserId)) {
           return false;
         }
 
+        final allowFromEveryone = data['allowMessagesFromEveryone'] ?? true;
+        final allowFromFriendsOnly = data['allowMessagesFromFriendsOnly'] ?? false;
+        final allowFromNoOne = data['allowMessagesFromNoOne'] ?? false;
+
         if (allowFromNoOne) return false;
         if (allowFromEveryone) return true;
         if (allowFromFriendsOnly) {
-          // التحقق من الصداقة
-          return await _areFriends(currentUserId, targetUserId);
+          // isFriend من الملف العام: المستهدف يعتبرني صديقاً
+          return data['isFriend'] == true;
         }
       }
     } catch (e) {
@@ -273,42 +288,15 @@ class UserSettingsService {
     return true;
   }
 
-  /// التحقق من الصداقة بين مستخدمين
-  static Future<bool> _areFriends(String userId1, String userId2) async {
-    try {
-      final doc1 = await _firestore
-          .collection('users')
-          .doc(userId1)
-          .collection('friends')
-          .doc(userId2)
-          .get();
-
-      if (doc1.exists) return true;
-
-      final doc2 = await _firestore
-          .collection('users')
-          .doc(userId2)
-          .collection('friends')
-          .doc(userId1)
-          .get();
-
-      return doc2.exists;
-    } catch (e) {
-      debugPrint('Error checking friendship: $e');
-      return false;
-    }
-  }
-
   /// التحقق مما إذا كان المستخدم يمكنه إرسال طلب صداقة
   static Future<bool> canSendFriendRequestTo(String targetUserId) async {
     final currentUserId = _auth.currentUser?.uid;
     if (currentUserId == null) return false;
 
     try {
-      final doc = await _firestore.collection('users').doc(targetUserId).get();
-      if (doc.exists) {
-        final data = doc.data() as Map<String, dynamic>;
-        if ((data['blockedUsers'] as List?)?.contains(currentUserId) == true ||
+      final data = await _targetPublicData(targetUserId);
+      if (data != null) {
+        if (data['blockedMe'] == true ||
             await isUserBlocked(targetUserId)) {
           return false;
         }

@@ -9,10 +9,10 @@ const androidConfig = {
   },
 };
 
-// الحسابات الخاصة (isPrivate) لا تستقبل تفاعلات من الغرباء —
-// المسموح: المتابعون (followers) والأصدقاء (friends).
+// الإشعارات مقتصرة على شبكة علاقات صاحب المحتوى —
+// المسموح: المتابعون (followers) والأصدقاء (friends) فقط.
 function canActorNotifyOwner(ownerData: FirebaseFirestore.DocumentData | undefined | null, actorId: string): boolean {
-  if (!ownerData || ownerData.isPrivate !== true) return true;
+  if (!ownerData) return true;
   const followers = Array.isArray(ownerData.followers) ? ownerData.followers : [];
   const friends = Array.isArray(ownerData.friends) ? ownerData.friends : [];
   return followers.includes(actorId) || friends.includes(actorId);

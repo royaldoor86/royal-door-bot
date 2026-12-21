@@ -48,90 +48,30 @@ class PrivacyService {
   }
 
   /// Check if a user can view content based on privacy settings
+  /// نظام مغلق على مستوى الشبكة: المحتوى مرئي فقط لأشخاص لهم
+  /// علاقة بصاحب المحتوى (متابع أو صديق) — مثل تيك توك/إنستغرام.
+  /// مستوى خصوصية المنشور نفسه لم يعد له أثر على الرؤية.
   static Future<bool> canViewContent({
     required String contentOwnerId,
     required PrivacyLevel privacyLevel,
     String? viewerId,
   }) async {
-    // If no viewer ID (not logged in), only public content is visible
-    if (viewerId == null) {
-      return privacyLevel == PrivacyLevel.public;
-    }
+    final viewer = viewerId ?? _auth.currentUser?.uid;
+    if (viewer == null) return false;
+    if (viewer == contentOwnerId) return true;
 
-    // Content owner can always view their own content
-    if (viewerId == contentOwnerId) {
-      return true;
-    }
-
-    // Public content is visible to everyone
-    if (privacyLevel == PrivacyLevel.public) {
-      return true;
-    }
-
-    // Friends only - check if they are friends
-    if (privacyLevel == PrivacyLevel.friendsOnly) {
-      return await _areFriends(contentOwnerId, viewerId);
-    }
-
-    // Friends of friends - check if they are friends or friends of friends
-    if (privacyLevel == PrivacyLevel.friendsOfFriends) {
-      final areFriends = await _areFriends(contentOwnerId, viewerId);
-      if (areFriends) return true;
-
-      return await _areFriendsOfFriends(contentOwnerId, viewerId);
-    }
-
-    return false;
-  }
-
-  /// Check if two users are friends
-  static Future<bool> _areFriends(String userId1, String userId2) async {
     try {
-      // Check in both directions
-      final doc1 = await _firestore
+      final ownerDoc = await _firestore
           .collection('users')
-          .doc(userId1)
-          .collection('friends')
-          .doc(userId2)
+          .doc(contentOwnerId)
           .get();
-
-      if (doc1.exists) return true;
-
-      final doc2 = await _firestore
-          .collection('users')
-          .doc(userId2)
-          .collection('friends')
-          .doc(userId1)
-          .get();
-
-      return doc2.exists;
+      if (!ownerDoc.exists) return false;
+      final data = ownerDoc.data()!;
+      final followers = (data['followers'] as List?) ?? const [];
+      final friends = (data['friends'] as List?) ?? const [];
+      return followers.contains(viewer) || friends.contains(viewer);
     } catch (e) {
-      debugPrint('Error checking friendship: $e');
-      return false;
-    }
-  }
-
-  /// Check if user2 is a friend of a friend of user1
-  static Future<bool> _areFriendsOfFriends(String userId1, String userId2) async {
-    try {
-      // Get all friends of user1
-      final friendsSnapshot = await _firestore
-          .collection('users')
-          .doc(userId1)
-          .collection('friends')
-          .get();
-
-      // Check if any of user1's friends are friends with user2
-      for (var friendDoc in friendsSnapshot.docs) {
-        final friendId = friendDoc.id;
-        if (await _areFriends(friendId, userId2)) {
-          return true;
-        }
-      }
-
-      return false;
-    } catch (e) {
-      debugPrint('Error checking friends of friends: $e');
+      debugPrint('Error checking content visibility: $e');
       return false;
     }
   }

@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../services/family_service.dart';
+import '../services/firestore_service.dart';
 import '../app_theme.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
@@ -97,11 +98,13 @@ class _ManageFamilyRolesPageState extends State<ManageFamilyRolesPage> {
   }
 
   Widget _buildMemberTile(String userId, String role, bool canChangeRole) {
-    return StableStreamBuilder<DocumentSnapshot>(
-      stream: _db.collection('users').doc(userId).snapshots(),
+    // قراءة docs/users للآخرين مقيّدة بالمالك/الأدمن — نستخدم الملف العام
+    return StableStreamBuilder<dynamic>(
+      stream:
+          Stream.fromFuture(FirestoreService().getPublicUserProfile(userId)),
       builder: (context, userSnap) {
-        if (!userSnap.hasData) return const SizedBox.shrink();
-        final userData = userSnap.data!.data() as Map<String, dynamic>;
+        final userData = userSnap.data;
+        if (userData == null) return const SizedBox.shrink();
 
         return AppTheme.glassContainer(
           margin: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
@@ -111,16 +114,14 @@ class _ManageFamilyRolesPageState extends State<ManageFamilyRolesPage> {
             color: Colors.transparent,
             child: ListTile(
               leading: CircleAvatar(
-                backgroundImage: (userData['profilePic'] != null &&
-                        userData['profilePic']!.isNotEmpty)
-                    ? NetworkImage(userData['profilePic'])
+                backgroundImage: (userData.profilePic.isNotEmpty)
+                    ? NetworkImage(userData.profilePic)
                     : null,
-                child: (userData['profilePic'] == null ||
-                        userData['profilePic']!.isEmpty)
+                child: (userData.profilePic.isEmpty)
                     ? const Icon(Icons.person)
                     : null,
               ),
-              title: Text(userData['name'] ?? '',
+              title: Text(userData.name,
                   style: const TextStyle(color: Colors.white)),
               trailing: canChangeRole
                   ? DropdownButton<String>(
@@ -142,7 +143,7 @@ class _ManageFamilyRolesPageState extends State<ManageFamilyRolesPage> {
                             await _familyService.updateMemberRole(
                                 widget.familyId, userId, newRole);
                             _showSuccessSnack(
-                                'تم تحديث دور ${userData['name']}');
+                                'تم تحديث دور ${userData.name}');
                           } catch (e) {
                             _showErrorSnack(e.toString());
                           }
