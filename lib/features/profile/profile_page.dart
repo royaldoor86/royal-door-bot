@@ -204,10 +204,10 @@ class _ProfilePageState extends State<ProfilePage> {
                     builder: (_) => UserDetailsViewPage(user: userData))),
             child: RoyalFrameWidget(
               frameUrl: userData.currentFrame,
-              size: 230,
+              size: 250,
               fillChild: false,
               child: CircleAvatar(
-                radius: 64,
+                radius: 80,
                 backgroundColor: Colors.white10,
                 backgroundImage: userData.profilePic.isNotEmpty
                     ? NetworkImage(userData.profilePic)

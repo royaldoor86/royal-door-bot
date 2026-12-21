@@ -527,20 +527,34 @@ class _StorePageState extends State<StorePage>
               children: [
                 Expanded(
                   child: GestureDetector(
-                      onTap: () =>
-                          _showFramePreviewDialog(frame, userData, isOwned),
-                      child: RoyalFrameWidget(
-                          frameUrl: frame.imageUrl,
-                          size: 60,
-                          effectId: effectId,
-                          effectKind: 'frame',
-                          child: CircleAvatar(
-                              radius: 20,
-                              backgroundColor: DesignTokens.neutralWhite
-                                  .withValues(alpha: 0.05),
-                              child: const Icon(Icons.person,
-                                  color: DesignTokens.neutralGray700,
-                                  size: 20)))),
+                    onTap: () => _showFramePreviewDialog(
+                      frame,
+                      userData,
+                      isOwned,
+                      effectId: effectId,
+                    ),
+                    child: RoyalFrameWidget(
+                      frameUrl: frame.imageUrl,
+                      size: 60,
+                      effectId: effectId,
+                      effectKind: 'frame',
+                      fillChild: false,
+                      child: CircleAvatar(
+                        radius: 19,
+                        backgroundColor: DesignTokens.neutralWhite
+                            .withValues(alpha: 0.05),
+                        backgroundImage:
+                            userData?.profilePic.isNotEmpty == true
+                                ? NetworkImage(userData!.profilePic)
+                                : null,
+                        child: userData?.profilePic.isNotEmpty == true
+                            ? null
+                            : const Icon(Icons.person,
+                                color: DesignTokens.neutralGray700,
+                                size: 20),
+                      ),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 4),
                 BodyText(frame.name,
@@ -554,7 +568,12 @@ class _StorePageState extends State<StorePage>
                   height: 24,
                   onPressed: isOwned
                       ? null
-                      : () => _showFramePreviewDialog(frame, userData, isOwned),
+                      : () => _showFramePreviewDialog(
+                          frame,
+                          userData,
+                          isOwned,
+                          effectId: effectId,
+                        ),
                   label: isOwned ? 'تملكه ✅' : 'عرض',
                   fontSize: 9,
                   gradient: isOwned
@@ -570,7 +589,8 @@ class _StorePageState extends State<StorePage>
   }
 
   void _showFramePreviewDialog(
-      FrameModel frame, UserModel? userData, bool isOwned) {
+      FrameModel frame, UserModel? userData, bool isOwned,
+      {String? effectId}) {
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -593,12 +613,20 @@ class _StorePageState extends State<StorePage>
               RoyalFrameWidget(
                 frameUrl: frame.imageUrl,
                 size: 200,
+                effectId: effectId,
+                effectKind: 'frame',
+                fillChild: false,
                 child: CircleAvatar(
-                  radius: 75,
+                  radius: 64,
                   backgroundColor:
                       DesignTokens.neutralWhite.withValues(alpha: 0.05),
-                  child: const Icon(Icons.person,
-                      color: DesignTokens.neutralGray700, size: 60),
+                  backgroundImage: userData?.profilePic.isNotEmpty == true
+                      ? NetworkImage(userData!.profilePic)
+                      : null,
+                  child: userData?.profilePic.isNotEmpty == true
+                      ? null
+                      : const Icon(Icons.person,
+                          color: DesignTokens.neutralGray700, size: 52),
                 ),
               ),
               const SizedBox(height: 20),

@@ -54,8 +54,8 @@ class _RoyalAnimatedFrameState extends State<RoyalAnimatedFrame>
         children: [
           // 1. الصورة الشخصية في المنتصف (يجب أن تظل قابلة للنقر)
           SizedBox(
-            width: widget.size * 0.75,
-            height: widget.size * 0.75,
+            width: widget.size * 0.64,
+            height: widget.size * 0.64,
             child: ClipOval(
               child: widget.fillChild
                   ? FittedBox(fit: BoxFit.cover, child: widget.child)

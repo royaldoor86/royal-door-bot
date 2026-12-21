@@ -207,11 +207,11 @@ class RoyalFrameWidget extends StatelessWidget {
           SizedBox(
             width: size,
             height: size,
-            child: ClipOval(
-              child: fillChild
-                  ? FittedBox(fit: BoxFit.cover, child: child)
-                  : child,
-            ),
+            child: fillChild
+                ? ClipOval(
+                    child: FittedBox(fit: BoxFit.cover, child: child),
+                  )
+                : Center(child: child),
           ),
 
           // الطبقة الثانية: الإطار الملكي

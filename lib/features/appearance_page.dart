@@ -550,7 +550,8 @@ class _AppearancePageState extends State<AppearancePage>
       children: [
         Expanded(
           child: Center(
-            child: _buildItemPreview(item, type, isLarge: true),
+            child: _buildItemPreview(item, type,
+                isLarge: true, userData: userData),
           ),
         ),
         Padding(
@@ -728,7 +729,7 @@ class _AppearancePageState extends State<AppearancePage>
                     ? const Center(
                         child: Icon(Icons.lock_outline,
                             color: Colors.white24, size: 34))
-                    : _buildItemPreview(item, type),
+                  : _buildItemPreview(item, type, userData: userData),
               ),
             ),
             Padding(
@@ -761,9 +762,10 @@ class _AppearancePageState extends State<AppearancePage>
   }
 
   Widget _buildItemPreview(Map<String, dynamic> item, String type,
-      {bool isLarge = false}) {
+      {bool isLarge = false, UserModel? userData}) {
     final double size = isLarge ? 200 : 80;
     final double radius = isLarge ? 75 : 30;
+    final double profileRadius = size * 0.32;
     final double iconSize = isLarge ? 80 : 30;
     final double fontSize = isLarge ? 60 : 40;
     final double idIconSize = isLarge ? 40 : 20;
@@ -774,10 +776,16 @@ class _AppearancePageState extends State<AppearancePage>
       return RoyalFrameWidget(
         frameUrl: imageUrl.isNotEmpty ? imageUrl : null,
         size: size,
+        fillChild: false,
         child: CircleAvatar(
-          radius: radius,
+          radius: profileRadius,
           backgroundColor: Colors.white10,
-          child: Icon(Icons.person, color: Colors.white24, size: iconSize),
+          backgroundImage: userData?.profilePic.isNotEmpty == true
+              ? NetworkImage(userData!.profilePic)
+              : null,
+          child: userData?.profilePic.isNotEmpty == true
+              ? null
+              : Icon(Icons.person, color: Colors.white24, size: iconSize),
         ),
       );
     } else if (type == 'vehicle') {
@@ -904,9 +912,14 @@ class _AppearancePageState extends State<AppearancePage>
           frameUrl: url,
           size: size,
           child: CircleAvatar(
-            radius: radius,
+            radius: profileRadius,
             backgroundColor: Colors.white10,
-            child: Icon(Icons.person, color: Colors.white24, size: iconSize),
+            backgroundImage: userData?.profilePic.isNotEmpty == true
+                ? NetworkImage(userData!.profilePic)
+                : null,
+            child: userData?.profilePic.isNotEmpty == true
+                ? null
+                : Icon(Icons.person, color: Colors.white24, size: iconSize),
           ),
         );
       }
