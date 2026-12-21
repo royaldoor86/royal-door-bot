@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../app_theme.dart';
+import '../services/content_visibility_service.dart';
 import 'block_list_page.dart';
 
 class PrivacySettingsPage extends StatefulWidget {
@@ -57,6 +58,9 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
   Future<void> _updateSetting(String key, dynamic value) async {
     try {
       await _db.collection('users').doc(_currentUserId).update({key: value});
+      if (key == 'isPrivate' || key == 'profileVisibilityPublic') {
+        ContentVisibilityService.instance.invalidate();
+      }
       HapticFeedback.lightImpact();
     } catch (e) {
       debugPrint('Error updating privacy setting: $e');

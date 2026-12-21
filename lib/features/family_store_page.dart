@@ -2,10 +2,13 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 import 'package:video_player/video_player.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 import '../models/family_model.dart';
 import '../models/family_store_item_model.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class FamilyStorePage extends StatefulWidget {
   final FamilyModel family;
@@ -259,7 +262,7 @@ class _FamilyStorePageState extends State<FamilyStorePage>
                   colors: [Color(0xFF3D0B16), Color(0xFF1A050E)])),
           child: Column(
             children: [
-              StreamBuilder<DocumentSnapshot>(
+              StableStreamBuilder<DocumentSnapshot>(
                 stream: FirebaseFirestore.instance
                     .collection('families')
                     .doc(widget.family.id)
@@ -326,7 +329,7 @@ class _FamilyStorePageState extends State<FamilyStorePage>
   }
 
   Widget _buildFeaturedItemsSection() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('family_store_items')
           .where('isFeatured', isEqualTo: true)
@@ -452,7 +455,7 @@ class _FamilyStorePageState extends State<FamilyStorePage>
                 child: Center(
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: Image.network(
+                    child: SmartNetworkImage(
                       item.imageUrl,
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) {
@@ -517,7 +520,7 @@ class _FamilyStorePageState extends State<FamilyStorePage>
   }
 
   Widget _buildStoreItemsTab(String type) {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('family_store_items')
           .where('type', isEqualTo: type)
@@ -579,7 +582,7 @@ class _FamilyStorePageState extends State<FamilyStorePage>
           child: TabBarView(
             controller: _idCategoryTabController,
             children: _idCategories.map((category) {
-              return StreamBuilder<QuerySnapshot>(
+              return StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('family_store_items')
                     .where('type', isEqualTo: 'hand_id')
@@ -795,7 +798,7 @@ class _FamilyStorePageState extends State<FamilyStorePage>
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: Image.network(
+      child: SmartNetworkImage(
         item.imageUrl,
         width: 40,
         height: 40,
@@ -861,7 +864,7 @@ class _FamilyStorePageState extends State<FamilyStorePage>
       default:
         return ClipRRect(
           borderRadius: BorderRadius.circular(10),
-          child: Image.network(
+          child: SmartNetworkImage(
             item.imageUrl,
             width: 40,
             height: 40,
@@ -1161,8 +1164,9 @@ class VideoPlayerWidget extends StatefulWidget {
 }
 
 class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
-  late VideoPlayerController _controller;
+  VideoPlayerController? _controller;
   bool _isInitialized = false;
+  bool _isVisible = true;
 
   @override
   void initState() {
@@ -1170,18 +1174,39 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     _initializeVideo();
   }
 
+  void _onVisibilityChanged(VisibilityInfo info) {
+    // قد يصل إشعار الظهور بعد dispose الويدجت — تجاهله
+    if (!mounted) return;
+    final visible = info.visibleFraction > 0.5;
+    if (visible == _isVisible) return;
+    _isVisible = visible;
+    if (!_isVisible) {
+      _controller?.pause();
+      _controller?.dispose();
+      _controller = null;
+      _isInitialized = false;
+    } else {
+      _initializeVideo();
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> _initializeVideo() async {
+    if (!_isVisible || _controller != null) return;
     try {
       _controller =
           VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
-      await _controller.initialize();
-      if (mounted) {
-        setState(() {
-          _isInitialized = true;
-        });
-        _controller.setLooping(true);
-        _controller.play();
+      await _controller!.initialize();
+      if (!mounted || !_isVisible) {
+        _controller?.dispose();
+        _controller = null;
+        return;
       }
+      setState(() {
+        _isInitialized = true;
+      });
+      _controller!.setLooping(true);
+      _controller!.play();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -1193,13 +1218,22 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
+    _controller = null;
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_isInitialized) {
+    return VisibilityDetector(
+      key: Key('badge_video_${widget.videoUrl}'),
+      onVisibilityChanged: _onVisibilityChanged,
+      child: _buildPlayer(),
+    );
+  }
+
+  Widget _buildPlayer() {
+    if (!_isInitialized || _controller == null) {
       return Container(
         width: 40,
         height: 40,
@@ -1219,9 +1253,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     return FittedBox(
       fit: BoxFit.cover,
       child: SizedBox(
-        width: _controller.value.size.width,
-        height: _controller.value.size.height,
-        child: VideoPlayer(_controller),
+        width: _controller!.value.size.width,
+        height: _controller!.value.size.height,
+        child: VideoPlayer(_controller!),
       ),
     );
   }

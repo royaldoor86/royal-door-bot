@@ -20,6 +20,8 @@ import 'package:pro_image_editor/pro_image_editor.dart';
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart' as emoji;
 
 import '../../services/firestore_service.dart';
+import '../../services/storage_service.dart';
+import '../../services/blocked_users_service.dart';
 import '../../services/user_settings_service.dart';
 import '../../services/content_moderation_service.dart';
 import '../../models/chat_model.dart';
@@ -37,6 +39,9 @@ import '../diaries/single_post_page.dart';
 import '../diaries/reels_feed_page.dart';
 import '../rooms/widgets/gift_animation_widget.dart';
 import '../../widgets/purchase_feedback.dart';
+import '../../widgets/social_autocomplete_field.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 export 'chat_message_widgets.dart';
 
@@ -101,6 +106,9 @@ class _IndividualChatPageState extends State<IndividualChatPage>
   bool _isGiftAnimationVisible = false;
   String _myDisplayName = '';
 
+  bool _blockedByMe = false;
+  bool _blockedByOther = false;
+
   Duration _audioPosition = Duration.zero;
 
   @override
@@ -125,6 +133,8 @@ class _IndividualChatPageState extends State<IndividualChatPage>
         setState(() => _myDisplayName = name);
       }
     });
+
+    _checkBlockStatus();
 
     _typingSubscription = FirebaseFirestore.instance
         .collection('chatRooms')
@@ -153,6 +163,23 @@ class _IndividualChatPageState extends State<IndividualChatPage>
         setState(() => _audioPosition = p);
       }
     });
+  }
+
+  Future<void> _checkBlockStatus() async {
+    try {
+      final blockedByMe = await UserSettingsService.isUserBlocked(
+          widget.otherUser.uid);
+      final blockedByOther =
+          widget.otherUser.blockedUsers.contains(_currentUserId);
+      if (mounted) {
+        setState(() {
+          _blockedByMe = blockedByMe;
+          _blockedByOther = blockedByOther;
+        });
+      }
+    } catch (e) {
+      debugPrint('Block status check error: $e');
+    }
   }
 
   void _scrollToMessage(String messageId) {
@@ -347,6 +374,14 @@ class _IndividualChatPageState extends State<IndividualChatPage>
       final senderName = isSender ? myName : widget.otherUser.name;
       final receiverName = isSender ? widget.otherUser.name : myName;
 
+      final resolvedImage = imageUrl.isNotEmpty
+          ? await StorageService.resolveMediaUrl(imageUrl)
+          : '';
+      final resolvedVideo = giftVideoUrl != null && giftVideoUrl.isNotEmpty
+          ? await StorageService.resolveMediaUrl(giftVideoUrl)
+          : null;
+      if (!mounted) return;
+
       await showDialog(
         context: context,
         barrierDismissible: false,
@@ -355,13 +390,18 @@ class _IndividualChatPageState extends State<IndividualChatPage>
           giftName: message.giftName ??
               giftData?['name']?.toString() ??
               'هدية',
-          giftImageUrl: imageUrl,
-          giftVideoUrl: giftVideoUrl,
+          giftImageUrl: resolvedImage,
+          giftVideoUrl: resolvedVideo,
           senderName: senderName,
           receiverName: receiverName,
           count: 1,
           giftType: giftType,
           soundUrl: giftData?['soundUrl']?.toString(),
+          effectId: giftData?['effectId']?.toString() ?? giftId,
+          effectVersion: int.tryParse(
+              '${giftData?['effectVersion'] ?? giftData?['version'] ?? 1}'),
+          eventId: message.id.isNotEmpty ? message.id : null,
+          effectRaw: giftData,
           onComplete: () {
             if (ctx.mounted) Navigator.pop(ctx);
           },
@@ -581,7 +621,8 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                   .ref()
                   .child('chat_media/${widget.roomId}/$fileName');
 
-              UploadTask uploadTask = storageRef.putData(bytes);
+              UploadTask uploadTask = storageRef.putData(bytes,
+                  SettableMetadata(contentType: 'image/jpeg'));
               TaskSnapshot snapshot = await uploadTask;
               String downloadUrl = await snapshot.ref.getDownloadURL();
 
@@ -691,6 +732,12 @@ class _IndividualChatPageState extends State<IndividualChatPage>
   }
 
   void _sendMessage() async {
+    if (_blockedByMe || _blockedByOther) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('لا يمكن إرسال رسائل — يوجد حظر بينكما'),
+          backgroundColor: Colors.red));
+      return;
+    }
     final text = _messageController.text.trim();
     if (text.isEmpty) {
       return;
@@ -844,7 +891,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
           minChildSize: 0.5,
           maxChildSize: 0.95,
           expand: false,
-          builder: (_, scrollController) => StreamBuilder<List<UserModel>>(
+          builder: (_, scrollController) => StableStreamBuilder<List<UserModel>>(
             stream: _firestoreService.streamFriends(_currentUserId),
             builder: (context, snap) {
               if (!snap.hasData) {
@@ -954,7 +1001,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                 child: HeadingText('الوسائط المشتركة',
                     fontSize: DesignTokens.fontSizeLg)),
             Expanded(
-              child: StreamBuilder<List<MessageModel>>(
+              child: StableStreamBuilder<List<MessageModel>>(
                 stream:
                     _firestoreService.streamMessages(widget.roomId, limit: 100, userId: _currentUserId),
                 builder: (context, snap) {
@@ -984,7 +1031,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                     itemBuilder: (context, i) => ClipRRect(
                       borderRadius:
                           BorderRadius.circular(DesignTokens.borderRadiusMd),
-                      child: CachedNetworkImage(
+                      child: SmartCachedImage(
                           imageUrl: mediaMessages[i].imageUrl!,
                           fit: BoxFit.cover),
                     ),
@@ -1012,7 +1059,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
           minChildSize: 0.4,
           maxChildSize: 0.9,
           expand: false,
-          builder: (_, scrollController) => StreamBuilder<List<UserModel>>(
+          builder: (_, scrollController) => StableStreamBuilder<List<UserModel>>(
             stream: _firestoreService.streamFriends(_currentUserId),
             builder: (context, snap) {
               if (!snap.hasData) {
@@ -1095,7 +1142,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
           children: [
             Positioned.fill(
               child: _currentWallpaper != null
-                  ? CachedNetworkImage(
+                  ? SmartCachedImage(
                       imageUrl: _currentWallpaper!, fit: BoxFit.cover)
                   : AppTheme.background(child: const SizedBox()),
             ),
@@ -1105,7 +1152,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                         alpha: _currentWallpaper != null ? 0.4 : 0.0))),
             Column(
               children: [
-                StreamBuilder<DocumentSnapshot>(
+                StableStreamBuilder<DocumentSnapshot>(
                     stream: FirebaseFirestore.instance
                         .collection('users')
                         .doc(_currentUserId)
@@ -1533,7 +1580,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
   }
 
   Widget _buildMessagesList() {
-    return StreamBuilder<UserModel>(
+    return StableStreamBuilder<UserModel>(
       stream: _firestoreService.streamUserData(_currentUserId),
       builder: (context, userSnapshot) {
         if (!userSnapshot.hasData) {
@@ -1541,7 +1588,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
         }
         final currentUser = userSnapshot.data!;
 
-        return StreamBuilder<List<MessageModel>>(
+        return StableStreamBuilder<List<MessageModel>>(
           stream: _firestoreService.streamMessages(widget.roomId,
               limit: _messageLimit, userId: _currentUserId),
           builder: (context, snapshot) {
@@ -1884,29 +1931,47 @@ class _IndividualChatPageState extends State<IndividualChatPage>
               ListTile(
                 leading: const Icon(Icons.block_rounded,
                     color: DesignTokens.semanticError),
-                title: const BodyText('حظر المستخدم',
+                title: BodyText(
+                    _blockedByMe ? 'إلغاء حظر المستخدم' : 'حظر المستخدم',
                     color: DesignTokens.semanticError),
                 onTap: () async {
                   Navigator.pop(context);
-                  bool? confirm = await showDialog<bool>(
-                    context: context,
-                    builder: (ctx) => RoyalConfirmDialog(
-                      title: 'حظر المستخدم',
-                      message:
-                          'هل أنت متأكد من حظر ${widget.otherUser.name}؟ لن يتمكن من مراسلتك مرة أخرى.',
-                      confirmLabel: 'حظر',
-                      onConfirm: () => Navigator.pop(ctx, true),
-                      icon: Icons.block_rounded,
-                      iconColor: DesignTokens.semanticError,
-                    ),
-                  );
-                  if (confirm == true) {
-                    await _firestoreService.blockUser(
-                        _currentUserId, widget.otherUser.uid);
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text('تم حظر المستخدم بنجاح 🚫')));
-                    Navigator.pop(context); // الخروج من المحادثة بعد الحظر
+                  try {
+                    if (_blockedByMe) {
+                      await _firestoreService.unblockUser(
+                          _currentUserId, widget.otherUser.uid);
+                      await BlockedUsersService.instance.refresh();
+                      if (!mounted) return;
+                      setState(() => _blockedByMe = false);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('تم إلغاء حظر المستخدم ✅')));
+                    } else {
+                      bool? confirm = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => RoyalConfirmDialog(
+                          title: 'حظر المستخدم',
+                          message:
+                              'هل أنت متأكد من حظر ${widget.otherUser.name}؟ لن يتمكن من مراسلتك أو رؤية محتواك بعد الآن.',
+                          confirmLabel: 'حظر',
+                          onConfirm: () => Navigator.pop(ctx, true),
+                          icon: Icons.block_rounded,
+                          iconColor: DesignTokens.semanticError,
+                        ),
+                      );
+                      if (confirm == true) {
+                        await _firestoreService.blockUser(
+                            _currentUserId, widget.otherUser.uid);
+                        await BlockedUsersService.instance.refresh();
+                        if (!mounted) return;
+                        setState(() => _blockedByMe = true);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text('تم حظر المستخدم بنجاح 🚫')));
+                      }
+                    }
+                  } catch (e) {
+                    debugPrint('Block toggle error: $e');
                   }
                 },
               ),
@@ -1952,6 +2017,38 @@ class _IndividualChatPageState extends State<IndividualChatPage>
               ? 'تم تفعيل الرسائل المختفية ✅'
               : 'تم إيقاف الرسائل المختفية ❌')));
     }
+  }
+
+  Widget _buildBlockedNotice() {
+    final String message = (_blockedByMe && _blockedByOther)
+        ? 'يوجد حظر بينكما — لا يمكن إرسال رسائل'
+        : _blockedByMe
+            ? 'أنت حظرت هذا المستخدم — يمكنك إلغاء الحظر من قائمة المحادثة'
+            : 'لا يمكنك المراسلة — قام هذا المستخدم بحظرك';
+    return Container(
+      height: 48,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: DesignTokens.semanticError.withValues(alpha: 0.08),
+        borderRadius:
+            BorderRadius.circular(DesignTokens.borderRadiusXl),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.block_rounded,
+              color: DesignTokens.semanticError, size: 18),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(message,
+                style: const TextStyle(
+                    color: DesignTokens.neutralGray400, fontSize: 12),
+                textAlign: TextAlign.center),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildReplyPreview() {
@@ -2123,7 +2220,9 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                   border: const Border(
                       top: BorderSide(
                           color: DesignTokens.backgroundDarkMedium))),
-              child: Row(
+              child: (_blockedByMe || _blockedByOther)
+                  ? _buildBlockedNotice()
+                  : Row(
                 children: [
                   IconButton(
                       icon: const Icon(Icons.add_circle_outline_rounded,
@@ -2148,7 +2247,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                           color: DesignTokens.backgroundDarkMedium,
                           borderRadius: BorderRadius.all(
                               Radius.circular(DesignTokens.borderRadiusXl))),
-                      child: TextField(
+                      child: SocialAutocompleteField(
                         controller: _messageController,
                         onChanged: _onTextChanged,
                         style: const TextStyle(
@@ -2237,7 +2336,9 @@ class _IndividualChatPageState extends State<IndividualChatPage>
 
       String downloadUrl;
       if (kIsWeb && picked.bytes != null) {
-        await ref.putData(picked.bytes!);
+        await ref.putData(picked.bytes!,
+            SettableMetadata(
+                contentType: guessUploadMimeType(picked.name)));
       } else if (picked.path != null) {
         await ref.putFile(File(picked.path!));
       } else {
@@ -2464,7 +2565,7 @@ class _ChatGiftPicker extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            child: StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: FirebaseFirestore.instance
                   .collection('gifts')
                   .where('showInStore', isEqualTo: true)
@@ -2498,13 +2599,20 @@ class _ChatGiftPicker extends StatelessWidget {
                     final d = gift.data();
                     final name = d['name'] as String? ?? '';
                     final imageUrl = d['imageUrl'] as String? ?? '';
+                    final thumbnailUrl =
+                        d['thumbnailUrl'] as String? ?? '';
+                    final giftType = d['giftType'] as String? ??
+                        d['type'] as String? ?? '';
                     final currency =
                         d['currencyType'] as String? ?? 'points';
                     final price =
                         (d['price'] ?? d[currency] ?? 0).toInt();
-                    final hasImage = imageUrl.isNotEmpty &&
-                        Uri.tryParse(imageUrl)?.host.isNotEmpty ==
-                            true;
+                    // Video gifts store the .mp4 in imageUrl — use the
+                    // thumbnail instead of decoding the video as an image.
+                    final displayUrl = giftType == 'video'
+                        ? thumbnailUrl
+                        : imageUrl;
+                    final hasImage = displayUrl.isNotEmpty;
                     return InkWell(
                       borderRadius: BorderRadius.circular(
                           DesignTokens.borderRadiusLg),
@@ -2528,8 +2636,8 @@ class _ChatGiftPicker extends StatelessWidget {
                               borderRadius: BorderRadius.circular(
                                   DesignTokens.borderRadiusMd),
                               child: hasImage
-                                  ? CachedNetworkImage(
-                                      imageUrl: imageUrl,
+                                  ? SmartCachedImage(
+                                      imageUrl: displayUrl,
                                       width: 44,
                                       height: 44,
                                       fit: BoxFit.cover,
@@ -2541,9 +2649,21 @@ class _ChatGiftPicker extends StatelessWidget {
                                                   child:
                                                       CircularProgressIndicator(
                                                           strokeWidth:
-                                                              2))))
-                                  : const Icon(
-                                      Icons.card_giftcard_rounded,
+                                                              2))),
+                                      errorWidget: (c, e, s) =>
+                                          const SizedBox(
+                                              width: 44,
+                                              height: 44,
+                                              child: Icon(
+                                                  Icons
+                                                      .card_giftcard_rounded,
+                                                  color: DesignTokens
+                                                      .primaryGold,
+                                                  size: 30)))
+                                  : Icon(
+                                      giftType == 'video'
+                                          ? Icons.videocam_rounded
+                                          : Icons.card_giftcard_rounded,
                                       color: DesignTokens.primaryGold,
                                       size: 36),
                             ),

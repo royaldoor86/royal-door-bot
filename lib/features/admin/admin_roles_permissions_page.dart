@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 /// صفحة إدارة صلاحيات المشرفين الملكية
 class AdminRolesPermissionsPage extends StatelessWidget {
@@ -9,7 +11,7 @@ class AdminRolesPermissionsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('صلاحيات المشرفين')),
-      body: StreamBuilder(
+      body: StableStreamBuilder(
         stream:
             FirebaseFirestore.instance.collection('admin_roles').snapshots(),
         builder: (context, snapshot) {
@@ -20,37 +22,67 @@ class AdminRolesPermissionsPage extends StatelessWidget {
             return const Center(child: Text('خطأ في جلب الصلاحيات'));
           }
           final roles = snapshot.data?.docs ?? [];
-          return ListView.builder(
+          return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.15, spacing: 10),
+            padding: const EdgeInsets.all(12),
             itemCount: roles.length,
             itemBuilder: (context, i) {
               final r = roles[i].data();
               return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: ListTile(
-                  title: Text(r['name'] ?? '',
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Column(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(r['name'] ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13)),
+                          ),
+                          ElevatedButton(
+                            onPressed: () {
+                              _showEditRoleDialog(context, roles[i].id, r);
+                            },
+                            style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(70, 32),
+                                padding: EdgeInsets.zero,
+                                textStyle: const TextStyle(fontSize: 12)),
+                            child: const Text('تعديل'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
                       Text('الوصف: ${r['description'] ?? ''}',
-                          style: const TextStyle(color: Colors.blue)),
-                      const Text('الصلاحيات:',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
-                      Wrap(
-                        spacing: 8,
-                        children: (r['permissions'] as List<dynamic>? ?? [])
-                            .map((p) => Chip(label: Text(p.toString())))
-                            .toList(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.blue, fontSize: 11)),
+                      const SizedBox(height: 4),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children:
+                                (r['permissions'] as List<dynamic>? ?? [])
+                                    .map((p) => Chip(
+                                        label: Text(p.toString(),
+                                            style: const TextStyle(
+                                                fontSize: 10)),
+                                        visualDensity:
+                                            VisualDensity.compact))
+                                    .toList(),
+                          ),
+                        ),
                       ),
                     ],
-                  ),
-                  trailing: ElevatedButton(
-                    onPressed: () {
-                      _showEditRoleDialog(context, roles[i].id, r);
-                    },
-                    style: ElevatedButton.styleFrom(
-                        minimumSize: const Size(100, 36)),
-                    child: const Text('تعديل'),
                   ),
                 ),
               );

@@ -9,6 +9,9 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../models/frame_model.dart';
 import '../../../../services/storage_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminFramesPage extends StatefulWidget {
   const AdminFramesPage({super.key});
@@ -40,7 +43,7 @@ class _AdminFramesPageState extends State<AdminFramesPage> {
           children: [
             _buildAddHeader(),
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
+              child: StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('frames')
                     .orderBy('isActive', descending: true)
@@ -55,13 +58,8 @@ class _AdminFramesPageState extends State<AdminFramesPage> {
 
                   return GridView.builder(
                     padding: const EdgeInsets.all(16),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      childAspectRatio: 0.8,
-                      crossAxisSpacing: 15,
-                      mainAxisSpacing: 15,
-                    ),
+                    gridDelegate: adminGridDelegate(context,
+                        childAspectRatio: 0.75, spacing: 15),
                     itemCount: docs.length,
                     itemBuilder: (context, index) {
                       final frame = FrameModel.fromFirestore(docs[index]
@@ -213,7 +211,7 @@ class _AdminFramesPageState extends State<AdminFramesPage> {
     if (frame.format == 'svg' || url.endsWith('.svg')) {
       return SvgPicture.network(frame.imageUrl, fit: BoxFit.contain);
     }
-    return CachedNetworkImage(
+    return SmartCachedImage(
       imageUrl: frame.imageUrl,
       fit: BoxFit.cover,
       errorWidget: (context, error, stackTrace) =>
@@ -705,7 +703,7 @@ class _AdminFramesPageState extends State<AdminFramesPage> {
                 const SizedBox(height: 20),
                 const Divider(color: Colors.white10),
                 _buildFieldLabel('اختر الإطار'),
-                StreamBuilder<QuerySnapshot>(
+                StableStreamBuilder<QuerySnapshot>(
                   stream: frameQuery,
                   builder: (context, snapshot) {
                     if (!snapshot.hasData) {

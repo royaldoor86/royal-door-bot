@@ -5,6 +5,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'dart:io';
 import '../../../../services/store_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminCoversBubblesPage extends StatefulWidget {
   final String type; // 'covers' or 'bubbles'
@@ -279,7 +282,7 @@ class _AdminCoversBubblesPageState extends State<AdminCoversBubblesPage> {
           backgroundColor: const Color(0xFFD4AF37),
           child: const Icon(Icons.add, color: Colors.black),
         ),
-        body: StreamBuilder<QuerySnapshot>(
+        body: StableStreamBuilder<QuerySnapshot>(
           stream: _db.collection(widget.type).snapshots(),
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
@@ -288,11 +291,8 @@ class _AdminCoversBubblesPageState extends State<AdminCoversBubblesPage> {
             final docs = snapshot.data!.docs;
             return GridView.builder(
               padding: const EdgeInsets.all(15),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 15,
-                  mainAxisSpacing: 15,
-                  childAspectRatio: 0.8),
+              gridDelegate: adminGridDelegate(context,
+                  childAspectRatio: 0.75, spacing: 15),
               itemCount: docs.length,
               itemBuilder: (context, index) {
                 final data = docs[index].data() as Map<String, dynamic>;
@@ -308,7 +308,7 @@ class _AdminCoversBubblesPageState extends State<AdminCoversBubblesPage> {
                         child: ClipRRect(
                           borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(20)),
-                          child: CachedNetworkImage(
+                          child: SmartCachedImage(
                               imageUrl: data['url'] ?? '',
                               fit: BoxFit.cover,
                               width: double.infinity,
@@ -389,7 +389,7 @@ class _AdminCoversBubblesPageState extends State<AdminCoversBubblesPage> {
                     ],
                   ),
                 );
-              },
+                },
             );
           },
         ),

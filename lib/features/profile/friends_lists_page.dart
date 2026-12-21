@@ -5,6 +5,7 @@ import '../../services/friends_service.dart';
 import '../../services/game_invite_service.dart';
 import '../../models/user_model.dart';
 import 'user_details_view_page.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FriendsListsPage extends StatelessWidget {
   final int initialIndex;
@@ -17,7 +18,7 @@ class FriendsListsPage extends StatelessWidget {
 
     if (user == null) return const Scaffold(backgroundColor: Color(0xFF020617), body: Center(child: Text('يرجى تسجيل الدخول', style: TextStyle(color: Colors.white))));
 
-    return StreamBuilder<UserModel>(
+    return StableStreamBuilder<UserModel>(
       stream: firestoreService.streamUserData(user.uid),
       builder: (context, snapshot) {
         final userData = snapshot.data;
@@ -76,7 +77,7 @@ class _UserListStream extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<UserModel>>(
+    return StableStreamBuilder<List<UserModel>>(
       stream: stream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -146,7 +147,7 @@ class _FriendsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final friendsService = FriendsService();
 
-    return StreamBuilder<List<Map<String, dynamic>>>(
+    return StableStreamBuilder<List<Map<String, dynamic>>>(
       stream: friendsService.getFriendsStream(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {

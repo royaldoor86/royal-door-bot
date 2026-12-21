@@ -6,6 +6,7 @@ import '../services/firestore_service.dart';
 import '../services/badge_service.dart';
 import '../app_theme.dart';
 import '../models/user_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyBadgesPage extends StatefulWidget {
   final String familyId;
@@ -55,7 +56,7 @@ class _FamilyBadgesPageState extends State<FamilyBadgesPage>
       );
     }
 
-    return StreamBuilder<UserModel>(
+    return StableStreamBuilder<UserModel>(
       stream: _firestoreService.streamUserData(user.uid),
       builder: (context, userSnapshot) {
         if (!userSnapshot.hasData) {
@@ -64,7 +65,7 @@ class _FamilyBadgesPageState extends State<FamilyBadgesPage>
 
         final userData = userSnapshot.data!;
 
-        return StreamBuilder<QuerySnapshot>(
+        return StableStreamBuilder<QuerySnapshot>(
           stream: _db.collection('badges_templates').orderBy('createdAt', descending: true).snapshots(),
           builder: (context, templatesSnapshot) {
             if (!templatesSnapshot.hasData) {
@@ -73,7 +74,7 @@ class _FamilyBadgesPageState extends State<FamilyBadgesPage>
 
             final royalBadges = templatesSnapshot.data!.docs;
 
-            return StreamBuilder<QuerySnapshot>(
+            return StableStreamBuilder<QuerySnapshot>(
               stream: _db.collection('users').doc(userData.uid).collection('inventory').snapshots(),
               builder: (context, invSnapshot) {
                 final ownedIcons = invSnapshot.data?.docs.map((doc) {

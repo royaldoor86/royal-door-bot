@@ -4,6 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import '../../../../services/storage_service.dart';
 import '../../../../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminFamilyBadgesPage extends StatefulWidget {
   const AdminFamilyBadgesPage({super.key});
@@ -329,7 +331,7 @@ class _AdminFamilyBadgesPageState extends State<AdminFamilyBadgesPage> {
 
               // Badges List
               Expanded(
-                child: StreamBuilder<QuerySnapshot>(
+                child: StableStreamBuilder<QuerySnapshot>(
                   stream: _db
                       .collection('family_badges')
                       .orderBy('createdAt', descending: true)
@@ -350,8 +352,10 @@ class _AdminFamilyBadgesPageState extends State<AdminFamilyBadgesPage> {
                       );
                     }
 
-                    return ListView.builder(
-                      padding: const EdgeInsets.all(20),
+                    return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.95, spacing: 10),
+                      padding: const EdgeInsets.all(16),
                       itemCount: badges.length,
                       itemBuilder: (context, index) {
                         final badge =
@@ -360,69 +364,74 @@ class _AdminFamilyBadgesPageState extends State<AdminFamilyBadgesPage> {
                         final isActive = badge['isActive'] ?? true;
 
                         return AppTheme.glassContainer(
-                          margin: const EdgeInsets.only(bottom: 15),
-                          padding: const EdgeInsets.all(15),
-                          child: Row(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
                             children: [
                               CircleAvatar(
-                                radius: 30,
-                                backgroundImage: badge['imageUrl'] != null &&
-                                        badge['imageUrl'].isNotEmpty
-                                    ? NetworkImage(badge['imageUrl'])
-                                    : null,
+                                radius: 24,
+                                backgroundImage:
+                                    badge['imageUrl'] != null &&
+                                            badge['imageUrl'].isNotEmpty
+                                        ? NetworkImage(badge['imageUrl'])
+                                        : null,
                                 child: (badge['imageUrl'] == null ||
                                         badge['imageUrl'].isEmpty)
                                     ? const Icon(Icons.emoji_events,
                                         color: Colors.amber)
                                     : null,
                               ),
-                              const SizedBox(width: 15),
+                              const SizedBox(height: 6),
                               Expanded(
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.center,
                                   children: [
                                     Text(badge['name'] ?? '',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                             color: Colors.white,
-                                            fontWeight: FontWeight.bold)),
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12)),
                                     Text(badge['description'] ?? '',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                             color: Colors.white38,
-                                            fontSize: 12)),
-                                    const SizedBox(height: 5),
+                                            fontSize: 10)),
+                                    const SizedBox(height: 4),
                                     Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
                                         _getTypeBadge(badge['type']),
-                                        const SizedBox(width: 10),
                                         if (badge['cost'] != null &&
                                             badge['cost'] > 0)
-                                          Text('${badge['cost']} 🍎',
+                                          Text(' ${badge['cost']} 🍎',
                                               style: const TextStyle(
                                                   color: Colors.cyan,
-                                                  fontSize: 12)),
-                                        if (badge['minContribution'] != null &&
-                                            badge['minContribution'] > 0)
-                                          Text(
-                                              'مساهمة: ${badge['minContribution']}',
-                                              style: const TextStyle(
-                                                  color: Colors.green,
-                                                  fontSize: 12)),
+                                                  fontSize: 10)),
                                       ],
                                     ),
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Switch(
-                                value: isActive,
-                                onChanged: (value) =>
-                                    _toggleBadgeStatus(badgeId, isActive),
-                                activeThumbColor: Colors.green,
-                              ),
-                              IconButton(
-                                icon:
-                                    const Icon(Icons.delete, color: Colors.red),
-                                onPressed: () => _deleteBadge(badgeId),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Switch(
+                                    value: isActive,
+                                    onChanged: (value) => _toggleBadgeStatus(
+                                        badgeId, isActive),
+                                    activeThumbColor: Colors.green,
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.delete,
+                                        color: Colors.red, size: 18),
+                                    onPressed: () => _deleteBadge(badgeId),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

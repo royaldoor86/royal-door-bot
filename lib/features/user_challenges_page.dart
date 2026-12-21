@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/challenges_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class UserChallengesPage extends StatefulWidget {
   const UserChallengesPage({super.key});
@@ -113,7 +114,7 @@ class _UserChallengesPageState extends State<UserChallengesPage>
   }
 
   Widget _buildChallengesList(User? user) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    return StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: ChallengesService.challengesStream(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -173,7 +174,7 @@ class _UserChallengesPageState extends State<UserChallengesPage>
     final data = doc.data();
     final String challengeId = doc.id;
 
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
         stream: user != null
             ? _db
                 .collection('challenge_logs')

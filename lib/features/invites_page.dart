@@ -8,6 +8,7 @@ import '../services/firestore_service.dart';
 import '../models/user_model.dart';
 import '../app_theme.dart';
 import '../theme/design_tokens.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class InvitesPage extends StatefulWidget {
   const InvitesPage({super.key});
@@ -71,7 +72,7 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
 
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: StreamBuilder<UserModel>(
+      child: StableStreamBuilder<UserModel>(
           stream: userAuth != null
               ? _firestoreService.streamUserData(userAuth.uid)
               : null,
@@ -410,7 +411,7 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
   }
 
   Widget _buildInvitedFriendsList(String uid) {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('users')
           .doc(uid)

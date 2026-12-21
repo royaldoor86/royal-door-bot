@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../theme/design_tokens.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class LuckyBoxDialog extends StatefulWidget {
   final String roomId;
@@ -483,7 +484,7 @@ class _LuckyBoxDialogState extends State<LuckyBoxDialog>
                 alignment: Alignment.center,
                 children: [
                   Center(
-                    child: CachedNetworkImage(
+                    child: SmartCachedImage(
                       imageUrl: (_wonGift!['imageUrl'] ?? '').toString(),
                       width: MediaQuery.of(context).size.width * 0.8,
                       height: MediaQuery.of(context).size.height * 0.5,

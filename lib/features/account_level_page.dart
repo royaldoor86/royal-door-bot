@@ -4,6 +4,7 @@ import '../services/firestore_service.dart';
 import '../services/privilege_service.dart';
 import '../models/user_model.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class AccountLevelPage extends StatefulWidget {
   const AccountLevelPage({super.key});
@@ -71,7 +72,7 @@ class _AccountLevelPageState extends State<AccountLevelPage> {
           iconTheme: const IconThemeData(color: Colors.white),
         ),
         body: AppTheme.background(
-          child: StreamBuilder<UserModel>(
+          child: StableStreamBuilder<UserModel>(
             stream: _firestoreService.streamUserData(_currentUserId),
             builder: (context, snapshot) {
               if (!snapshot.hasData) {

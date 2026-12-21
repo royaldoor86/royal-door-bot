@@ -14,6 +14,7 @@ import '../../services/notifications_service.dart';
 import '../../services/session_management_service.dart';
 import '../../widgets/web_banner_ad.dart';
 import 'royal_articles_page.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class RoyalTaskCenterPage extends StatefulWidget {
   const RoyalTaskCenterPage({super.key});
@@ -100,7 +101,7 @@ class _RoyalTaskCenterPageState extends State<RoyalTaskCenterPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: const Color(0xFF050505),
-        body: StreamBuilder<DocumentSnapshot>(
+        body: StableStreamBuilder<DocumentSnapshot>(
           stream: FirebaseFirestore.instance
               .collection('users')
               .doc(userId)

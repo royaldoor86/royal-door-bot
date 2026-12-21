@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyFinancialReportsPage extends StatefulWidget {
   final String familyId;
@@ -93,7 +94,7 @@ class _FamilyFinancialReportsPageState
   }
 
   Widget _buildFinancialSummary() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: _db.collection('families').doc(widget.familyId).snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
@@ -208,7 +209,7 @@ class _FamilyFinancialReportsPageState
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 15),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: query.limit(50).snapshots(),
             builder: (context, snapshot) {
               if (!snapshot.hasData) {

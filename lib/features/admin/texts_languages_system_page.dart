@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 /// صفحة إدارة النصوص واللغات الملكية
 class TextsLanguagesSystemPage extends StatelessWidget {
@@ -9,7 +11,7 @@ class TextsLanguagesSystemPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('النصوص واللغات')),
-      body: StreamBuilder(
+      body: StableStreamBuilder(
         stream: FirebaseFirestore.instance.collection('app_texts').snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -19,34 +21,63 @@ class TextsLanguagesSystemPage extends StatelessWidget {
             return const Center(child: Text('خطأ في جلب النصوص'));
           }
           final texts = snapshot.data?.docs ?? [];
-          return ListView.builder(
+          return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.25, spacing: 10),
+            padding: const EdgeInsets.all(12),
             itemCount: texts.length,
             itemBuilder: (context, i) {
               final t = texts[i].data();
               return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: ListTile(
-                  title: Text(t['key'] ?? '',
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('العربية: ${t['ar'] ?? ''}',
-                            style: const TextStyle(color: Colors.blue)),
-                        Text('الإنجليزية: ${t['en'] ?? ''}',
-                            style: const TextStyle(color: Colors.green)),
-                      ],
-                    ),
-                  ),
-                  trailing: ElevatedButton(
-                    onPressed: () {
-                      _showEditTextDialog(context, texts[i].id, t);
-                    },
-                    style: ElevatedButton.styleFrom(
-                        minimumSize: const Size(100, 36)),
-                    child: const Text('تعديل'),
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(t['key'] ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13)),
+                          ),
+                          ElevatedButton(
+                            onPressed: () {
+                              _showEditTextDialog(context, texts[i].id, t);
+                            },
+                            style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(70, 32),
+                                padding: EdgeInsets.zero,
+                                textStyle: const TextStyle(fontSize: 12)),
+                            child: const Text('تعديل'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('العربية: ${t['ar'] ?? ''}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.blue, fontSize: 11)),
+                              Text('الإنجليزية: ${t['en'] ?? ''}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.green, fontSize: 11)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               );

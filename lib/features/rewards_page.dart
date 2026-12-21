@@ -17,6 +17,8 @@ import 'package:audioplayers/audioplayers.dart';
 import '../widgets/feature_lock_wrapper.dart';
 import 'support_center_page.dart';
 import '../widgets/purchase_feedback.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class RewardsPage extends StatefulWidget {
   const RewardsPage({super.key});
@@ -124,7 +126,7 @@ class _RewardsPageState extends State<RewardsPage>
       textDirection: ui.TextDirection.rtl,
       child: FeatureLockWrapper(
         lockField: 'isLoyaltyLocked',
-        child: StreamBuilder<DocumentSnapshot>(
+        child: StableStreamBuilder<DocumentSnapshot>(
           stream: user != null
               ? _db.collection('users').doc(user.uid).snapshots()
               : null,
@@ -174,7 +176,7 @@ class _RewardsPageState extends State<RewardsPage>
                       if (_isCoinBurstAnimating) _buildCoinBurstOverlay(),
 
                       SafeArea(
-                        child: StreamBuilder<List<ActiveReward>>(
+                        child: StableStreamBuilder<List<ActiveReward>>(
                           stream: _rewardsService.getActiveRewards(
                             userData.uid,
                           ),
@@ -1511,7 +1513,7 @@ class _RewardsPageState extends State<RewardsPage>
               color: Color(0xFF0F2027),
               borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
             ),
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            child: StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: _db
                   .collection('users')
                   .doc(uid)
@@ -1723,7 +1725,7 @@ class _RewardsPageState extends State<RewardsPage>
               color: Color(0xFF0F2027),
               borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
             ),
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            child: StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: _db
                   .collection('loyalty_packages')
                   .where('isActive', isEqualTo: true)
@@ -1866,7 +1868,7 @@ class _RewardsPageState extends State<RewardsPage>
                 fit: StackFit.expand,
                 children: [
                   if (hasImage)
-                    Image.network(imageUrl, fit: BoxFit.cover)
+                    SmartNetworkImage(imageUrl, fit: BoxFit.cover)
                   else
                     Container(
                       padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
@@ -2157,7 +2159,7 @@ class _RewardsPageState extends State<RewardsPage>
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            StreamBuilder<DocumentSnapshot>(
+            StableStreamBuilder<DocumentSnapshot>(
               stream: _db
                   .collection('users')
                   .doc(FirebaseAuth.instance.currentUser?.uid)
@@ -2376,7 +2378,7 @@ class _RewardsPageState extends State<RewardsPage>
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            StreamBuilder<DocumentSnapshot>(
+            StableStreamBuilder<DocumentSnapshot>(
               stream: _db
                   .collection('users')
                   .doc(FirebaseAuth.instance.currentUser?.uid)

@@ -3,6 +3,7 @@ import '../services/family_service.dart';
 import '../models/war_leaderboard_model.dart';
 import '../app_theme.dart';
 import 'dart:ui' as ui;
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class WarLeaderboardPage extends StatefulWidget {
   const WarLeaderboardPage({super.key});
@@ -53,7 +54,7 @@ class _WarLeaderboardPageState extends State<WarLeaderboardPage> {
 
               // قائمة التصنيف
               Expanded(
-                child: StreamBuilder<List<WarLeaderboardModel>>(
+                child: StableStreamBuilder<List<WarLeaderboardModel>>(
                   stream: _familyService.getWarLeaderboard(),
                   builder: (context, snapshot) {
                     if (!snapshot.hasData) {

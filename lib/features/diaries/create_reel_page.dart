@@ -14,6 +14,7 @@ import '../../models/reel_model.dart';
 import '../../services/firestore_service.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/privacy_selector.dart';
+import '../../widgets/social_autocomplete_field.dart';
 
 class CreateReelPage extends StatefulWidget {
   const CreateReelPage({super.key});
@@ -499,7 +500,7 @@ class _CreateReelPageState extends State<CreateReelPage> {
               const SizedBox(height: 18),
 
               // Caption Input
-              TextField(
+              SocialAutocompleteField(
                 controller: _captionController,
                 maxLines: 3,
                 maxLength: 300,

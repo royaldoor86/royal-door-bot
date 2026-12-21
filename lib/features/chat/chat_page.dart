@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../services/firestore_service.dart';
+import '../../services/blocked_users_service.dart';
 import '../../services/localization_service.dart';
 import '../../models/chat_model.dart';
 import '../../models/user_model.dart';
@@ -16,9 +17,12 @@ import '../profile/user_details_view_page.dart';
 import '../../services/facebook_friend_sync_service.dart';
 import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import '../../widgets/feature_lock_wrapper.dart';
 import '../../widgets/royal_frame_widget.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class ChatsPage extends StatefulWidget {
   const ChatsPage({super.key});
@@ -50,6 +54,8 @@ class _ChatsPageState extends State<ChatsPage>
     
     _tabController.addListener(_handleMainTabChanged);
     _subTabController.addListener(_handleSubTabChanged);
+    // تسخين كاش المحظورين حتى لا يتأخر أول بث بعد تنقل التبويبات
+    BlockedUsersService.instance.ensureLoaded();
   }
 
   void _handleMainTabChanged() {
@@ -119,6 +125,13 @@ class _ChatsPageState extends State<ChatsPage>
             const SnackBar(content: Text('لم يتم العثور على مستخدم بهذا الآيدي')));
         return;
       }
+      if (await BlockedUsersService.instance
+          .isBlockedEitherWay(targetUser.uid)) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('لا يمكن فتح هذا الملف — يوجد حظر بينكما')));
+        return;
+      }
       Navigator.push(
           context,
           MaterialPageRoute(
@@ -184,10 +197,10 @@ class _ChatsPageState extends State<ChatsPage>
                 child: TabBarView(
                   controller: _tabController,
                   children: [
-                    _buildChatList(),
-                    const _FriendRequestsList(),
-                    const _FriendsList(),
-                    const _FacebookFriendsTab(),
+                    _KeepAliveTab(child: _buildChatList()),
+                    const _KeepAliveTab(child: _FriendRequestsList()),
+                    const _KeepAliveTab(child: _FriendsList()),
+                    const _KeepAliveTab(child: _FacebookFriendsTab()),
                   ],
                 ),
               ),
@@ -376,8 +389,9 @@ class _ChatsPageState extends State<ChatsPage>
 
   Widget _buildChatList() {
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
-    return StreamBuilder<List<ChatRoomModel>>(
-      stream: _firestoreService.streamChatRooms(uid),
+    return StableStreamBuilder<List<ChatRoomModel>>(
+      stream: BlockedUsersService.instance
+          .filterChatRooms(_firestoreService.streamChatRooms(uid), uid),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
           return const RoyalShimmerList(itemCount: 8, itemHeight: 70);
@@ -411,33 +425,79 @@ class _CreateGroupDialog extends StatefulWidget {
 
 class _CreateGroupDialogState extends State<_CreateGroupDialog> {
   final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _descController = TextEditingController();
+  final FirestoreService _firestoreService = FirestoreService();
+  final ImagePicker _picker = ImagePicker();
+  Uint8List? _groupImageBytes;
+  final Set<String> _selectedMemberIds = {};
   bool _isSaving = false;
+
+  String get _uid => FirebaseAuth.instance.currentUser?.uid ?? '';
 
   @override
   void dispose() {
     _nameController.dispose();
+    _descController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickGroupImage() async {
+    final image = await _picker.pickImage(
+        source: ImageSource.gallery, imageQuality: 70);
+    if (image == null) return;
+    final bytes = await image.readAsBytes();
+    setState(() => _groupImageBytes = bytes);
   }
 
   Future<void> _createGroup() async {
     final name = _nameController.text.trim();
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (name.isEmpty || uid == null || _isSaving) return;
+    final uid = _uid;
+    if (name.isEmpty || uid.isEmpty || _isSaving) return;
 
     setState(() => _isSaving = true);
     try {
-      final roomRef = FirebaseFirestore.instance.collection('chatRooms').doc();
-      await roomRef.set({
-        'groupName': name,
-        'isGroup': true,
-        'participants': [uid],
-        'admins': [uid],
-        'createdAt': FieldValue.serverTimestamp(),
-        'lastMessage': 'Group Created',
-        'lastMessageTime': FieldValue.serverTimestamp(),
-        'unreadCounts': {uid: 0},
-      });
-      if (mounted) Navigator.pop(context);
+      final roomId = await _firestoreService.createGroupChat(
+        name: name,
+        description: _descController.text.trim(),
+        memberIds: _selectedMemberIds.toList(),
+      );
+
+      // رفع صورة المجموعة بعد إنشاء الغرفة إن اختارها المستخدم
+      String? imageUrl;
+      if (_groupImageBytes != null) {
+        try {
+          final ref = FirebaseStorage.instance.ref().child(
+              'group_pics/$roomId/cover_${DateTime.now().millisecondsSinceEpoch}.jpg');
+          await ref.putData(_groupImageBytes!,
+              SettableMetadata(contentType: 'image/jpeg'));
+          imageUrl = await ref.getDownloadURL();
+          await _firestoreService
+              .updateGroupInfo(roomId, imageUrl: imageUrl);
+        } catch (_) {}
+      }
+
+      if (mounted) {
+        Navigator.pop(context);
+        final participants = [uid, ..._selectedMemberIds];
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => GroupChatPage(
+              room: ChatRoomModel(
+                id: roomId,
+                participants: participants,
+                isGroup: true,
+                groupName: name,
+                groupImage: imageUrl,
+                groupDescription: _descController.text.trim(),
+                admins: [uid],
+                createdBy: uid,
+                lastMessageTime: DateTime.now(),
+              ),
+            ),
+          ),
+        );
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _isSaving = false);
@@ -453,36 +513,160 @@ class _CreateGroupDialogState extends State<_CreateGroupDialog> {
     return AlertDialog(
       backgroundColor: const Color(0xFF1A1A1A),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: const Text('Create Royal Group 👑',
+      title: const Text('إنشاء مجموعة 👥',
           style: TextStyle(
               color: Colors.white,
               fontSize: 18,
               fontWeight: FontWeight.bold)),
-      content: TextField(
-        controller: _nameController,
-        autofocus: true,
-        style: const TextStyle(color: Colors.white),
-        decoration: InputDecoration(
-          hintText: 'Group Name',
-          hintStyle: const TextStyle(color: Colors.white24),
-          filled: true,
-          fillColor: Colors.white.withValues(alpha: 0.05),
-          border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(15),
-              borderSide: BorderSide.none),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // صورة المجموعة
+              Center(
+                child: GestureDetector(
+                  onTap: _isSaving ? null : _pickGroupImage,
+                  child: CircleAvatar(
+                    radius: 40,
+                    backgroundColor: Colors.white10,
+                    backgroundImage: _groupImageBytes != null
+                        ? MemoryImage(_groupImageBytes!)
+                        : null,
+                    child: _groupImageBytes == null
+                        ? const Icon(Icons.add_a_photo_rounded,
+                            color: AppTheme.royalGold, size: 30)
+                        : const Icon(Icons.edit_rounded,
+                            color: Colors.white54, size: 20),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Center(
+                child: Text('اضغط لإضافة صورة المجموعة',
+                    style: TextStyle(color: Colors.white38, fontSize: 11)),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _nameController,
+                autofocus: true,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  hintText: 'اسم المجموعة',
+                  hintStyle: const TextStyle(color: Colors.white24),
+                  filled: true,
+                  fillColor: Colors.white.withValues(alpha: 0.05),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(15),
+                      borderSide: BorderSide.none),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _descController,
+                maxLines: 2,
+                maxLength: 300,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  hintText: 'وصف المجموعة (اختياري)',
+                  hintStyle: const TextStyle(color: Colors.white24),
+                  filled: true,
+                  fillColor: Colors.white.withValues(alpha: 0.05),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(15),
+                      borderSide: BorderSide.none),
+                ),
+              ),
+              const SizedBox(height: 10),
+              // اختيار الأعضاء
+              const Text('الأعضاء',
+                  style: TextStyle(
+                      color: AppTheme.royalGold,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 160,
+                child: StableStreamBuilder<List<UserModel>>(
+                  stream: BlockedUsersService.instance
+                      .filterUsers(_firestoreService.streamFriends(_uid)),
+                  builder: (context, snap) {
+                    if (!snap.hasData) {
+                      return const Center(
+                          child: CircularProgressIndicator(
+                              color: AppTheme.royalGold));
+                    }
+                    final friends = snap.data!;
+                    if (friends.isEmpty) {
+                      return const Center(
+                          child: Text('لا يوجد أصدقاء لإضافتهم',
+                              style: TextStyle(color: Colors.white38)));
+                    }
+                    return ListView.builder(
+                      itemCount: friends.length,
+                      itemBuilder: (context, i) {
+                        final f = friends[i];
+                        final selected = _selectedMemberIds.contains(f.uid);
+                        return CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: selected,
+                          activeColor: AppTheme.royalGold,
+                          title: Text(f.name,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 13)),
+                          secondary: CircleAvatar(
+                            radius: 14,
+                            backgroundColor: Colors.white10,
+                            backgroundImage:
+                                (f.profilePic.isNotEmpty &&
+                                        Uri.tryParse(f.profilePic)
+                                                ?.host
+                                                .isNotEmpty ==
+                                            true)
+                                    ? CachedNetworkImageProvider(
+                                        f.profilePic)
+                                    : null,
+                          ),
+                          onChanged: _isSaving
+                              ? null
+                              : (v) => setState(() {
+                                    if (v == true) {
+                                      _selectedMemberIds.add(f.uid);
+                                    } else {
+                                      _selectedMemberIds.remove(f.uid);
+                                    }
+                                  }),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [
         TextButton(
           onPressed: _isSaving ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: const Text('إلغاء'),
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(backgroundColor: AppTheme.royalGold),
           onPressed: _isSaving ? null : _createGroup,
-          child: const Text('Create',
-              style: TextStyle(
-                  color: Colors.black, fontWeight: FontWeight.bold)),
+          child: _isSaving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.black))
+              : const Text('إنشاء',
+                  style: TextStyle(
+                      color: Colors.black, fontWeight: FontWeight.bold)),
         ),
       ],
     );
@@ -542,7 +726,7 @@ class _ChatTile extends StatelessWidget {
 
     final otherUid =
         room.participants.firstWhere((id) => id != myUid, orElse: () => '');
-    return StreamBuilder<UserModel>(
+    return StableStreamBuilder<UserModel>(
       stream: fs.streamPublicUserData(otherUid),
       builder: (context, snap) {
         if (!snap.hasData) return const SizedBox.shrink();
@@ -691,12 +875,36 @@ class _ChatTile extends StatelessWidget {
   }
 
   Widget _buildTrailing(ChatRoomModel room) {
+    final unread = room.unreadCounts[myUid] ?? 0;
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
+        if (room.mutedBy[myUid] == true)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 2),
+            child: Icon(Icons.notifications_off,
+                size: 12, color: Colors.white24),
+          ),
         Text(intl.DateFormat('hh:mm a').format(room.lastMessageTime),
             style: const TextStyle(color: Colors.white24, fontSize: 10)),
+        if (unread > 0) ...[
+          const SizedBox(height: 3),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: AppTheme.royalGold,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              unread > 99 ? '99+' : '$unread',
+              style: const TextStyle(
+                  color: Colors.black,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -708,7 +916,7 @@ class _FriendRequestsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
     final fs = FirestoreService();
-    return StreamBuilder<List<Map<String, dynamic>>>(
+    return StableStreamBuilder<List<Map<String, dynamic>>>(
       stream: fs.streamFriendRequests(uid),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
@@ -725,7 +933,7 @@ class _FriendRequestsList extends StatelessWidget {
           itemCount: reqs.length,
           itemBuilder: (context, i) {
             final r = reqs[i];
-            return StreamBuilder<UserModel>(
+            return StableStreamBuilder<UserModel>(
               stream: fs.streamPublicUserData(r['senderId']),
               builder: (context, uSnap) {
                 if (!uSnap.hasData) return const SizedBox();
@@ -889,7 +1097,7 @@ class _FriendsListState extends State<_FriendsList> with SingleTickerProviderSta
               Text('يرجى تسجيل الدخول', style: TextStyle(color: Colors.white)));
     }
 
-    return StreamBuilder<UserModel>(
+    return StableStreamBuilder<UserModel>(
       stream: firestoreService.streamUserData(user.uid),
       builder: (context, snapshot) {
         final userData = snapshot.data;
@@ -902,19 +1110,22 @@ class _FriendsListState extends State<_FriendsList> with SingleTickerProviderSta
                 controller: _friendsTabController,
                 children: [
                   _UserListStream(
-                    stream: firestoreService.streamFriends(user.uid),
+                    stream: BlockedUsersService.instance.filterUsers(
+                        firestoreService.streamFriends(user.uid)),
                     emptyMessage: 'لا يوجد أصدقاء حالياً',
                     filter: _friendsFilter,
                   ),
                   _UserListStream(
-                    stream: firestoreService
-                        .streamUsersFromList(userData?.following ?? []),
+                    stream: BlockedUsersService.instance.filterUsers(
+                        firestoreService
+                            .streamUsersFromList(userData?.following ?? [])),
                     emptyMessage: 'لم تقم بمتابعة أحد بعد',
                     filter: _friendsFilter,
                   ),
                   _UserListStream(
-                    stream: firestoreService
-                        .streamUsersFromList(userData?.followers ?? []),
+                    stream: BlockedUsersService.instance.filterUsers(
+                        firestoreService
+                            .streamUsersFromList(userData?.followers ?? [])),
                     emptyMessage: 'لا يوجد معجبون حالياً',
                     filter: _friendsFilter,
                   ),
@@ -1010,7 +1221,7 @@ class _FacebookFriendsTabState extends State<_FacebookFriendsTab> with SingleTic
               Text('يرجى تسجيل الدخول', style: TextStyle(color: Colors.white)));
     }
 
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+    return StableStreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
@@ -1254,9 +1465,16 @@ class _FacebookFriendsTabState extends State<_FacebookFriendsTab> with SingleTic
                                 }).toList();
 
                           final filteredItems = displayItems.where((item) {
-                            final hasAppAccount =
-                                (item['appUser'] as Map<String, dynamic>?) !=
-                                    null;
+                            final appUserMap =
+                                item['appUser'] as Map<String, dynamic>?;
+                            final appUid =
+                                appUserMap?['uid']?.toString() ?? '';
+                            if (appUid.isNotEmpty &&
+                                BlockedUsersService.instance
+                                    .isBlockedByMe(appUid)) {
+                              return false;
+                            }
+                            final hasAppAccount = appUserMap != null;
                             switch (_filter) {
                               case 'registered':
                                 return hasAppAccount;
@@ -1630,7 +1848,7 @@ class _UserListStream extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<UserModel>>(
+    return StableStreamBuilder<List<UserModel>>(
       stream: stream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -1707,5 +1925,28 @@ class _UserListStream extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+/// يحافظ على بقاء محتوى التبويب حيّاً عند التنقل بين تبويبات
+/// TabBarView — بدونه تُدمَّر القائمة وتُعاد من الصفر عند كل عودة
+/// (ومضة تحميل واختفاء مؤقت للمحادثات).
+class _KeepAliveTab extends StatefulWidget {
+  final Widget child;
+  const _KeepAliveTab({required this.child});
+
+  @override
+  State<_KeepAliveTab> createState() => _KeepAliveTabState();
+}
+
+class _KeepAliveTabState extends State<_KeepAliveTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

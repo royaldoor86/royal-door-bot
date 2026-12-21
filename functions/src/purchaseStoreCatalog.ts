@@ -77,7 +77,10 @@ export const purchaseVoiceItem = functions
           throw new functions.https.HttpsError(
             "failed-precondition", "العنصر غير متاح حالياً");
         }
-        if (d.currencyType === "stars") currency = "stars";
+        // توحيد العملة: coins/stars → stars، gems/points → points
+        if (d.currencyType === "stars" || d.currencyType === "coins") {
+          currency = "stars";
+        }
         price = Number(d.price ?? d.coinsPrice ?? 0);
         if (!Number.isFinite(price) || price <= 0) {
           price = BUILTIN_VOICE_PRICES[type] ?? 0;

@@ -9,10 +9,14 @@ import '../../models/reel_model.dart';
 import '../../models/privacy_model.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
+import '../../services/blocked_users_service.dart';
+import '../../services/content_visibility_service.dart';
 import '../profile/user_details_view_page.dart';
 import 'reels_feed_page.dart';
 import 'widgets/mention_text.dart';
 import 'widgets/post_card.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 /// صفحة نتائج الهاشتاق — تعرض المنشورات والريلزات التي تحتوي على الوسم
 class HashtagFeedPage extends StatefulWidget {
@@ -28,11 +32,15 @@ class _HashtagFeedPageState extends State<HashtagFeedPage>
   late final TabController _tabController;
   final FirestoreService _firestore = FirestoreService();
   final String _uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+  late final Stream<List<PostModel>> _posts;
+  late final Stream<List<ReelModel>> _reels;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _posts = _postsStream();
+    _reels = _reelsStream();
   }
 
   @override
@@ -42,7 +50,9 @@ class _HashtagFeedPageState extends State<HashtagFeedPage>
   }
 
   Stream<List<PostModel>> _postsStream() {
-    return FirebaseFirestore.instance
+    return ContentVisibilityService.instance.filterStream(
+        BlockedUsersService.instance.filterPosts(
+        FirebaseFirestore.instance
         .collection('posts')
         .where('hashtags', arrayContains: widget.tag)
         .where('privacy', isEqualTo: 'public')
@@ -53,11 +63,15 @@ class _HashtagFeedPageState extends State<HashtagFeedPage>
           .toList();
       posts.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return posts;
-    });
+    })),
+        authorIdOf: (p) => p.authorId,
+        isPublicContentOf: (p) => p.privacy == PrivacyLevel.public);
   }
 
   Stream<List<ReelModel>> _reelsStream() {
-    return FirebaseFirestore.instance
+    return ContentVisibilityService.instance.filterStream(
+        BlockedUsersService.instance.filterReels(
+        FirebaseFirestore.instance
         .collection('reels')
         .where('hashtags', arrayContains: widget.tag)
         .where('privacy', isEqualTo: 'public')
@@ -69,7 +83,9 @@ class _HashtagFeedPageState extends State<HashtagFeedPage>
           .toList();
       reels.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return reels;
-    });
+    })),
+        authorIdOf: (r) => r.authorId,
+        isPublicContentOf: (r) => r.privacy == PrivacyLevel.public);
   }
 
   @override
@@ -123,8 +139,8 @@ class _HashtagFeedPageState extends State<HashtagFeedPage>
   }
 
   Widget _buildPostsTab() {
-    return StreamBuilder<List<PostModel>>(
-      stream: _postsStream(),
+    return StableStreamBuilder<List<PostModel>>(
+      stream: _posts,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return _errorState(snapshot.error);
@@ -155,8 +171,8 @@ class _HashtagFeedPageState extends State<HashtagFeedPage>
   }
 
   Widget _buildReelsTab() {
-    return StreamBuilder<List<ReelModel>>(
-      stream: _reelsStream(),
+    return StableStreamBuilder<List<ReelModel>>(
+      stream: _reels,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return _errorState(snapshot.error);
@@ -453,7 +469,7 @@ class _ReelResultCard extends StatelessWidget {
                 height: 110,
                 child: reel.thumbnailUrl != null &&
                         reel.thumbnailUrl!.isNotEmpty
-                    ? CachedNetworkImage(
+                    ? SmartCachedImage(
                         imageUrl: reel.thumbnailUrl!,
                         fit: BoxFit.cover,
                         errorWidget: (_, __, ___) =>

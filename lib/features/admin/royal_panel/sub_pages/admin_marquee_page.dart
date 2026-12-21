@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminMarqueePage extends StatefulWidget {
   const AdminMarqueePage({super.key});
@@ -209,40 +210,59 @@ class _AdminMarqueePageState extends State<AdminMarqueePage> {
   }
 
   Widget _buildMessagesList() {
-    return ListView.builder(
+    return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.4, spacing: 10),
       padding: const EdgeInsets.all(15),
       itemCount: _announcements.length,
       itemBuilder: (context, index) {
         return Container(
-          margin: const EdgeInsets.only(bottom: 10),
           decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.03),
               borderRadius: BorderRadius.circular(15),
               border: Border.all(color: Colors.white10)),
-          child: ListTile(
-            leading: CircleAvatar(
-                backgroundColor: Colors.amber.withValues(alpha: 0.1),
-                child: Text('${index + 1}',
-                    style: const TextStyle(color: Colors.amber))),
-            title: Text(_announcements[index],
-                style: const TextStyle(color: Colors.white, fontSize: 14)),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.edit, color: Colors.white70),
-                  tooltip: 'تعديل الإعلان',
-                  onPressed: () => _editAnnouncement(index),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Column(
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: CircleAvatar(
+                    radius: 12,
+                    backgroundColor:
+                        Colors.amber.withValues(alpha: 0.1),
+                    child: Text('${index + 1}',
+                        style: const TextStyle(
+                            color: Colors.amber, fontSize: 11))),
+              ),
+              Expanded(
+                child: Center(
+                  child: Text(_announcements[index],
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: 12, height: 1.4)),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.delete_sweep_outlined,
-                      color: Colors.redAccent),
-                  tooltip: 'حذف الإعلان',
-                  onPressed: () =>
-                      setState(() => _announcements.removeAt(index)),
-                ),
-              ],
-            ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.edit,
+                        color: Colors.white70, size: 18),
+                    tooltip: 'تعديل الإعلان',
+                    onPressed: () => _editAnnouncement(index),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.delete_sweep_outlined,
+                        color: Colors.redAccent, size: 18),
+                    tooltip: 'حذف الإعلان',
+                    onPressed: () =>
+                        setState(() => _announcements.removeAt(index)),
+                  ),
+                ],
+              ),
+            ],
           ),
         );
       },

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'dart:ui' as ui;
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/effects_store_media.dart';
 
 class IDAnimatedIcon extends StatelessWidget {
   final double? width;
@@ -47,12 +47,12 @@ class IDAnimatedText extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         // خلفية نيون مشرقة ومظلمة
-        gradient: LinearGradient(
+        gradient: const LinearGradient(
           colors: [
-            const Color(0xFF0A0A0A), // أسود داكن
-            const Color(0xFF1A0A2E), // بنفسجي داكن
-            const Color(0xFF2D1B4E), // أرجواني داكن
-            const Color(0xFF1A0A2E), // بنفسجي داكن
+            Color(0xFF0A0A0A), // أسود داكن
+            Color(0xFF1A0A2E), // بنفسجي داكن
+            Color(0xFF2D1B4E), // أرجواني داكن
+            Color(0xFF1A0A2E), // بنفسجي داكن
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -167,24 +167,26 @@ class IDAnimatedText extends StatelessWidget {
     );
   }
 
-  ImageProvider _getImageProvider(String path) {
-    if (path.startsWith('http')) {
-      return NetworkImage(path);
-    }
-    return AssetImage(path);
-  }
 }
 
 class RoyalFrameWidget extends StatelessWidget {
   final String? frameUrl;
   final Widget child;
   final double size;
+  final String? effectId;
+  final int? effectVersion;
+  final String effectKind;
+  final bool fillChild;
 
   const RoyalFrameWidget({
     super.key,
     this.frameUrl,
     required this.child,
     this.size = 180,
+    this.effectId,
+    this.effectVersion,
+    this.effectKind = 'frame',
+    this.fillChild = true,
   });
 
   @override
@@ -192,13 +194,6 @@ class RoyalFrameWidget extends StatelessWidget {
     if (frameUrl == null || frameUrl!.isEmpty) {
       return SizedBox(width: size, height: size, child: Center(child: child));
     }
-
-    final String url = frameUrl!.toLowerCase().split('?').first;
-    final bool isLottie = url.endsWith('.json');
-    final bool isSvg = url.endsWith('.svg');
-    final bool isLocal = !url.startsWith('http');
-    final bool isValidRemote =
-        !isLocal && Uri.tryParse(frameUrl!)?.host.isNotEmpty == true;
 
     return SizedBox(
       width: size,
@@ -208,50 +203,72 @@ class RoyalFrameWidget extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           // الطبقة الأولى: الصورة الشخصية (Avatar)
-          // حجم الصورة 75% من المساحة الإجمالية
+          // تملأ الدائرة بالكامل
           SizedBox(
-            width: size * 0.75,
-            height: size * 0.75,
-            child: ClipOval(child: child),
+            width: size,
+            height: size,
+            child: ClipOval(
+              child: fillChild
+                  ? FittedBox(fit: BoxFit.cover, child: child)
+                  : child,
+            ),
           ),
 
           // الطبقة الثانية: الإطار الملكي
           Positioned.fill(
-            child: IgnorePointer(
-              child: isLottie
-                  ? (isLocal
-                      ? Lottie.asset(frameUrl!,
-                          fit: BoxFit.contain,
-                          animate: true,
-                          repeat: true)
-                      : (isValidRemote
-                          ? Lottie.network(frameUrl!,
-                              fit: BoxFit.contain,
-                              animate: true,
-                              repeat: true)
-                          : const SizedBox.shrink()))
-                  : isSvg
-                    ? (isLocal
-                      ? SvgPicture.asset(frameUrl!, fit: BoxFit.contain)
-                      : (isValidRemote
-                        ? SvgPicture.network(frameUrl!, fit: BoxFit.contain)
-                        : const SizedBox.shrink()))
-                    : (isLocal
-                        ? Image.asset(frameUrl!, fit: BoxFit.contain)
-                        : (isValidRemote
-                            ? CachedNetworkImage(
-                                imageUrl: frameUrl!,
-                                fit: BoxFit.contain,
-                                placeholder: (context, url) =>
-                                    const SizedBox.shrink(),
-                                errorWidget: (context, url, error) =>
-                                    const SizedBox.shrink(),
-                              )
-                            : const SizedBox.shrink())),
-            ),
+            child: IgnorePointer(child: _buildFrameLayer()),
           ),
         ],
       ),
     );
+  }
+
+  Widget _buildFrameLayer() {
+    if (effectId != null && effectId!.isNotEmpty) {
+      return EffectsStoreMedia(
+        effectId: effectId,
+        effectVersion: effectVersion,
+        kind: effectKind,
+        fallbackImageUrl: frameUrl ?? '',
+        fit: BoxFit.contain,
+        animate: true,
+        waitForDownload: true,
+        placeholder: const SizedBox.shrink(),
+        errorWidget: const SizedBox.shrink(),
+      );
+    }
+
+    final String url = frameUrl!.toLowerCase().split('?').first;
+    final bool isLottie = url.endsWith('.json');
+    final bool isSvg = url.endsWith('.svg');
+    final bool isLocal = !url.startsWith('http');
+    final bool isValidRemote =
+        !isLocal && Uri.tryParse(frameUrl!)?.host.isNotEmpty == true;
+
+    if (isLottie) {
+      return isLocal
+          ? Lottie.asset(frameUrl!, fit: BoxFit.contain, animate: true, repeat: true)
+          : (isValidRemote
+              ? Lottie.network(frameUrl!,
+                  fit: BoxFit.contain, animate: true, repeat: true)
+              : const SizedBox.shrink());
+    }
+    if (isSvg) {
+      return isLocal
+          ? SvgPicture.asset(frameUrl!, fit: BoxFit.contain)
+          : (isValidRemote
+              ? SvgPicture.network(frameUrl!, fit: BoxFit.contain)
+              : const SizedBox.shrink());
+    }
+    return isLocal
+        ? Image.asset(frameUrl!, fit: BoxFit.contain)
+        : (isValidRemote
+            ? SmartCachedImage(
+                imageUrl: frameUrl!,
+                fit: BoxFit.contain,
+                placeholder: (context, url) => const SizedBox.shrink(),
+                errorWidget: (context, url, error) => const SizedBox.shrink(),
+              )
+            : const SizedBox.shrink());
   }
 }

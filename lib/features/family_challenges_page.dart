@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
 import '../models/family_challenge_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyChallengesPage extends StatefulWidget {
   final String familyId;
@@ -334,7 +335,7 @@ class _FamilyChallengesPageState extends State<FamilyChallengesPage> {
 
                   // Challenges List
                   Expanded(
-                    child: StreamBuilder<QuerySnapshot>(
+                    child: StableStreamBuilder<QuerySnapshot>(
                       stream: _db
                           .collection('family_challenges')
                           .where('familyId', isEqualTo: widget.familyId)

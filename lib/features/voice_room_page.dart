@@ -58,6 +58,8 @@ import 'voice_room_constants.dart';
 import 'voice_room_mic_logic.dart';
 import 'voice_room_battle_logic.dart';
 import 'voice_room_gift_logic.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class VoiceRoomPage extends StatefulWidget {
   final String roomId;
@@ -157,7 +159,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   Map<String, dynamic>? _capsuleData;
   Timer? _capsuleTimer;
 
-  String? _lastGiftEventId;
+  final Set<String> _seenGiftEventIds = {};
 
   // Refactored logic instances
   late VoiceRoomMicLogic _micLogic;
@@ -400,7 +402,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
         },
       );
     } else if (type == 'gif' && url.startsWith('http')) {
-      return Image.network(
+      return SmartNetworkImage(
         url,
         fit: BoxFit.contain,
         errorBuilder: (context, error, stackTrace) {
@@ -2516,7 +2518,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                             child: isLottie
                                 ? Lottie.network(effectUrl,
                                     fit: BoxFit.contain)
-                                : CachedNetworkImage(
+                                : SmartCachedImage(
                                     imageUrl: effectUrl,
                                     fit: BoxFit.contain,
                                     errorWidget: (_, __, ___) =>
@@ -2676,7 +2678,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     return Container(
         height: 180,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        child: StreamBuilder<QuerySnapshot>(
+        child: StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('rooms')
                 .doc(widget.roomId)
@@ -2853,7 +2855,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                     ],
                   ),
                 ),
-              StreamBuilder<QuerySnapshot>(
+              StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('rooms')
                     .doc(widget.roomId)
@@ -2940,7 +2942,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   }
 
   Widget _buildMicRequestButton() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: _db
           .collection('rooms')
           .doc(widget.roomId)
@@ -2975,7 +2977,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       );
     }
 
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('rooms')
           .doc(widget.roomId)
@@ -3459,7 +3461,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                         color: Colors.amber,
                         fontSize: 20,
                         fontWeight: FontWeight.bold)),
-                StreamBuilder<DocumentSnapshot>(
+                StableStreamBuilder<DocumentSnapshot>(
                     stream: _db
                         .collection('rooms')
                         .doc(widget.roomId)
@@ -3499,7 +3501,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
             ),
             const SizedBox(height: 20),
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
+              child: StableStreamBuilder<QuerySnapshot>(
                   stream: _db
                       .collection('rooms')
                       .doc(widget.roomId)
@@ -3523,7 +3525,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                         final memberData =
                             membersDocs[index].data() as Map<String, dynamic>;
 
-                        return StreamBuilder<DocumentSnapshot>(
+                        return StableStreamBuilder<DocumentSnapshot>(
                             stream: _db
                                 .collection('users')
                                 .doc(memberUid)
@@ -3786,7 +3788,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     Color seatThemeColor = seatTheme?.ring ?? teamColor ?? AppTheme.royalGold;
     final seatGlowColor = seatTheme?.glow ?? seatThemeColor;
 
-    return StreamBuilder<List<AudioVolumeInfo>>(
+    return StableStreamBuilder<List<AudioVolumeInfo>>(
         stream: _agoraService.volumeStream,
         builder: (context, volSnap) {
           bool isSpeaking = false;
@@ -3815,7 +3817,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                         // مقعد رويال بصورة/GIF: تُعرض كخلفية دائرية خلف المايك
                         if (isOccupied && seatImageUrl != null)
                           ClipOval(
-                            child: CachedNetworkImage(
+                            child: SmartCachedImage(
                               imageUrl: seatImageUrl,
                               width: 66,
                               height: 66,
@@ -4652,7 +4654,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   }
 
   Widget _buildMarqueeBar() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
         stream: _db.collection('settings').doc('marquee').snapshots(),
         builder: (context, snapshot) {
           if (!snapshot.hasData || !snapshot.data!.exists) {
@@ -4705,13 +4707,13 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   }
 
   Widget _buildGiftEventListener() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
         stream: _db
             .collection('rooms')
             .doc(widget.roomId)
             .collection('gift_events')
             .orderBy('timestamp', descending: true)
-            .limit(1)
+            .limit(10)
             .snapshots(),
         builder: (context, snapshot) {
           if (!snapshot.hasData) return const SizedBox.shrink();
@@ -4719,29 +4721,36 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
           final docs = snapshot.data!.docs;
           if (!_initialGiftLoaded) {
             _initialGiftLoaded = true;
-            if (docs.isNotEmpty) {
-              _lastGiftEventId = docs.first.id;
+            for (final doc in docs) {
+              _seenGiftEventIds.add(doc.id);
             }
             return const SizedBox.shrink();
           }
 
-          if (docs.isNotEmpty) {
-            final doc = docs.first;
-            final data = doc.data() as Map<String, dynamic>;
-            if (_lastGiftEventId != doc.id) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) {
-                  setState(() => _lastGiftEventId = doc.id);
-                  if (data['isCombo'] == true) {
-                    _comboAnimController.forward(from: 0);
-                    Future.delayed(const Duration(seconds: 3),
-                        () => _comboAnimController.reverse());
-                  }
-                  _triggerGlobalAnimation(data);
-                }
-              });
-            }
+          final newDocs = docs
+              .where((doc) => !_seenGiftEventIds.contains(doc.id))
+              .toList();
+          if (newDocs.isEmpty) return const SizedBox.shrink();
+
+          for (final doc in newDocs) {
+            _seenGiftEventIds.add(doc.id);
           }
+          // المستندات مرتبة تنازلياً؛ نعكسها لتشغيل الأقدم أولاً
+          final ordered = newDocs.reversed.toList();
+
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            for (final doc in ordered) {
+              final data = Map<String, dynamic>.from(doc.data() as Map);
+              data['eventId'] ??= data['giftEventId'] ?? doc.id;
+              if (data['isCombo'] == true) {
+                _comboAnimController.forward(from: 0);
+                Future.delayed(const Duration(seconds: 3),
+                    () => _comboAnimController.reverse());
+              }
+              _triggerGlobalAnimation(data);
+            }
+          });
           return const SizedBox.shrink();
         });
   }

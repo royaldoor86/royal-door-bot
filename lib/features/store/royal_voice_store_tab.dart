@@ -11,6 +11,8 @@ import '../../theme/design_tokens.dart';
 import '../../theme/reusable_widgets.dart';
 import '../../widgets/mic_frame_widget.dart';
 import '../../widgets/purchase_feedback.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 /// عنصر متجر صوتي موحّد (إطار مايك / فقاعة / مقعد)
 class _VoiceItem {
@@ -49,6 +51,8 @@ class _RoyalVoiceStoreTabState extends State<RoyalVoiceStoreTab>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
+  Stream<QuerySnapshot>? _inventoryStream;
+  String? _inventoryStreamUid;
   final FirestoreService _firestoreService = FirestoreService();
   int _refreshTick = 0;
 
@@ -222,12 +226,16 @@ class _RoyalVoiceStoreTabState extends State<RoyalVoiceStoreTab>
         }
         final items = [...builtins, ...remote];
         if (items.isEmpty) return _emptyState('لا توجد عناصر متاحة حالياً');
-        return StreamBuilder<QuerySnapshot>(
-          stream: _db
+        if (_inventoryStreamUid != uid) {
+          _inventoryStreamUid = uid;
+          _inventoryStream = _db
               .collection('users')
               .doc(uid)
               .collection('inventory')
-              .snapshots(),
+              .snapshots();
+        }
+        return StableStreamBuilder<QuerySnapshot>(
+          stream: _inventoryStream,
           builder: (context, invSnap) {
             final owned = <String>{};
             for (final d in invSnap.data?.docs ?? []) {
@@ -634,7 +642,7 @@ class _RoyalVoiceStoreTabState extends State<RoyalVoiceStoreTab>
       if (item.imageUrl != null && item.imageUrl!.isNotEmpty) {
         return ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: CachedNetworkImage(
+          child: SmartCachedImage(
             imageUrl: item.imageUrl!,
             width: 56,
             height: 40,

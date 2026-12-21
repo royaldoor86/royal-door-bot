@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../services/firestore_service.dart';
 import '../services/media_uploader.dart';
 import '../models/user_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 /// لوحة تحكم قائد بيت التفعيل
 class AgentControlPanel extends StatefulWidget {
@@ -272,7 +273,7 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
 
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: StreamBuilder<UserModel>(
+      child: StableStreamBuilder<UserModel>(
           stream:
               user != null ? _firestoreService.streamUserData(user.uid) : null,
           builder: (context, snapshot) {
@@ -645,7 +646,7 @@ class _AgentControlPanelState extends State<AgentControlPanel> {
                   ),
                   const SizedBox(height: 8),
                   Expanded(
-                    child: StreamBuilder<QuerySnapshot>(
+                    child: StableStreamBuilder<QuerySnapshot>(
                         stream: _db
                             .collection('pin_offers')
                             .orderBy('createdAt', descending: true)

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminHarvestWalletMgmtPage extends StatefulWidget {
   const AdminHarvestWalletMgmtPage({super.key});
@@ -78,7 +80,7 @@ class _AdminHarvestWalletMgmtPageState
             ),
           ],
         ),
-        body: StreamBuilder<QuerySnapshot>(
+        body: StableStreamBuilder<QuerySnapshot>(
           stream: _db.collection('users').snapshots(),
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
@@ -104,8 +106,10 @@ class _AdminHarvestWalletMgmtPageState
               );
             }
 
-            return ListView.builder(
+            return GridView.builder(
               padding: const EdgeInsets.all(15),
+              gridDelegate: adminGridDelegate(context,
+                  childAspectRatio: 0.95, spacing: 10),
               itemCount: users.length,
               itemBuilder: (context, index) {
                 final userDoc = users[index];
@@ -114,80 +118,93 @@ class _AdminHarvestWalletMgmtPageState
                 final loyaltyDinar = _parseDouble(data['loyaltyDinarBalance']);
 
                 return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.03),
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: goldColor.withValues(alpha: 0.2)),
                   ),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: goldColor.withValues(alpha: 0.1),
-                      backgroundImage: (data['profilePic'] ?? '').isNotEmpty
-                          ? NetworkImage(data['profilePic'])
-                          : null,
-                      child: (data['profilePic'] ?? '').isEmpty
-                          ? Icon(Icons.person, color: goldColor)
-                          : null,
-                    ),
-                    title: Text(
-                      data['name'] ?? 'مستخدم جديد',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'ID: ${data['royalId'] ?? userDoc.id.substring(0, 8)}',
-                          style: const TextStyle(
-                              color: Colors.white38, fontSize: 10),
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 4,
-                          children: [
-                            _miniStat(
-                                Icons.diamond,
-                                "${loyaltyGems.toStringAsFixed(0)} جوهرة",
-                                Colors.amberAccent),
-                            _miniStat(
-                                Icons.currency_exchange,
-                                "${loyaltyDinar.toStringAsFixed(0)} د.ع",
-                                Colors.lightGreenAccent),
-                          ],
-                        ),
-                      ],
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_canResetWallet)
-                          IconButton(
-                            tooltip: 'تصفير محفظة الولاء',
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.restart_alt_rounded,
-                                color: Colors.redAccent, size: 25),
-                            onPressed: () => _confirmResetLoyaltyWallet(
-                              userDoc.id,
-                              data['name']?.toString() ?? 'مستخدم',
-                              data,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 18,
+                            backgroundColor: goldColor.withValues(alpha: 0.1),
+                            backgroundImage:
+                                (data['profilePic'] ?? '').isNotEmpty
+                                    ? NetworkImage(data['profilePic'])
+                                    : null,
+                            child: (data['profilePic'] ?? '').isEmpty
+                                ? Icon(Icons.person, color: goldColor)
+                                : null,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              data['name'] ?? 'مستخدم جديد',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        IconButton(
-                          tooltip: 'شحن أو خصم الولاء',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.add_circle_outline_rounded,
-                              color: Colors.greenAccent, size: 30),
-                          onPressed: () => _showAdjustDialog(
-                              userDoc.id, data['name'] ?? 'مستخدم', data),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'ID: ${data['royalId'] ?? userDoc.id.substring(0, 8)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white38, fontSize: 10),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 4,
+                        children: [
+                          _miniStat(
+                              Icons.diamond,
+                              "${loyaltyGems.toStringAsFixed(0)} جوهرة",
+                              Colors.amberAccent),
+                          _miniStat(
+                              Icons.currency_exchange,
+                              "${loyaltyDinar.toStringAsFixed(0)} د.ع",
+                              Colors.lightGreenAccent),
+                        ],
+                      ),
+                      const Spacer(),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (_canResetWallet)
+                            IconButton(
+                              tooltip: 'تصفير محفظة الولاء',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.restart_alt_rounded,
+                                  color: Colors.redAccent, size: 22),
+                              onPressed: () => _confirmResetLoyaltyWallet(
+                                userDoc.id,
+                                data['name']?.toString() ?? 'مستخدم',
+                                data,
+                              ),
+                            ),
+                          IconButton(
+                            tooltip: 'شحن أو خصم الولاء',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.add_circle_outline_rounded,
+                                color: Colors.greenAccent, size: 26),
+                            onPressed: () => _showAdjustDialog(
+                                userDoc.id, data['name'] ?? 'مستخدم', data),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 );
               },

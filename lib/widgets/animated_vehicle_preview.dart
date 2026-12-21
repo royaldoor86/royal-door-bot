@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 import 'package:video_player/video_player.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:visibility_detector/visibility_detector.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class AnimatedVehiclePreview extends StatefulWidget {
   final String type;
@@ -27,6 +29,7 @@ class _AnimatedVehiclePreviewState extends State<AnimatedVehiclePreview> {
   VideoPlayerController? _controller;
   bool _isInitialized = false;
   bool _hasError = false;
+  bool _isVisible = true;
 
   @override
   void initState() {
@@ -35,29 +38,46 @@ class _AnimatedVehiclePreviewState extends State<AnimatedVehiclePreview> {
   }
 
   void _initPlayer() {
-    if (widget.type == "video") {
-      if (widget.url.isEmpty) {
-        setState(() => _hasError = true);
-        return;
-      }
-      try {
-        _controller = VideoPlayerController.networkUrl(Uri.parse(widget.url))
-          ..initialize().then((_) {
-            if (mounted) {
-              setState(() {
-                _isInitialized = true;
-                _controller!.setLooping(true);
-                _controller!.setVolume(0);
-                _controller!.play();
-              });
-            }
-          }).catchError((e) {
-            if (mounted) setState(() => _hasError = true);
-          });
-      } catch (e) {
-        if (mounted) setState(() => _hasError = true);
-      }
+    if (widget.type != "video" || !_isVisible) return;
+    if (widget.url.isEmpty) {
+      setState(() => _hasError = true);
+      return;
     }
+    try {
+      _controller = VideoPlayerController.networkUrl(Uri.parse(widget.url))
+        ..initialize().then((_) {
+          if (mounted && _isVisible) {
+            setState(() {
+              _isInitialized = true;
+              _controller!.setLooping(true);
+              _controller!.setVolume(0);
+              _controller!.play();
+            });
+          }
+        }).catchError((e) {
+          if (mounted) setState(() => _hasError = true);
+        });
+    } catch (e) {
+      if (mounted) setState(() => _hasError = true);
+    }
+  }
+
+  void _onVisibilityChanged(VisibilityInfo info) {
+    // قد يصل إشعار الظهور بعد dispose الويدجت — تجاهله
+    if (!mounted) return;
+    final visible = info.visibleFraction > 0.5;
+    if (visible == _isVisible) return;
+    _isVisible = visible;
+    if (!_isVisible) {
+      // إيقاف وتحرير المشغل عند خروج العنصر من الشاشة لتوفير الذاكرة
+      _controller?.pause();
+      _controller?.dispose();
+      _controller = null;
+      _isInitialized = false;
+    } else if (widget.type == "video" && !_hasError) {
+      _initPlayer();
+    }
+    if (mounted) setState(() {});
   }
 
   @override
@@ -75,15 +95,20 @@ class _AnimatedVehiclePreviewState extends State<AnimatedVehiclePreview> {
   @override
   void dispose() {
     _controller?.dispose();
+    _controller = null;
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: widget.width,
-      height: widget.height,
-      child: _buildContent(),
+    return VisibilityDetector(
+      key: Key('vehicle_preview_${widget.url}'),
+      onVisibilityChanged: _onVisibilityChanged,
+      child: SizedBox(
+        width: widget.width,
+        height: widget.height,
+        child: _buildContent(),
+      ),
     );
   }
 
@@ -103,7 +128,7 @@ class _AnimatedVehiclePreviewState extends State<AnimatedVehiclePreview> {
               const Icon(Icons.broken_image, color: Colors.white10),
         );
       case "gif":
-        return CachedNetworkImage(
+        return SmartCachedImage(
           imageUrl: widget.url,
           fit: widget.fit,
           placeholder: (context, url) => const Center(

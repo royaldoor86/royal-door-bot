@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
 import '../models/family_daily_reward_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyDailyRewardsPage extends StatefulWidget {
   final String familyId;
@@ -50,7 +51,7 @@ class _FamilyDailyRewardsPageState extends State<FamilyDailyRewardsPage> {
                             fontSize: 18,
                             fontWeight: FontWeight.bold)),
                     const SizedBox(height: 15),
-                    StreamBuilder<DocumentSnapshot>(
+                    StableStreamBuilder<DocumentSnapshot>(
                       stream: _db
                           .collection('family_daily_rewards')
                           .doc('${widget.familyId}_login')
@@ -157,7 +158,7 @@ class _FamilyDailyRewardsPageState extends State<FamilyDailyRewardsPage> {
                             fontSize: 18,
                             fontWeight: FontWeight.bold)),
                     const SizedBox(height: 15),
-                    StreamBuilder<DocumentSnapshot>(
+                    StableStreamBuilder<DocumentSnapshot>(
                       stream: _db
                           .collection('family_daily_rewards')
                           .doc('${widget.familyId}_activity')
@@ -315,7 +316,7 @@ class _FamilyDailyRewardsPageState extends State<FamilyDailyRewardsPage> {
 
               // Rewards History
               Expanded(
-                child: StreamBuilder<QuerySnapshot>(
+                child: StableStreamBuilder<QuerySnapshot>(
                   stream: _db
                       .collection('family_daily_rewards')
                       .where('familyId', isEqualTo: widget.familyId)

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminChallengeLeaderboardPage extends StatefulWidget {
   final String challengeId;
@@ -41,7 +43,7 @@ class _AdminChallengeLeaderboardPageState extends State<AdminChallengeLeaderboar
           ),
         ),
       ),
-      body: StreamBuilder<QuerySnapshot>(
+      body: StableStreamBuilder<QuerySnapshot>(
         stream: _db
             .collection('challenge_participants')
             .where('challengeId', isEqualTo: widget.challengeId)
@@ -63,7 +65,9 @@ class _AdminChallengeLeaderboardPageState extends State<AdminChallengeLeaderboar
             );
           }
 
-          return ListView.builder(
+          return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.3, spacing: 10),
             padding: const EdgeInsets.all(16),
             itemCount: participants.length,
             itemBuilder: (context, index) {
@@ -74,7 +78,6 @@ class _AdminChallengeLeaderboardPageState extends State<AdminChallengeLeaderboar
               final rank = index + 1;
 
               return Card(
-                margin: const EdgeInsets.only(bottom: 12),
                 color: const Color(0xFF1A242F),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -84,59 +87,57 @@ class _AdminChallengeLeaderboardPageState extends State<AdminChallengeLeaderboar
                   ),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
                     children: [
-                      // Rank Badge
                       Container(
-                        width: 40,
-                        height: 40,
+                        width: 34,
+                        height: 34,
                         decoration: BoxDecoration(
                           color: _getRankColor(rank),
                           shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: _getRankColor(rank).withValues(alpha: 0.3),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
                         ),
                         child: Center(
                           child: Text(
                             rank.toString(),
                             style: TextStyle(
-                              color: rank <= 3 ? Colors.black : Colors.white,
-                              fontSize: 18,
+                              color:
+                                  rank <= 3 ? Colors.black : Colors.white,
+                              fontSize: 15,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 16),
-                      // User Info
+                      const SizedBox(height: 6),
                       Expanded(
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            StreamBuilder<DocumentSnapshot>(
-                              stream: _db.collection('users').doc(userId).snapshots(),
+                            StableStreamBuilder<DocumentSnapshot>(
+                              stream: _db
+                                  .collection('users')
+                                  .doc(userId)
+                                  .snapshots(),
                               builder: (context, userSnapshot) {
                                 if (!userSnapshot.hasData) {
-                                  return const Text(
-                                    'جاري التحميل...',
-                                    style: TextStyle(color: Colors.white, fontSize: 16),
-                                  );
+                                  return const Text('جاري التحميل...',
+                                      style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12));
                                 }
-                                
-                                final userData = userSnapshot.data!.data() as Map<String, dynamic>?;
-                                final userName = userData?['username'] ?? userData?['displayName'] ?? 'مستخدم';
-                                
+                                final userData = userSnapshot.data!.data()
+                                    as Map<String, dynamic>?;
+                                final userName = userData?['username'] ??
+                                    userData?['displayName'] ??
+                                    'مستخدم';
                                 return Text(
                                   userName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     color: Colors.white,
-                                    fontSize: 16,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 );
@@ -145,29 +146,22 @@ class _AdminChallengeLeaderboardPageState extends State<AdminChallengeLeaderboar
                             const SizedBox(height: 4),
                             Text(
                               'تقدم: $progress%',
-                              style: TextStyle(
+                              style: const TextStyle(
                                 color: Colors.white70,
-                                fontSize: 12,
+                                fontSize: 10,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      // Progress Bar
-                      SizedBox(
-                        width: 100,
-                        child: Column(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: LinearProgressIndicator(
-                                value: progress / 100,
-                                backgroundColor: Colors.white24,
-                                valueColor: AlwaysStoppedAnimation<Color>(goldColor),
-                                minHeight: 8,
-                              ),
-                            ),
-                          ],
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: progress / 100,
+                          backgroundColor: Colors.white24,
+                          valueColor:
+                              AlwaysStoppedAnimation<Color>(goldColor),
+                          minHeight: 6,
                         ),
                       ),
                     ],

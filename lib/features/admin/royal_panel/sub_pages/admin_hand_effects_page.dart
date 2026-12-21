@@ -4,6 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import '../../../../services/storage_service.dart';
 import '../../../../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminHandEffectsPage extends StatefulWidget {
   const AdminHandEffectsPage({super.key});
@@ -318,7 +320,7 @@ class _AdminHandEffectsPageState extends State<AdminHandEffectsPage> {
               
               // Effects List
               Expanded(
-                child: StreamBuilder<QuerySnapshot>(
+                child: StableStreamBuilder<QuerySnapshot>(
                   stream: _db.collection('hand_effects').orderBy('createdAt', descending: true).snapshots(),
                   builder: (context, snapshot) {
                     if (!snapshot.hasData) {
@@ -333,57 +335,91 @@ class _AdminHandEffectsPageState extends State<AdminHandEffectsPage> {
                       );
                     }
                     
-                    return ListView.builder(
-                      padding: const EdgeInsets.all(20),
+                    return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.95, spacing: 10),
+                      padding: const EdgeInsets.all(16),
                       itemCount: effects.length,
                       itemBuilder: (context, index) {
                         final effect = effects[index].data() as Map<String, dynamic>;
                         final effectId = effects[index].id;
                         final isActive = effect['isActive'] ?? true;
-                        
+
                         return AppTheme.glassContainer(
-                          margin: const EdgeInsets.only(bottom: 15),
-                          padding: const EdgeInsets.all(15),
-                          child: Row(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
                             children: [
                               CircleAvatar(
-                                radius: 30,
-                                backgroundImage: effect['imageUrl'] != null && effect['imageUrl'].isNotEmpty
-                                    ? NetworkImage(effect['imageUrl'])
-                                    : null,
-                                child: (effect['imageUrl'] == null || effect['imageUrl'].isEmpty)
-                                    ? const Icon(Icons.waving_hand, color: Colors.amber)
+                                radius: 24,
+                                backgroundImage:
+                                    effect['imageUrl'] != null &&
+                                            effect['imageUrl'].isNotEmpty
+                                        ? NetworkImage(effect['imageUrl'])
+                                        : null,
+                                child: (effect['imageUrl'] == null ||
+                                        effect['imageUrl'].isEmpty)
+                                    ? const Icon(Icons.waving_hand,
+                                        color: Colors.amber)
                                     : null,
                               ),
-                              const SizedBox(width: 15),
+                              const SizedBox(height: 6),
                               Expanded(
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.center,
                                   children: [
-                                    Text(effect['name'] ?? '', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                                    Text(effect['description'] ?? '', style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                                    const SizedBox(height: 5),
+                                    Text(effect['name'] ?? '',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12)),
+                                    Text(effect['description'] ?? '',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: Colors.white38,
+                                            fontSize: 10)),
+                                    const SizedBox(height: 4),
                                     Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
-                                        Text('${effect['cost']} ${effect['currency'] == 'points' ? '🍎' : 'نجوم'}', style: const TextStyle(color: Colors.cyan, fontSize: 12)),
-                                        const SizedBox(width: 10),
+                                        Text(
+                                            '${effect['cost']} ${effect['currency'] == 'points' ? '🍎' : 'نجوم'}',
+                                            style: const TextStyle(
+                                                color: Colors.cyan,
+                                                fontSize: 10)),
+                                        const SizedBox(width: 6),
                                         _getTypeBadge(effect['type']),
-                                        const SizedBox(width: 10),
-                                        Text('شراء: ${effect['purchaseCount'] ?? 0}', style: const TextStyle(color: Colors.green, fontSize: 12)),
                                       ],
                                     ),
+                                    Text('شراء: ${effect['purchaseCount'] ?? 0}',
+                                        style: const TextStyle(
+                                            color: Colors.green,
+                                            fontSize: 9)),
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Switch(
-                                value: isActive,
-                                onChanged: (value) => _toggleEffectStatus(effectId, isActive),
-                                activeThumbColor: Colors.green,
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete, color: Colors.red),
-                                onPressed: () => _deleteEffect(effectId),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Switch(
+                                    value: isActive,
+                                    onChanged: (value) =>
+                                        _toggleEffectStatus(
+                                            effectId, isActive),
+                                    activeThumbColor: Colors.green,
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.delete,
+                                        color: Colors.red, size: 18),
+                                    onPressed: () =>
+                                        _deleteEffect(effectId),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

@@ -171,6 +171,8 @@ class _SignupPageState extends State<SignupPage> {
         'phoneNumber': _verifiedPhoneNumber,
         'phoneVerified': _phoneVerified,
         'birthDate': Timestamp.fromDate(_birthDate!),
+        'ageVerified': true,
+        'ageVerifiedAt': FieldValue.serverTimestamp(),
         'privilegeSettings': {},
         'friends': [],
         'followers': [],

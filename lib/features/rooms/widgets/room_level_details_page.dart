@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'leaderboard_sheet.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class RoomLevelDetailsPage extends StatelessWidget {
   final String roomId;
@@ -45,7 +47,7 @@ class RoomLevelDetailsPage extends StatelessWidget {
             ),
           ],
         ),
-        body: StreamBuilder<DocumentSnapshot>(
+        body: StableStreamBuilder<DocumentSnapshot>(
           stream: FirebaseFirestore.instance.collection('rooms').doc(roomId).snapshots(),
           builder: (context, snapshot) {
             if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: Colors.amber));
@@ -113,7 +115,7 @@ class RoomLevelDetailsPage extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: imageUrl.isNotEmpty 
-              ? Image.network(imageUrl, width: 50, height: 50, fit: BoxFit.cover, errorBuilder: (c,e,s) => const Icon(Icons.meeting_room, color: Colors.amber, size: 40))
+              ? SmartNetworkImage(imageUrl, width: 50, height: 50, fit: BoxFit.cover, errorBuilder: (c,e,s) => const Icon(Icons.meeting_room, color: Colors.amber, size: 40))
               : Image.asset('assets/images/room_global.jpg', width: 50, height: 50, fit: BoxFit.cover, errorBuilder: (c,e,s) => const Icon(Icons.meeting_room, color: Colors.amber, size: 40)),
           ),
           const SizedBox(width: 15),

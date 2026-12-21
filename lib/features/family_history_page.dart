@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
 import '../models/family_history_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyHistoryPage extends StatefulWidget {
   final String familyId;
@@ -34,7 +35,7 @@ class _FamilyHistoryPageState extends State<FamilyHistoryPage> {
               colors: [Color(0xFF3D0B16), Color(0xFF1A050E)],
             ),
           ),
-          child: StreamBuilder<List<FamilyHistoryModel>>(
+          child: StableStreamBuilder<List<FamilyHistoryModel>>(
             stream: _familyService.getFamilyHistory(widget.familyId),
             builder: (context, snapshot) {
               if (!snapshot.hasData) {

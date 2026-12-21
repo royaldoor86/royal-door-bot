@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class ManageFamilyRolesPage extends StatefulWidget {
   final String familyId;
@@ -62,7 +63,7 @@ class _ManageFamilyRolesPageState extends State<ManageFamilyRolesPage> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [Color(0xFF3D0B16), Color(0xFF1A050E)])),
-          child: StreamBuilder<QuerySnapshot>(
+          child: StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .doc(widget.familyId)
@@ -96,7 +97,7 @@ class _ManageFamilyRolesPageState extends State<ManageFamilyRolesPage> {
   }
 
   Widget _buildMemberTile(String userId, String role, bool canChangeRole) {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: _db.collection('users').doc(userId).snapshots(),
       builder: (context, userSnap) {
         if (!userSnap.hasData) return const SizedBox.shrink();

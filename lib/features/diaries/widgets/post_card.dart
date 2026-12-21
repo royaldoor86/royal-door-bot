@@ -5,12 +5,15 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/post_model.dart';
 import '../../../app_theme.dart';
 import '../../../services/firestore_service.dart';
+import '../../../services/blocked_users_service.dart';
+import '../../../services/user_settings_service.dart';
 import '../../../widgets/royal_frame_widget.dart';
 import '../../profile/user_details_view_page.dart';
 import 'video_widget.dart';
 import '../diaries_utils.dart';
 import '../edit_post_page.dart';
 import 'mention_text.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class PostCard extends StatefulWidget {
   final PostModel post;
@@ -27,6 +30,30 @@ class PostCard extends StatefulWidget {
     this.isFriend = false,
     required this.onUpdate,
   });
+
+  /// جلب إطارات الكتّاب دفعة واحدة (Cloud Function واحدة لكل 50 مستخدماً)
+  /// لتفادي استدعاء شبكة منفصل لكل بطاقة منشور في القائمة.
+  static Future<void> preloadAuthorFrames(
+      FirestoreService service, List<String> authorIds) async {
+    final missing = authorIds
+        .where((id) =>
+            id.isNotEmpty && !_PostCardState._frameCache.containsKey(id))
+        .toSet()
+        .toList();
+    if (missing.isEmpty) return;
+    try {
+      final profiles = await service.getPublicUserProfiles(missing);
+      for (final id in missing) {
+        final frame = profiles[id]?.currentFrame;
+        _PostCardState._frameCache[id] =
+            (frame != null && frame.isNotEmpty) ? frame : null;
+      }
+    } catch (_) {
+      for (final id in missing) {
+        _PostCardState._frameCache.putIfAbsent(id, () => null);
+      }
+    }
+  }
 
   @override
   State<PostCard> createState() => _PostCardState();
@@ -100,7 +127,7 @@ class _PostCardState extends State<PostCard> {
                     if (_frameUrl != null && _frameUrl!.isNotEmpty) {
                       return RoyalFrameWidget(
                         frameUrl: _frameUrl,
-                        size: 46,
+                        size: 54,
                         child: avatar,
                       );
                     }
@@ -201,7 +228,9 @@ class _PostCardState extends State<PostCard> {
 
   Widget _buildMediaSection(BuildContext context) {
     if (widget.post.videoUrl != null && widget.post.videoUrl!.isNotEmpty) {
-      return VideoWidget(videoUrl: widget.post.videoUrl!);
+      return VideoWidget(
+          videoUrl: widget.post.videoUrl!,
+          thumbnailUrl: widget.post.imageUrl);
     } else if (widget.post.imageUrls != null && widget.post.imageUrls!.isNotEmpty) {
       return _buildFacebookStyleImages(context, widget.post.imageUrls!);
     } else if (widget.post.imageUrl != null && widget.post.imageUrl!.isNotEmpty) {
@@ -302,7 +331,7 @@ class _PostCardState extends State<PostCard> {
     return GestureDetector(
       onTap: () => isValidUrl ? Navigator.push(context, MaterialPageRoute(builder: (_) => ImageViewer(imageUrl: url, postText: widget.post.content))) : null,
       child: isValidUrl 
-        ? CachedNetworkImage(
+        ? SmartCachedImage(
             imageUrl: url,
             width: double.infinity,
             height: double.infinity,
@@ -319,7 +348,7 @@ class _PostCardState extends State<PostCard> {
     return GestureDetector(
       onTap: () => isValidUrl ? Navigator.push(context, MaterialPageRoute(builder: (_) => ImageViewer(imageUrl: url, postText: widget.post.content))) : null,
       child: isValidUrl
-        ? CachedNetworkImage(
+        ? SmartCachedImage(
             imageUrl: url,
             width: double.infinity,
             fit: BoxFit.cover,
@@ -374,6 +403,10 @@ class _PostCardState extends State<PostCard> {
 
   void _showPostOptions(BuildContext context, PostModel post) async {
     final isOwner = post.authorId == widget.currentUid;
+    final isBlocked = isOwner
+        ? false
+        : await UserSettingsService.isUserBlocked(post.authorId);
+    if (!context.mounted) return;
     final res = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: const Color(0xFF1A1A1A),
@@ -383,6 +416,11 @@ class _PostCardState extends State<PostCard> {
           ListTile(leading: const Icon(Icons.share_outlined, color: Colors.white), title: const Text('مشاركة المنشور', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'share')),
           ListTile(leading: const Icon(Icons.download_outlined, color: Colors.white), title: const Text('تحميل المنشور', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'download')),
           if (!isOwner) ListTile(leading: const Icon(Icons.report_problem_outlined, color: Colors.orangeAccent), title: const Text('إبلاغ عن المنشور', style: TextStyle(color: Colors.orangeAccent)), onTap: () => Navigator.pop(ctx, 'report')),
+          if (!isOwner) ListTile(
+            leading: Icon(isBlocked ? Icons.lock_open_outlined : Icons.block_outlined, color: Colors.redAccent),
+            title: Text(isBlocked ? 'إلغاء حظر ${post.authorName}' : 'حظر ${post.authorName}', style: const TextStyle(color: Colors.redAccent)),
+            onTap: () => Navigator.pop(ctx, isBlocked ? 'unblock' : 'block'),
+          ),
           if (isOwner) ListTile(leading: const Icon(Icons.edit_outlined, color: Colors.white), title: const Text('تعديل المنشور', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'edit')),
           if (isOwner) ListTile(leading: const Icon(Icons.delete_forever_outlined, color: Colors.redAccent), title: const Text('حذف المنشور', style: TextStyle(color: Colors.redAccent)), onTap: () => Navigator.pop(ctx, 'delete')),
           const SizedBox(height: 10),
@@ -393,6 +431,9 @@ class _PostCardState extends State<PostCard> {
     if (res == 'share') sharePostWithMedia(context, post);
     if (res == 'download') downloadPostMedia(context, post);
     if (res == 'report') _reportPost(context, post);
+    if (res == 'block' || res == 'unblock') {
+      _toggleBlockAuthor(context, post, res == 'block');
+    }
     if (res == 'edit') {
       if (context.mounted) {
         Navigator.push(context, MaterialPageRoute(builder: (_) => EditPostPage(post: post)));
@@ -418,6 +459,25 @@ class _PostCardState extends State<PostCard> {
         ],
       ),
     );
+  }
+
+  void _toggleBlockAuthor(BuildContext context, PostModel post, bool block) async {
+    try {
+      if (block) {
+        await _firestoreService.blockUser(widget.currentUid, post.authorId);
+      } else {
+        await _firestoreService.unblockUser(widget.currentUid, post.authorId);
+      }
+      await BlockedUsersService.instance.refresh();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(block
+                ? 'تم حظر ${post.authorName} — لن يظهر محتواه لك بعد الآن 🚫'
+                : 'تم إلغاء حظر ${post.authorName}')));
+      }
+    } catch (e) {
+      debugPrint('Block toggle error: $e');
+    }
   }
 
   void _reportPost(BuildContext context, PostModel post) async {

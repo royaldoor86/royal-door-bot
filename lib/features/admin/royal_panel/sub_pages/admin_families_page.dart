@@ -8,6 +8,8 @@ import '../../../../services/storage_service.dart';
 import 'admin_family_badges_page.dart';
 import 'admin_family_requests_page.dart';
 import 'admin_family_store_page.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 // import 'admin_family_hand_ids_tab.dart'; // File not found
 
 class AdminFamiliesPage extends StatefulWidget {
@@ -79,7 +81,7 @@ class _AdminFamiliesPageState extends State<AdminFamiliesPage> {
       children: [
         _buildAddHeader(),
         Expanded(
-          child: StreamBuilder<QuerySnapshot>(
+          child: StableStreamBuilder<QuerySnapshot>(
             stream: _db.collection('families').snapshots(),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
@@ -100,7 +102,9 @@ class _AdminFamiliesPageState extends State<AdminFamiliesPage> {
                 return _buildEmptyState();
               }
 
-              return ListView.builder(
+              return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.0, spacing: 10),
                 padding: const EdgeInsets.all(16),
                 itemCount: filtered.length,
                 itemBuilder: (context, index) {
@@ -341,36 +345,52 @@ class _AdminFamiliesPageState extends State<AdminFamiliesPage> {
 
   Widget _buildFamilyCard(FamilyModel family) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 15),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(25),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: accentGold.withValues(alpha: 0.1)),
       ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(15),
-        tileColor: Colors.transparent,
-        leading: CircleAvatar(
-          radius: 30,
-          backgroundColor: Colors.black,
-          backgroundImage:
-              family.logoUrl.isNotEmpty ? NetworkImage(family.logoUrl) : null,
-          child: family.logoUrl.isEmpty
-              ? Icon(Icons.castle, color: accentGold)
-              : null,
-        ),
-        title: Text(family.name,
-            style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.bold),
-            overflow: TextOverflow.ellipsis),
-        subtitle: Text(family.slogan,
-            style: TextStyle(
-                color: accentGold.withValues(alpha: 0.5), fontSize: 11),
-            overflow: TextOverflow.ellipsis),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete_forever, color: Colors.redAccent),
-          onPressed: () => _confirmDelete(family),
-        ),
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        children: [
+          CircleAvatar(
+            radius: 26,
+            backgroundColor: Colors.black,
+            backgroundImage: family.logoUrl.isNotEmpty
+                ? NetworkImage(family.logoUrl)
+                : null,
+            child: family.logoUrl.isEmpty
+                ? Icon(Icons.castle, color: accentGold)
+                : null,
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(family.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13)),
+                Text(family.slogan,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: accentGold.withValues(alpha: 0.5),
+                        fontSize: 10)),
+              ],
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.delete_forever,
+                color: Colors.redAccent, size: 20),
+            onPressed: () => _confirmDelete(family),
+          ),
+        ],
       ),
     );
   }
@@ -448,7 +468,7 @@ class _AdminFamiliesPageState extends State<AdminFamiliesPage> {
         content: SizedBox(
           width: double.maxFinite,
           height: 400,
-          child: StreamBuilder<QuerySnapshot>(
+          child: StableStreamBuilder<QuerySnapshot>(
             stream: _db.collection('families').snapshots(),
             builder: (context, snapshot) {
               if (!snapshot.hasData) {
@@ -464,42 +484,76 @@ class _AdminFamiliesPageState extends State<AdminFamiliesPage> {
                         style: TextStyle(color: Colors.white38)));
               }
 
-              return ListView.builder(
+              return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.3, spacing: 8),
+                padding: const EdgeInsets.all(8),
                 itemCount: families.length,
                 itemBuilder: (context, index) {
                   final family = FamilyModel.fromFirestore(families[index]
                       as DocumentSnapshot<Map<String, dynamic>>);
                   final isVerified = family.isVerified;
 
-                  return ListTile(
-                    tileColor: Colors.transparent,
-                    leading: CircleAvatar(
-                      radius: 25,
-                      backgroundImage: family.logoUrl.isNotEmpty
-                          ? NetworkImage(family.logoUrl)
-                          : null,
-                      child: family.logoUrl.isEmpty
-                          ? Icon(Icons.castle, color: accentGold, size: 20)
-                          : null,
-                    ),
-                    title: Text(family.name,
-                        style: const TextStyle(color: Colors.white)),
-                    subtitle: Text(isVerified ? 'موثقة ✅' : 'غير موثقة',
-                        style: TextStyle(
-                            color: isVerified ? Colors.green : Colors.white38)),
-                    trailing: isVerified
-                        ? IconButton(
-                            icon:
-                                const Icon(Icons.verified, color: Colors.green),
-                            onPressed: () => _unverifyFamily(family.id),
-                          )
-                        : ElevatedButton(
-                            onPressed: () => _verifyFamily(family.id),
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: accentGold,
-                                foregroundColor: Colors.black),
-                            child: const Text('توثيق'),
+                  return Card(
+                    margin: EdgeInsets.zero,
+                    color: Colors.white.withValues(alpha: 0.04),
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Column(
+                        children: [
+                          CircleAvatar(
+                            radius: 18,
+                            backgroundImage: family.logoUrl.isNotEmpty
+                                ? NetworkImage(family.logoUrl)
+                                : null,
+                            child: family.logoUrl.isEmpty
+                                ? Icon(Icons.castle,
+                                    color: accentGold, size: 18)
+                                : null,
                           ),
+                          const SizedBox(height: 4),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(family.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white, fontSize: 12)),
+                                Text(
+                                    isVerified ? 'موثقة ✅' : 'غير موثقة',
+                                    style: TextStyle(
+                                        color: isVerified
+                                            ? Colors.green
+                                            : Colors.white38,
+                                        fontSize: 10)),
+                              ],
+                            ),
+                          ),
+                          isVerified
+                              ? IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.verified,
+                                      color: Colors.green, size: 18),
+                                  onPressed: () =>
+                                      _unverifyFamily(family.id),
+                                )
+                              : ElevatedButton(
+                                  onPressed: () => _verifyFamily(family.id),
+                                  style: ElevatedButton.styleFrom(
+                                      backgroundColor: accentGold,
+                                      foregroundColor: Colors.black,
+                                      padding: EdgeInsets.zero,
+                                      minimumSize: const Size(0, 26),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap),
+                                  child: const Text('توثيق',
+                                      style: TextStyle(fontSize: 11)),
+                                ),
+                        ],
+                      ),
+                    ),
                   );
                 },
               );

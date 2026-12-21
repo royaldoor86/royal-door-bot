@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
 import '../models/family_alliance_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyAlliancesPage extends StatefulWidget {
   final String familyId;
@@ -45,7 +46,7 @@ class _FamilyAlliancesPageState extends State<FamilyAlliancesPage>
       backgroundColor: const Color(0xFF1A050E),
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
-      builder: (ctx) => StreamBuilder<QuerySnapshot>(
+      builder: (ctx) => StableStreamBuilder<QuerySnapshot>(
         stream: _db
             .collection('families')
             .where(FieldPath.documentId, isNotEqualTo: widget.familyId)
@@ -360,7 +361,7 @@ class _FamilyAlliancesPageState extends State<FamilyAlliancesPage>
           const SizedBox(height: 20),
 
           // Alliances List
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('family_alliances')
                 .where('familyId1', isEqualTo: widget.familyId)
@@ -374,7 +375,7 @@ class _FamilyAlliancesPageState extends State<FamilyAlliancesPage>
 
               final alliances1 = snapshot1.data!.docs;
 
-              return StreamBuilder<QuerySnapshot>(
+              return StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('family_alliances')
                     .where('familyId2', isEqualTo: widget.familyId)
@@ -565,7 +566,7 @@ class _FamilyAlliancesPageState extends State<FamilyAlliancesPage>
             onPressed: () => _showCreateCollaborativeTaskDialog(),
           ),
           const SizedBox(height: 20),
-          StreamBuilder<List>(
+          StableStreamBuilder<List>(
             stream: _familyService.getFamilyCollaborativeTasks(widget.familyId),
             builder: (context, snapshot) {
               if (!snapshot.hasData) {
@@ -749,7 +750,7 @@ class _FamilyAlliancesPageState extends State<FamilyAlliancesPage>
             onPressed: () => _showRequestSupportDialog(),
           ),
           const SizedBox(height: 20),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('alliance_support_requests')
                 .where('familyId', isEqualTo: widget.familyId)
@@ -960,7 +961,7 @@ class _FamilyAlliancesPageState extends State<FamilyAlliancesPage>
             onPressed: () => _showSendMessageDialog(),
           ),
           const SizedBox(height: 20),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('family_chat')
                 .where('familyId', isEqualTo: widget.familyId)

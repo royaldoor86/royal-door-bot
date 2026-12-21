@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_link_previewer/flutter_link_previewer.dart';
 import 'package:flutter_chat_types/flutter_chat_types.dart' show PreviewData;
@@ -15,6 +16,8 @@ import '../diaries/single_post_page.dart';
 import '../diaries/reels_feed_page.dart';
 import '../../services/room_navigation_service.dart';
 import '../../widgets/mic_frame_widget.dart';
+import '../diaries/widgets/mention_text.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class PostCardMessage extends StatelessWidget {
   final bool isMe;
@@ -100,7 +103,7 @@ class PostCardMessage extends StatelessWidget {
                       ClipRRect(
                         borderRadius:
                             BorderRadius.circular(DesignTokens.borderRadiusMd),
-                        child: CachedNetworkImage(
+                        child: SmartCachedImage(
                           imageUrl: (imageUrl.isNotEmpty &&
                                   Uri.tryParse(imageUrl)?.host.isNotEmpty ==
                                       true)
@@ -249,7 +252,7 @@ class ReelCardMessage extends StatelessWidget {
                           color: Colors.black12,
                           child: thumbnailUrl.isNotEmpty &&
                                   Uri.tryParse(thumbnailUrl)?.host.isNotEmpty == true
-                              ? CachedNetworkImage(
+                              ? SmartCachedImage(
                                   imageUrl: thumbnailUrl,
                                   fit: BoxFit.cover,
                                   errorWidget: (c, u, e) => const Icon(
@@ -372,7 +375,7 @@ class RoomCardMessage extends StatelessWidget {
                 ClipRRect(
                   borderRadius:
                       BorderRadius.circular(DesignTokens.borderRadiusLg),
-                  child: CachedNetworkImage(
+                  child: SmartCachedImage(
                     imageUrl: (imageUrl != null &&
                             imageUrl!.isNotEmpty &&
                             Uri.tryParse(imageUrl!)?.host.isNotEmpty == true)
@@ -561,12 +564,30 @@ class GiftMessageWidget extends StatelessWidget {
   const GiftMessageWidget(
       {super.key, required this.message, required this.isMe});
 
+  Widget _giftFallback() => Container(
+        width: 56,
+        height: 56,
+        color: Colors.black26,
+        child: const Icon(Icons.card_giftcard_rounded,
+            color: DesignTokens.primaryGold, size: 30));
+
   @override
   Widget build(BuildContext context) {
     final image = message.giftImage;
-    final hasImage = image != null &&
-        image.isNotEmpty &&
-        Uri.tryParse(image)?.host.isNotEmpty == true;
+    final isVideoGift = message.giftType == 'video';
+    // Video gifts store the .mp4 in giftImage — fetch the thumbnail from
+    // the gift doc instead of trying to decode the video as an image.
+    final thumbFuture = (isVideoGift &&
+            message.giftId != null &&
+            message.giftId!.isNotEmpty)
+        ? FirebaseFirestore.instance
+            .collection('gifts')
+            .doc(message.giftId)
+            .get()
+            .then((d) => d.data()?['thumbnailUrl'] as String? ?? '')
+            .catchError((_) => '')
+        : null;
+    final hasImage = image != null && image.isNotEmpty && !isVideoGift;
     final currency = message.text.contains('⭐') ? '⭐' : '🍎';
     return Container(
       padding: const EdgeInsets.all(DesignTokens.spacingMd),
@@ -588,25 +609,42 @@ class GiftMessageWidget extends StatelessWidget {
           ClipRRect(
             borderRadius:
                 BorderRadius.circular(DesignTokens.borderRadiusMd),
-            child: hasImage
-                ? CachedNetworkImage(
-                    imageUrl: image,
-                    width: 56,
-                    height: 56,
-                    fit: BoxFit.cover,
-                    placeholder: (c, u) => Container(
+            child: thumbFuture != null
+                ? FutureBuilder<String>(
+                    future: thumbFuture,
+                    builder: (c, snap) {
+                      final thumb = snap.data ?? '';
+                      return thumb.isNotEmpty
+                          ? SmartCachedImage(
+                              imageUrl: thumb,
+                              width: 56,
+                              height: 56,
+                              fit: BoxFit.cover,
+                              placeholder: (c, u) => Container(
+                                  width: 56,
+                                  height: 56,
+                                  color: Colors.black26,
+                                  child: const Center(
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2))),
+                              errorWidget: (c, e, s) => _giftFallback())
+                          : _giftFallback();
+                    })
+                : hasImage
+                    ? SmartCachedImage(
+                        imageUrl: image,
                         width: 56,
                         height: 56,
-                        color: Colors.black26,
-                        child: const Center(
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2))))
-                : Container(
-                    width: 56,
-                    height: 56,
-                    color: Colors.black26,
-                    child: const Icon(Icons.card_giftcard_rounded,
-                        color: DesignTokens.primaryGold, size: 30)),
+                        fit: BoxFit.cover,
+                        placeholder: (c, u) => Container(
+                            width: 56,
+                            height: 56,
+                            color: Colors.black26,
+                            child: const Center(
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2))),
+                        errorWidget: (c, e, s) => _giftFallback())
+                    : _giftFallback(),
           ),
           const SizedBox(width: DesignTokens.spacingMd),
           Flexible(
@@ -620,6 +658,14 @@ class GiftMessageWidget extends StatelessWidget {
                         fontSize: DesignTokens.fontSizeSm),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
+                if (message.giftReceiverName != null &&
+                    message.giftReceiverName!.isNotEmpty)
+                  Text('إلى: ${message.giftReceiverName}',
+                      style: TextStyle(
+                          color: isMe ? Colors.black54 : Colors.white60,
+                          fontSize: DesignTokens.fontSizeXs),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 2),
                 if (message.giftPrice != null)
                   Text('${message.giftPrice} $currency',
@@ -1003,7 +1049,7 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                               child: Hero(
                                 tag: widget.message.imageUrl ??
                                     widget.message.id,
-                                child: CachedNetworkImage(
+                                child: SmartCachedImage(
                                     imageUrl:
                                         (widget.message.imageUrl !=
                                                     null &&
@@ -1049,7 +1095,7 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                                                   ?.host
                                                   .isNotEmpty ==
                                               true)
-                                      ? CachedNetworkImage(
+                                      ? SmartCachedImage(
                                           imageUrl:
                                               widget.message.imageUrl!,
                                           placeholder: (c, u) => const Center(
@@ -1076,7 +1122,8 @@ class _ChatMessageBubbleState extends State<ChatMessageBubble> {
                         GiftMessageWidget(
                             message: widget.message, isMe: widget.isMe)
                       else if (!hasLink)
-                        Text(widget.message.text,
+                        MentionTagText(
+                            widget.message.text,
                             style: TextStyle(
                                 color: (hasBubble)
                                     ? bubbleTextColor

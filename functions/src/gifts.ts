@@ -90,7 +90,13 @@ export const sendGift = functions.region("us-central1").https.onCall(async (data
 
       // 7. تسجيل حدث الهدية في الغرفة
       const giftEventRef = roomRef.collection("gift_events").doc();
+      const effectId = String(giftData?.effectId ?? giftId);
+      const effectVersion = Number(giftData?.effectVersion ?? giftData?.version ?? 1);
       transaction.set(giftEventRef, {
+        eventId: giftEventRef.id,
+        effectId,
+        effectVersion,
+        playAt: admin.firestore.Timestamp.fromMillis(Date.now() + 900),
         giftName: giftData?.name || "Unknown",
         giftImageUrl: giftData?.imageUrl || "",
         giftVideoUrl: giftData?.videoUrl || "",
@@ -100,8 +106,9 @@ export const sendGift = functions.region("us-central1").https.onCall(async (data
         receiverName: data.receiverName || "Unknown",
         count,
         timestamp: admin.firestore.FieldValue.serverTimestamp(),
-        giftType: giftData?.type || "image",
+        giftType: giftData?.giftType || giftData?.type || "image",
         soundUrl: giftData?.soundUrl || "",
+        fallbackImageUrl: giftData?.imageUrl || "",
       });
     });
 

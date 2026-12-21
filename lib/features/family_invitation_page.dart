@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
 import '../models/family_invitation_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyInvitationPage extends StatefulWidget {
   final String familyId;
@@ -36,8 +37,8 @@ class _FamilyInvitationPageState extends State<FamilyInvitationPage> {
     final snapshot = await _db
         .collection('family_invitations')
         .where('familyId', isEqualTo: widget.familyId)
-        .where('createdBy', isEqualTo: user.uid)
-        .where('status', isEqualTo: 'active')
+        .where('inviterId', isEqualTo: user.uid)
+        .where('isActive', isEqualTo: true)
         .limit(1)
         .get();
 
@@ -295,7 +296,7 @@ class _FamilyInvitationPageState extends State<FamilyInvitationPage> {
                 const SizedBox(height: 20),
 
                 // Invitations History
-                StreamBuilder<QuerySnapshot>(
+                StableStreamBuilder<QuerySnapshot>(
                   stream: _db
                       .collection('family_invitations')
                       .where('familyId', isEqualTo: widget.familyId)

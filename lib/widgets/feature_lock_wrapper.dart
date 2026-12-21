@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FeatureLockWrapper extends StatelessWidget {
   final String lockField;
@@ -19,7 +20,7 @@ class FeatureLockWrapper extends StatelessWidget {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return child;
 
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: FirebaseFirestore.instance
           .collection('system_settings')
           .doc('global')

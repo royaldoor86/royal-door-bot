@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class GiftItem extends StatefulWidget {
   final int index;
@@ -87,7 +88,7 @@ class _GiftItemState extends State<GiftItem> with SingleTickerProviderStateMixin
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (widget.imageUrl != null && widget.imageUrl!.isNotEmpty)
-                    Image.network(
+                    SmartNetworkImage(
                       widget.imageUrl!,
                       width: size * 0.55,
                       height: size * 0.55,

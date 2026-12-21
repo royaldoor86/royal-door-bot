@@ -5,6 +5,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../widgets/point_apple_icon.dart';
 import '../../../widgets/purchase_feedback.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class RoomThemeShopSheet extends StatefulWidget {
   final String roomId;
@@ -90,7 +92,7 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
               style: TextStyle(color: Colors.white38)));
     }
 
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('users')
           .doc(user.uid)
@@ -160,10 +162,9 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
   }
 
   Widget _buildStoreThemesView() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('room_themes')
-          .where('isActive', isEqualTo: true)
           .snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -176,7 +177,10 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
               child: CircularProgressIndicator(color: Colors.amber));
         }
 
-        final docs = snapshot.data!.docs;
+        final docs = snapshot.data!.docs
+            .where((d) =>
+                (d.data() as Map<String, dynamic>)['isActive'] != false)
+            .toList();
         if (docs.isEmpty) {
           return const Center(
               child: Text('المتجر فارغ حالياً 📦',
@@ -196,7 +200,7 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
             final data = docs[index].data() as Map<String, dynamic>;
             final String imageUrl = data['imageUrl'] ?? data['url'] ?? '';
 
-            return StreamBuilder<QuerySnapshot>(
+            return StableStreamBuilder<QuerySnapshot>(
               stream: _db
                   .collection('users')
                   .doc(_auth.currentUser?.uid)
@@ -249,7 +253,7 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
               child: ClipRRect(
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(16)),
-                child: CachedNetworkImage(
+                child: SmartCachedImage(
                   imageUrl: imageUrl,
                   fit: BoxFit.cover,
                   placeholder: (context, url) => Container(
@@ -344,7 +348,7 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
               child: Container(
                 color: Colors.black.withValues(alpha: 0.95),
                 child: Center(
-                  child: CachedNetworkImage(
+                  child: SmartCachedImage(
                     imageUrl: imageUrl,
                     fit: BoxFit.contain,
                   ),
@@ -416,7 +420,7 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
   Widget _buildHeaderBalance() {
     final user = _auth.currentUser;
     if (user == null) return const SizedBox.shrink();
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: _db.collection('users').doc(user.uid).snapshots(),
       builder: (context, snapshot) {
         final data = snapshot.data?.data() as Map<String, dynamic>?;

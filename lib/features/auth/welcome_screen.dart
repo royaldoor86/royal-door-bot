@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import '../../app_theme.dart';
+import '../../firebase_bootstrap.dart';
 import '../../services/user_bootstrap_service.dart';
 
 class WelcomeScreen extends StatefulWidget {
@@ -21,13 +21,17 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   Future<void> _handleStartUp() async {
     try {
-      await Firebase.initializeApp();
+      await firebaseInit;
     } catch (_) {
       if (!mounted) return;
       Navigator.pushReplacementNamed(context, '/login');
       return;
     }
 
+    if (!mounted) return;
+
+    // إظهار الترحيب قبل الانتقال إلى تسجيل الدخول.
+    await Future<void>.delayed(const Duration(milliseconds: 5500));
     if (!mounted) return;
 
     final user = FirebaseAuth.instance.currentUser;

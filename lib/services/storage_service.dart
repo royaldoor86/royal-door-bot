@@ -17,6 +17,20 @@ class StorageService {
     return user.uid;
   }
 
+  /// يحوّل مسارات Storage الخام (gs:// أو مسار نسبي مثل gifts/x.png)
+  /// إلى رابط تحميل صالح، ويمرّر روابط http(s) كما هي.
+  static Future<String> resolveMediaUrl(String url) async {
+    if (url.startsWith('http://') || url.startsWith('https://')) return url;
+    try {
+      final ref = url.startsWith('gs://')
+          ? _storage.refFromURL(url)
+          : _storage.ref(url);
+      return await ref.getDownloadURL();
+    } catch (_) {
+      return url;
+    }
+  }
+
   /// 🏠 رفع صورة الغرفة الصوتية (تم تبسيط المسار لحل مشكلة الصلاحيات)
   static Future<String> uploadRoomImage(dynamic imageFile) async {
     final fileName = 'room_${DateTime.now().millisecondsSinceEpoch}.jpg';
@@ -353,4 +367,25 @@ class StorageService {
   }
 
   StorageService._();
+}
+
+/// تخمين نوع MIME من امتداد اسم الملف — مطلوب لأن putData()
+/// يرفع بـ application/octet-stream وقواعد Storage ترفضه.
+String guessUploadMimeType(String fileName) {
+  final ext = fileName.split('.').last.toLowerCase();
+  const map = {
+    'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png',
+    'gif': 'image/gif', 'webp': 'image/webp', 'bmp': 'image/bmp',
+    'mp4': 'video/mp4', 'mov': 'video/quicktime', 'webm': 'video/webm',
+    'avi': 'video/x-msvideo', 'mkv': 'video/x-matroska',
+    'mp3': 'audio/mpeg', 'wav': 'audio/wav', 'ogg': 'audio/ogg',
+    'm4a': 'audio/mp4', 'aac': 'audio/aac',
+    'pdf': 'application/pdf',
+    'doc': 'application/msword',
+    'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'xls': 'application/vnd.ms-excel',
+    'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'txt': 'text/plain', 'zip': 'application/zip',
+  };
+  return map[ext] ?? 'application/octet-stream';
 }

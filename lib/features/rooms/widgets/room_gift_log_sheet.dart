@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart' as intl;
 import '../../../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class RoomGiftLogSheet extends StatefulWidget {
   final String roomId;
@@ -37,7 +38,7 @@ class _RoomGiftLogSheetState extends State<RoomGiftLogSheet> {
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 15),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
+            child: StableStreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('sent_gifts')
                   .where('roomId', isEqualTo: widget.roomId)

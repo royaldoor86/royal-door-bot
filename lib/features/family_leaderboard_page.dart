@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyLeaderboardPage extends StatefulWidget {
   final String familyId;
@@ -41,7 +42,7 @@ class _FamilyLeaderboardPageState extends State<FamilyLeaderboardPage> {
               colors: [Color(0xFF3D0B16), Color(0xFF1A050E), Color(0xFF000000)],
             ),
           ),
-          child: StreamBuilder<DocumentSnapshot>(
+          child: StableStreamBuilder<DocumentSnapshot>(
             stream: FirebaseFirestore.instance
                 .collection('families')
                 .doc(widget.familyId)

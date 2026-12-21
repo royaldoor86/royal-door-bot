@@ -10,6 +10,7 @@ import '../services/firestore_service.dart';
 import '../services/cloud_functions_service.dart';
 import '../models/user_model.dart';
 import 'auth/login_page.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class SecurityLoginPage extends StatefulWidget {
   const SecurityLoginPage({super.key});
@@ -30,7 +31,7 @@ class _SecurityLoginPageState extends State<SecurityLoginPage> {
 
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: StreamBuilder<UserModel>(
+      child: StableStreamBuilder<UserModel>(
         stream:
             user != null ? _firestoreService.streamUserData(user.uid) : null,
         builder: (context, snapshot) {

@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../services/game_invite_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 // import '../games/unity_game_screen.dart'; // Temporarily disabled
 
 /// صفحة دعوات اللعب
@@ -50,7 +51,7 @@ class _GameInvitesPageState extends State<GameInvitesPage> {
         backgroundColor: const Color(0xFF1E293B),
         iconTheme: const IconThemeData(color: Colors.amber),
       ),
-      body: StreamBuilder<List<Map<String, dynamic>>>(
+      body: StableStreamBuilder<List<Map<String, dynamic>>>(
         stream: _gameInviteService.getReceivedInvitesStream(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {

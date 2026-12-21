@@ -5,12 +5,16 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:video_player/video_player.dart';
+import 'dart:async';
 import 'dart:io';
 
 import '../../services/firestore_service.dart';
+import '../../services/blocked_users_service.dart';
+import '../../services/content_visibility_service.dart';
 import '../../services/storage_service.dart';
 import '../../services/localization_service.dart';
 import '../../models/post_model.dart';
+import '../../models/privacy_model.dart';
 import '../../models/story_model.dart';
 import '../../models/reel_model.dart';
 import '../../models/user_model.dart';
@@ -26,6 +30,9 @@ import '../../theme/design_tokens.dart';
 import '../../theme/reusable_widgets.dart';
 import '../../widgets/feature_lock_wrapper.dart';
 import '../../widgets/royal_native_ad_card.dart';
+import '../../widgets/social_autocomplete_field.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class DiariesPage extends StatefulWidget {
   const DiariesPage({super.key});
@@ -66,7 +73,7 @@ class _DiariesPageState extends State<DiariesPage> with TickerProviderStateMixin
       child: Scaffold(
         backgroundColor: Colors.black,
         body: AppTheme.background(
-          child: StreamBuilder<dynamic>(
+          child: StableStreamBuilder<dynamic>(
             stream: _firestoreService.streamUserData(currentUid),
             builder: (ctx, userSnap) {
               if (!userSnap.hasData) {
@@ -175,21 +182,41 @@ class _PostsListTabView extends StatefulWidget {
 
 class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeepAliveClientMixin {
   final ImagePicker _picker = ImagePicker();
+  String _framesKey = '';
 
   @override
   bool get wantKeepAlive => true;
+
+  /// تسخين كاش إطارات الكتّاب دفعة واحدة عند تغيّر قائمة المنشورات،
+  /// حتى لا تستدعي كل بطاقة منشور Cloud Function riêngاً.
+  void _preloadFrames(List<PostModel> posts) {
+    final ids = posts
+        .map((p) => p.authorId)
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    final key = ids.join(',');
+    if (key == _framesKey) return;
+    _framesKey = key;
+    unawaited(PostCard.preloadAuthorFrames(widget.firestoreService, ids));
+  }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
 
-    return StreamBuilder<List<PostModel>>(
-      stream: widget.firestoreService.streamPostsFromAuthors(widget.authorIds),
+    return StableStreamBuilder<List<PostModel>>(
+      stream: BlockedUsersService.instance
+          .filterPosts(widget.firestoreService.streamPostsFromAuthors(
+              widget.authorIds,
+              perBatchLimit: widget.isFeed ? 50 : 200)),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
           return const RoyalShimmerList(itemCount: 3, itemHeight: 350);
         }
         final posts = snapshot.data ?? [];
+        _preloadFrames(posts);
 
         return RefreshIndicator(
           onRefresh: widget.onRefresh,
@@ -513,7 +540,7 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
   /// بناء ويدجت الصورة المناسبة للمنصة (ويب/موبايل)
   Widget _buildImageWidget(dynamic imageFile) {
     if (kIsWeb && imageFile is XFile) {
-      return Image.network(
+      return SmartNetworkImage(
         imageFile.path,
         fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) {
@@ -572,7 +599,7 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(
+              SocialAutocompleteField(
                 controller: textController,
                 maxLines: 5,
                 maxLength: 200,
@@ -758,8 +785,13 @@ class _ReelsSection extends StatelessWidget {
           ),
           SizedBox(
             height: 220,
-            child: StreamBuilder<List<ReelModel>>(
-              stream: firestoreService.streamReels(),
+            child: StableStreamBuilder<List<ReelModel>>(
+              stream: ContentVisibilityService.instance.filterStream(
+                BlockedUsersService.instance
+                    .filterReels(firestoreService.streamReels()),
+                authorIdOf: (r) => r.authorId,
+                isPublicContentOf: (r) => r.privacy == PrivacyLevel.public,
+              ),
               builder: (context, snapshot) {
                 final reels = snapshot.data ?? const <ReelModel>[];
                 // تجميع ريلزات كل ناشر في بطاقة واحدة — الأحدث أولاً
@@ -933,7 +965,7 @@ class _ReelCardWidgetState extends State<_ReelCardWidget> {
           fit: StackFit.expand,
           children: [
             if (widget.reel.thumbnailUrl != null && widget.reel.thumbnailUrl!.isNotEmpty)
-              CachedNetworkImage(
+              SmartCachedImage(
                 imageUrl: widget.reel.thumbnailUrl!,
                 fit: BoxFit.cover,
                 placeholder: (context, url) => Container(
@@ -1007,7 +1039,7 @@ class _ReelCardWidgetState extends State<_ReelCardWidget> {
                 ),
                 child: ClipOval(
                   child: widget.reel.authorPic != null && widget.reel.authorPic!.isNotEmpty
-                      ? CachedNetworkImage(
+                      ? SmartCachedImage(
                           imageUrl: widget.reel.authorPic!,
                           fit: BoxFit.cover,
                           placeholder: (context, url) => Container(
@@ -1097,13 +1129,13 @@ class _CreateReelCard extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             // User profile picture as background
-            StreamBuilder<DocumentSnapshot>(
+            StableStreamBuilder<DocumentSnapshot>(
               stream: FirebaseFirestore.instance.collection('users').doc(user?.uid).snapshots(),
               builder: (context, snapshot) {
                 final userData = snapshot.data?.data() as Map<String, dynamic>?;
                 final profilePic = userData?['profilePic'] as String?;
                 return profilePic != null && profilePic.isNotEmpty
-                    ? CachedNetworkImage(
+                    ? SmartCachedImage(
                         imageUrl: profilePic,
                         fit: BoxFit.cover,
                         placeholder: (context, url) => Container(
@@ -1212,8 +1244,13 @@ class _StoriesSectionState extends State<_StoriesSection> {
     return Container(
       height: 110,
       margin: const EdgeInsets.symmetric(vertical: 8),
-      child: StreamBuilder<List<StoryModel>>(
-        stream: firestoreService.streamStories(),
+      child: StableStreamBuilder<List<StoryModel>>(
+        stream: ContentVisibilityService.instance.filterStream(
+          BlockedUsersService.instance
+              .filterStories(firestoreService.streamStories()),
+          authorIdOf: (s) => s.userId,
+          isPublicContentOf: (s) => s.privacy == PrivacyLevel.public,
+        ),
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
             return ListView.builder(

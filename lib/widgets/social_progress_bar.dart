@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/social_points_model.dart';
 import '../services/social_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class SocialProgressBar extends StatelessWidget {
   final String userId;
@@ -9,7 +10,7 @@ class SocialProgressBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<SocialPointsModel?>(
+    return StableStreamBuilder<SocialPointsModel?>(
       stream: SocialService.streamSocialPoints(userId),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {

@@ -8,6 +8,8 @@ import '../services/firestore_service.dart';
 import '../services/badge_service.dart';
 import '../models/user_model.dart';
 import '../widgets/purchase_feedback.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class BadgesPage extends StatefulWidget {
   const BadgesPage({super.key});
@@ -156,7 +158,7 @@ class _BadgesPageState extends State<BadgesPage>
                   boxShadow: [BoxShadow(color: Colors.amber.withValues(alpha: 0.1), blurRadius: 20, spreadRadius: 5)],
                 ),
                 child: isImage
-                    ? CachedNetworkImage(imageUrl: icon, width: 80, height: 80, fit: BoxFit.contain)
+                    ? SmartCachedImage(imageUrl: icon, width: 80, height: 80, fit: BoxFit.contain)
                     : Text(icon, style: const TextStyle(fontSize: 60)),
               ),
               const SizedBox(height: 20),
@@ -245,7 +247,7 @@ class _BadgesPageState extends State<BadgesPage>
     final userAuth = FirebaseAuth.instance.currentUser;
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: StreamBuilder<UserModel>(
+      child: StableStreamBuilder<UserModel>(
         stream: userAuth != null ? _firestoreService.streamUserData(userAuth.uid) : null,
         builder: (context, snapshot) {
           final userData = snapshot.data;
@@ -281,10 +283,10 @@ class _BadgesPageState extends State<BadgesPage>
                       _buildHeader(userData),
                       _buildTabs(),
                       Expanded(
-                        child: StreamBuilder<QuerySnapshot>(
+                        child: StableStreamBuilder<QuerySnapshot>(
                           stream: _db.collection('badges_templates').orderBy('createdAt', descending: true).snapshots(),
                           builder: (context, templatesSnapshot) {
-                            return StreamBuilder<QuerySnapshot>(
+                            return StableStreamBuilder<QuerySnapshot>(
                               stream: _db.collection('users').doc(userData.uid).collection('inventory').snapshots(),
                               builder: (context, invSnapshot) {
                                 final ownedIcons = invSnapshot.data?.docs.map((doc) {
@@ -377,7 +379,7 @@ class _BadgesPageState extends State<BadgesPage>
   Widget _buildActiveBadgeDisplay(String activeBadge) {
     bool isUrl = activeBadge.startsWith('http');
     if (isUrl) {
-      return CachedNetworkImage(imageUrl: activeBadge, width: 20, height: 20, fit: BoxFit.contain);
+      return SmartCachedImage(imageUrl: activeBadge, width: 20, height: 20, fit: BoxFit.contain);
     }
     return Text(activeBadge, style: const TextStyle(fontSize: 16));
   }
@@ -434,7 +436,7 @@ class _BadgesPageState extends State<BadgesPage>
                   child: Center(
                     child: Opacity(
                       opacity: isOwned ? 1.0 : 0.4,
-                      child: isImage ? CachedNetworkImage(imageUrl: iconData, width: 45, height: 45, fit: BoxFit.contain) : Text(iconData, style: const TextStyle(fontSize: 35)),
+                      child: isImage ? SmartCachedImage(imageUrl: iconData, width: 45, height: 45, fit: BoxFit.contain) : Text(iconData, style: const TextStyle(fontSize: 35)),
                     ),
                   ),
                 ),

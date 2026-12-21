@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../app_theme.dart';
 import '../models/user_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyMemberDetailsPage extends StatefulWidget {
   final String memberId;
@@ -76,7 +77,7 @@ class _FamilyMemberDetailsPageState extends State<FamilyMemberDetailsPage> {
   }
 
   Widget _buildMemberHeader() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: _db.collection('users').doc(widget.memberId).snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
@@ -124,7 +125,7 @@ class _FamilyMemberDetailsPageState extends State<FamilyMemberDetailsPage> {
   }
 
   Widget _buildRoleSection() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: _db
           .collection('families')
           .doc(widget.familyId)
@@ -198,7 +199,7 @@ class _FamilyMemberDetailsPageState extends State<FamilyMemberDetailsPage> {
   }
 
   Widget _buildTasksCompletedSection() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: _db
           .collection('families')
           .doc(widget.familyId)
@@ -285,7 +286,7 @@ class _FamilyMemberDetailsPageState extends State<FamilyMemberDetailsPage> {
   }
 
   Widget _buildContributionSection() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: _db
           .collection('families')
           .doc(widget.familyId)
@@ -339,7 +340,7 @@ class _FamilyMemberDetailsPageState extends State<FamilyMemberDetailsPage> {
   }
 
   Widget _buildJoinDateSection() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: _db
           .collection('families')
           .doc(widget.familyId)
@@ -386,7 +387,7 @@ class _FamilyMemberDetailsPageState extends State<FamilyMemberDetailsPage> {
   }
 
   Widget _buildPersonalStatsSection() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: _db.collection('users').doc(widget.memberId).snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
@@ -432,7 +433,7 @@ class _FamilyMemberDetailsPageState extends State<FamilyMemberDetailsPage> {
   }
 
   Widget _buildFamilyRewardsSection() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('families')
           .doc(widget.familyId)

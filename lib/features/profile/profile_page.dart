@@ -36,6 +36,8 @@ import 'widgets/active_title_display.dart';
 import '../games/royal_quest/royal_quest_game.dart';
 import '../games/royal_quest/providers/game_provider.dart';
 import '../../widgets/point_apple_icon.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -73,7 +75,7 @@ class _ProfilePageState extends State<ProfilePage> {
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: AppTheme.background(
           child: SafeArea(
-            child: StreamBuilder<UserModel>(
+            child: StableStreamBuilder<UserModel>(
               stream: user != null
                   ? _firestoreService.streamUserData(user.uid)
                   : null,
@@ -119,7 +121,7 @@ class _ProfilePageState extends State<ProfilePage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              StreamBuilder<QuerySnapshot>(
+              StableStreamBuilder<QuerySnapshot>(
                 stream: FirebaseFirestore.instance
                     .collection('notifications')
                     .doc(FirebaseAuth.instance.currentUser?.uid)
@@ -169,15 +171,15 @@ class _ProfilePageState extends State<ProfilePage> {
               // البروفايل المتحرك — بانر كبير بين أيقونتي الإشعارات والإعدادات
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.only(left: 8, right: 8, top: 10),
+                  padding: const EdgeInsets.only(left: 8, right: 8, top: 20),
                   child: (userData.animatedProfileGif ?? '').isNotEmpty
                       ? ClipRRect(
                           borderRadius: BorderRadius.circular(14),
-                          child: Image.network(
+                          child: SmartNetworkImage(
                             userData.animatedProfileGif!,
-                            height: 58,
+                            height: 64,
                             width: double.infinity,
-                            fit: BoxFit.cover,
+                            fit: BoxFit.contain,
                             errorBuilder: (_, __, ___) =>
                                 const SizedBox.shrink(),
                           ),
@@ -194,7 +196,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           builder: (_) => const AccountSettingsPage()))),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 22),
           GestureDetector(
             onTap: () => Navigator.push(
                 context,
@@ -202,15 +204,16 @@ class _ProfilePageState extends State<ProfilePage> {
                     builder: (_) => UserDetailsViewPage(user: userData))),
             child: RoyalFrameWidget(
               frameUrl: userData.currentFrame,
-              size: 140,
+              size: 230,
+              fillChild: false,
               child: CircleAvatar(
-                radius: 40,
+                radius: 64,
                 backgroundColor: Colors.white10,
                 backgroundImage: userData.profilePic.isNotEmpty
                     ? NetworkImage(userData.profilePic)
                     : null,
                 child: userData.profilePic.isEmpty
-                    ? const Icon(Icons.person, size: 40, color: Colors.white24)
+                    ? const Icon(Icons.person, size: 48, color: Colors.white24)
                     : null,
               ),
             ),
@@ -269,34 +272,138 @@ class _ProfilePageState extends State<ProfilePage> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(15),
           gradient: const LinearGradient(
-              colors: [Color(0xFF1E1E30), Color(0xFF0D1B3E)],
+              colors: [Color(0xFF0B0620), Color(0xFF101B4D), Color(0xFF1A0533)],
               begin: Alignment.centerRight,
               end: Alignment.centerLeft),
           border: Border.all(
-              color: DesignTokens.primaryGold.withValues(alpha: 0.4),
-              width: 1.5),
+              color: DesignTokens.primaryGold.withValues(alpha: 0.65),
+              width: 1.4),
           boxShadow: [
             BoxShadow(
-                color: DesignTokens.primaryGold.withValues(alpha: 0.1),
-                blurRadius: 10,
-                spreadRadius: 2)
+                color: DesignTokens.primaryGold.withValues(alpha: 0.35),
+                blurRadius: 18,
+                spreadRadius: 1),
+            BoxShadow(
+                color: const Color(0xFF9B59B6).withValues(alpha: 0.35),
+                blurRadius: 22,
+                spreadRadius: 2),
+            BoxShadow(
+                color: const Color(0xFF00E5FF).withValues(alpha: 0.18),
+                blurRadius: 16,
+                spreadRadius: 1),
           ],
         ),
-        child: Row(
-          children: [
-            const SizedBox(width: 15),
-            const Icon(Icons.stars_rounded,
-                color: DesignTokens.primaryGold, size: 35),
-            const SizedBox(width: 15),
-            Text(trans.get('royal_membership'),
-                style: const TextStyle(
-                    color: DesignTokens.primaryGold,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    letterSpacing: 0.5)),
-            const Spacer(),
-            const SizedBox(width: 15),
-          ],
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(15),
+          child: Stack(
+            children: [
+              // توهجات نيون ملونة في الخلفية
+              Positioned(
+                  top: -25,
+                  right: 40,
+                  child: _neonOrb(const Color(0xFF9B59B6), 70)),
+              Positioned(
+                  bottom: -30,
+                  left: 50,
+                  child: _neonOrb(const Color(0xFF00E5FF), 80)),
+              Positioned(
+                  top: -15,
+                  left: 120,
+                  child: _neonOrb(DesignTokens.primaryGold, 55)),
+              // خط علوي لامع لإحساس ثلاثي الأبعاد
+              Positioned(
+                top: 0,
+                right: 0,
+                left: 0,
+                child: Container(
+                  height: 1.5,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: [
+                      Colors.transparent,
+                      DesignTokens.primaryGold.withValues(alpha: 0.8),
+                      Colors.transparent,
+                    ]),
+                  ),
+                ),
+              ),
+              StableStreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('badges_templates')
+                    .where('name', whereIn: const ['فينيق', 'king'])
+                    .snapshots(),
+                builder: (context, snap) {
+                  final badges = <String, Map<String, dynamic>>{};
+                  for (final d
+                      in snap.data?.docs ?? const <QueryDocumentSnapshot>[]) {
+                    final data = d.data() as Map<String, dynamic>;
+                    badges[data['name']?.toString() ?? ''] = data;
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        _VipBadgeEmblem(
+                            badge: badges['فينيق'],
+                            fallbackIcon: '🐦‍🔥'),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Center(
+                            child: _goldMembershipText(
+                                trans.get('royal_membership')),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        _VipBadgeEmblem(
+                            badge: badges['king'],
+                            fallbackIcon: '👑',
+                            reverse: true),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _neonOrb(Color color, double size) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(colors: [
+          color.withValues(alpha: 0.45),
+          color.withValues(alpha: 0.0),
+        ]),
+      ),
+    );
+  }
+
+  Widget _goldMembershipText(String text) {
+    return ShaderMask(
+      shaderCallback: (bounds) => const LinearGradient(
+              colors: [
+                Color(0xFFFFF3B0),
+                DesignTokens.primaryGold,
+                Color(0xFFB8860B),
+              ],
+              begin: Alignment.centerRight,
+              end: Alignment.centerLeft)
+          .createShader(bounds),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 16,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.8,
+          shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
         ),
       ),
     );
@@ -343,25 +450,26 @@ class _ProfilePageState extends State<ProfilePage> {
           ],
         ),
         child: AppTheme.glassContainer(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-          opacity: 0.05,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          opacity: 0.08,
+          borderGlow: true,
           child: Row(
             children: [
               icon == null
-                  ? const PointAppleIcon(size: 30)
-                  : Icon(icon, color: color, size: 28),
-              const SizedBox(width: 12),
+                  ? const PointAppleIcon(size: 24)
+                  : Icon(icon, color: color, size: 22),
+              const SizedBox(width: 10),
               Expanded(
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                     Text(label,
                         style: const TextStyle(
-                            color: Colors.white38, fontSize: 10)),
+                            color: Colors.white38, fontSize: 9)),
                     Text(val,
                         style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 16,
+                            fontSize: 14,
                             fontWeight: FontWeight.bold),
                         overflow: TextOverflow.ellipsis)
                   ]))
@@ -731,6 +839,81 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// شارةية متحركة صغيرة — تُستخدم في بانر عضوية رويال
+class _VipBadgeEmblem extends StatefulWidget {
+  final Map<String, dynamic>? badge;
+  final String fallbackIcon;
+  final bool reverse;
+
+  const _VipBadgeEmblem({
+    required this.badge,
+    required this.fallbackIcon,
+    this.reverse = false,
+  });
+
+  @override
+  State<_VipBadgeEmblem> createState() => _VipBadgeEmblemState();
+}
+
+class _VipBadgeEmblemState extends State<_VipBadgeEmblem>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Widget _badgeIcon() {
+    final badge = widget.badge;
+    if (badge != null) {
+      final icon = badge['icon']?.toString() ?? '';
+      if (badge['isImage'] == true &&
+          icon.startsWith('http')) {
+        return SmartCachedImage(
+            imageUrl: icon, width: 38, height: 38, fit: BoxFit.contain);
+      }
+      if (icon.isNotEmpty) {
+        return Text(icon,
+            style: const TextStyle(
+                fontSize: 34,
+                shadows: [
+                  Shadow(
+                      color: Color(0xAAFFD700), blurRadius: 14),
+                  Shadow(color: Colors.black54, blurRadius: 4),
+                ]));
+      }
+    }
+    return Text(widget.fallbackIcon,
+        style: const TextStyle(
+            fontSize: 34,
+            shadows: [
+              Shadow(color: Color(0xAAFFD700), blurRadius: 14),
+              Shadow(color: Colors.black54, blurRadius: 4),
+            ]));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final t = widget.reverse ? 1 - _controller.value : _controller.value;
+        final floatY = -5 * t;
+        final scale = 1 + 0.18 * t;
+        return Transform.translate(
+          offset: Offset(0, floatY),
+          child: Transform.scale(scale: scale, child: _badgeIcon()),
+        );
+      },
     );
   }
 }

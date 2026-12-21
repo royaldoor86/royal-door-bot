@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:intl/intl.dart' as intl;
 import '../../../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class MicQueueSheet extends StatelessWidget {
   final String roomId;
@@ -85,7 +86,7 @@ class MicQueueSheet extends StatelessWidget {
           const Divider(color: Colors.white10, height: 1),
           Expanded(
             child: hasPower
-                ? StreamBuilder<QuerySnapshot>(
+                ? StableStreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('rooms')
                   .doc(roomId)

@@ -15,6 +15,8 @@ import '../../services/unity_game_service.dart';
 import '../../services/firestore_service.dart';
 import '../../models/user_model.dart';
 import 'dart:ui' as ui;
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class RoyaleMatchPage extends StatefulWidget {
   const RoyaleMatchPage({super.key});
@@ -196,7 +198,7 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
               ),
               const Divider(height: 1, color: Colors.white12),
               Expanded(
-                child: StreamBuilder<List<UserModel>>(
+                child: StableStreamBuilder<List<UserModel>>(
                   stream: _firestoreService.streamFriends(userId),
                   builder: (context, snapshot) {
                     if (snapshot.hasError) {
@@ -337,7 +339,7 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                 child: isChallenge &&
                         game['image'] != null &&
                         game['image'].isNotEmpty
-                    ? Image.network(
+                    ? SmartNetworkImage(
                         game['image'] as String,
                         fit: BoxFit.cover,
                         errorBuilder: (context, error, stackTrace) => Container(
@@ -469,7 +471,7 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                                       ),
                                     ),
                                   const SizedBox(height: 12),
-                                  StreamBuilder<QuerySnapshot>(
+                                  StableStreamBuilder<QuerySnapshot>(
                                     stream: _db
                                         .collection('challenge_participants')
                                         .where('challengeId',
@@ -698,7 +700,7 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                   ),
                   const SizedBox(height: 10),
                   Expanded(
-                    child: StreamBuilder<QuerySnapshot>(
+                    child: StableStreamBuilder<QuerySnapshot>(
                       stream: _db
                           .collection('guild_challenges')
                           .where('status', isEqualTo: 'active')
@@ -771,7 +773,7 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: StreamBuilder<QuerySnapshot>(
+                    child: StableStreamBuilder<QuerySnapshot>(
                       stream: _db
                           .collection('guild_challenges')
                           .where('status', isEqualTo: 'active')

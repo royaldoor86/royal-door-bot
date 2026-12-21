@@ -10,6 +10,7 @@ import '../app_theme.dart';
 import '../theme/design_tokens.dart';
 import '../theme/reusable_widgets.dart';
 import '../widgets/royal_frame_widget.dart' show IDAnimatedText;
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class CreateFamilyPage extends StatefulWidget {
   const CreateFamilyPage({super.key});
@@ -43,7 +44,7 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
       backgroundColor: const Color(0xFF1A050E),
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
-      builder: (ctx) => StreamBuilder<QuerySnapshot>(
+      builder: (ctx) => StableStreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('rooms')
             .where('ownerId', isEqualTo: user.uid)

@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../app_theme.dart';
 import '../features/profile/user_profile_page.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class OnlineUsersSheet extends StatefulWidget {
   final String roomId;
@@ -106,7 +107,7 @@ class _OnlineUsersSheetState extends State<OnlineUsersSheet> {
           const Divider(
               color: Colors.white10, height: 1, indent: 20, endIndent: 20),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
+            child: StableStreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('rooms')
                   .doc(widget.roomId)
@@ -147,7 +148,7 @@ class _OnlineUsersSheetState extends State<OnlineUsersSheet> {
                     final String uid = onlineData['uid'] ?? '';
 
                     // جلب البيانات الحقيقية من مجموعة المستخدمين
-                    return StreamBuilder<DocumentSnapshot>(
+                    return StableStreamBuilder<DocumentSnapshot>(
                       stream: FirebaseFirestore.instance
                           .collection('users')
                           .doc(uid)

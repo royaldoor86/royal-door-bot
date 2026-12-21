@@ -50,30 +50,32 @@ export const claimDailyLogin = onCall(
     const dayIndex = (nextStreak - 1) % 7;
     let starReward = 0;
     let gemReward = 0;
+    let xpReward = 0;
     let paperReward = 1; // قصاصة ورق واحدة يومياً
 
     switch (dayIndex) {
-      case 0: // اليوم الأول: 500 نجوم
-        starReward = 500;
+      case 0: // اليوم الأول: 10 نجوم
+        starReward = 10;
         break;
-      case 1: // الثاني: 800 نجوم
-        starReward = 800;
-        break;
-      case 2: // الثالث: 5 نقاط
+      case 1: // الثاني: 5 نقاط
         gemReward = 5;
         break;
-      case 3: // الرابع: 1000 نجوم
-        starReward = 1000;
+      case 2: // الثالث: 15 نجمة
+        starReward = 15;
         break;
-      case 4: // الخامس: 1500 نجوم
-        starReward = 1500;
-        break;
-      case 5: // السادس: 2000 نجوم
-        starReward = 2000;
-        break;
-      case 6: // السابع: 2000 نجوم و 10 نقطة
-        starReward = 2000;
+      case 3: // الرابع: 10 نقاط
         gemReward = 10;
+        break;
+      case 4: // الخامس: 20 نجمة
+        starReward = 20;
+        break;
+      case 5: // السادس: 15 نقطة
+        gemReward = 15;
+        break;
+      case 6: // السابع: 10 نقاط و10 نجوم و1 XP
+        starReward = 10;
+        gemReward = 10;
+        xpReward = 1;
         break;
     }
 
@@ -85,6 +87,8 @@ export const claimDailyLogin = onCall(
     transaction.update(userRef, {
       stars: admin.firestore.FieldValue.increment(starReward),
       points: admin.firestore.FieldValue.increment(gemReward),
+      royalXP: admin.firestore.FieldValue.increment(xpReward),
+      xp: admin.firestore.FieldValue.increment(xpReward),
       paperCoupons: admin.firestore.FieldValue.increment(paperReward),
       rewardStreak: nextStreak,
       dailyStreak: nextStreak,
@@ -92,10 +96,11 @@ export const claimDailyLogin = onCall(
       lastClaimedAt: claimedAt,
     });
 
+    const rewardMessage = `مكافأة اليوم ${nextStreak}: ${starReward} نجمة و${gemReward} نقطة${xpReward > 0 ? ` و${xpReward} XP` : ''}.`;
     const notification = {
       type: "reward_claimed",
       title: "تم استلام مكافأة الدخول",
-      message: `مكافأة اليوم ${nextStreak}: ${starReward} نجمة و${gemReward} نقطة.`,
+      message: rewardMessage,
       data: {streak: nextStreak},
     };
     notificationId = queueLoyaltyInboxNotification(transaction, uid, notification);
@@ -104,6 +109,7 @@ export const claimDailyLogin = onCall(
       streak: nextStreak,
       stars: starReward,
       points: gemReward,
+      xp: xpReward,
       paperCoupons: paperReward,
     };
   });
@@ -111,7 +117,7 @@ export const claimDailyLogin = onCall(
   await sendLoyaltyPush(uid, {
     type: "reward_claimed",
     title: "تم استلام مكافأة الدخول",
-    message: `مكافأة اليوم ${result.streak}: ${result.stars} نجمة و${result.points} نقطة.`,
+    message: `مكافأة اليوم ${result.streak}: ${result.stars} نجمة و${result.points} نقطة${result.xp > 0 ? ` و${result.xp} XP` : ''}.`,
     data: {streak: result.streak},
   }, notificationId);
 
@@ -121,6 +127,7 @@ export const claimDailyLogin = onCall(
     streak: result.streak,
     stars: result.stars,
     points: result.points,
+    xp: result.xp,
     paperCoupons: result.paperCoupons,
   };
 });

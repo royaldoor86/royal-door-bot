@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../app_theme.dart';
+import '../services/content_visibility_service.dart';
 import 'notification_settings_page.dart';
 import 'privacy_settings_page.dart';
 import 'appearance_settings_page.dart';
@@ -146,6 +147,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
         ..._appearanceSettings,
         ..._voiceRoomSettings,
       });
+      ContentVisibilityService.instance.invalidate();
 
       if (mounted) {
         HapticFeedback.heavyImpact();

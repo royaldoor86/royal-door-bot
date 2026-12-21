@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../services/firestore_service.dart';
 import '../models/user_model.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class UserLevelPage extends StatefulWidget {
   const UserLevelPage({super.key});
@@ -43,7 +44,7 @@ class _UserLevelPageState extends State<UserLevelPage> {
           iconTheme: const IconThemeData(color: Colors.white),
         ),
         body: AppTheme.background(
-          child: StreamBuilder<UserModel>(
+          child: StableStreamBuilder<UserModel>(
             stream: user != null ? _firestoreService.streamUserData(user.uid) : null,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {

@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyAnalyticsPage extends StatefulWidget {
   final String familyId;
@@ -82,7 +83,7 @@ class _FamilyAnalyticsPageState extends State<FamilyAnalyticsPage> {
   }
 
   Widget _buildOverviewCards() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: _db.collection('families').doc(widget.familyId).snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
@@ -154,7 +155,7 @@ class _FamilyAnalyticsPageState extends State<FamilyAnalyticsPage> {
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 20),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .doc(widget.familyId)
@@ -203,7 +204,7 @@ class _FamilyAnalyticsPageState extends State<FamilyAnalyticsPage> {
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 20),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('users')
                 .where('familyId', isEqualTo: widget.familyId)
@@ -242,7 +243,7 @@ class _FamilyAnalyticsPageState extends State<FamilyAnalyticsPage> {
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 20),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .doc(widget.familyId)
@@ -285,7 +286,7 @@ class _FamilyAnalyticsPageState extends State<FamilyAnalyticsPage> {
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 20),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .doc(widget.familyId)
@@ -356,7 +357,7 @@ class _FamilyAnalyticsPageState extends State<FamilyAnalyticsPage> {
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 20),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .doc(widget.familyId)
@@ -402,7 +403,7 @@ class _FamilyAnalyticsPageState extends State<FamilyAnalyticsPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          StreamBuilder<DocumentSnapshot>(
+                          StableStreamBuilder<DocumentSnapshot>(
                             stream: _db
                                 .collection('users')
                                 .doc(mc['uid'])
@@ -458,7 +459,7 @@ class _FamilyAnalyticsPageState extends State<FamilyAnalyticsPage> {
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 20),
-          StreamBuilder<DocumentSnapshot>(
+          StableStreamBuilder<DocumentSnapshot>(
             stream: _db.collection('families').doc(widget.familyId).snapshots(),
             builder: (context, familySnapshot) {
               if (!familySnapshot.hasData) {
@@ -469,7 +470,7 @@ class _FamilyAnalyticsPageState extends State<FamilyAnalyticsPage> {
               final currentLevel = familyData['level'] ?? 1;
               final currentExp = familyData['totalExp'] ?? 0;
 
-              return StreamBuilder<QuerySnapshot>(
+              return StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('families')
                     .orderBy('totalExp', descending: true)
@@ -698,7 +699,7 @@ class _ContributorStatTile extends StatelessWidget {
     final contribution = contributor['totalContribution'] ?? 0;
     final uid = contributor['uid'];
 
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream:
           FirebaseFirestore.instance.collection('users').doc(uid).snapshots(),
       builder: (context, snapshot) {

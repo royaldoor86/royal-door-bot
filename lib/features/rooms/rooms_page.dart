@@ -16,6 +16,7 @@ import '../profile/profile_page.dart';
 import '../../widgets/feature_lock_wrapper.dart';
 import '../../widgets/royal_frame_widget.dart';
 import '../../services/room_navigation_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class VoiceRoomsPage extends StatefulWidget {
   const VoiceRoomsPage({super.key});
@@ -406,7 +407,7 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
               Text("يرجى تسجيل الدخول", style: TextStyle(color: Colors.white)));
     }
 
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
         stream: FirebaseFirestore.instance
             .collection('users')
             .doc(currentUser.uid)
@@ -419,7 +420,7 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
           final visitedRoomIds =
               FirestoreService.normalizeVisitedRoomIds(userData);
 
-          return StreamBuilder<QuerySnapshot>(
+          return StableStreamBuilder<QuerySnapshot>(
             stream: _getFilteredQuery(
               following: following,
               friends: friends,
@@ -688,7 +689,7 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
                   left: DesignTokens.spacingSm,
                   child: Row(
                     children: [
-                      StreamBuilder<QuerySnapshot>(
+                      StableStreamBuilder<QuerySnapshot>(
                         stream: FirebaseFirestore.instance
                             .collection('rooms')
                             .doc(room['id'])
@@ -798,7 +799,7 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return const SizedBox.shrink();
 
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
         stream: FirebaseFirestore.instance
             .collection('users')
             .doc(user.uid)
@@ -824,7 +825,7 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
                       Border.all(color: DesignTokens.primaryGold, width: 1)),
               child: RoyalFrameWidget(
                 frameUrl: frameUrl,
-                size: 34,
+                size: 40,
                 child: CircleAvatar(
                   radius: 15,
                   backgroundColor:

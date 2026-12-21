@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class BattleLeaderboardSheet extends StatefulWidget {
   const BattleLeaderboardSheet({super.key});
@@ -34,7 +35,7 @@ class _BattleLeaderboardSheetState extends State<BattleLeaderboardSheet> {
           ),
           const SizedBox(height: 20),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
+            child: StableStreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('battle_history')
                   .orderBy('timestamp', descending: true)

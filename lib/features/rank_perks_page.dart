@@ -4,6 +4,7 @@ import '../services/family_service.dart';
 import '../models/member_rank_model.dart';
 import '../app_theme.dart';
 import 'dart:ui' as ui;
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class RankPerksPage extends StatefulWidget {
   final String familyId;
@@ -54,7 +55,7 @@ class _RankPerksPageState extends State<RankPerksPage> {
             onPressed: () => Navigator.pop(context),
           ),
         ),
-        body: StreamBuilder<MemberRankModel>(
+        body: StableStreamBuilder<MemberRankModel>(
           stream: _familyService.getMemberRank(widget.familyId, user.uid),
           builder: (context, snapshot) {
             if (!snapshot.hasData) {

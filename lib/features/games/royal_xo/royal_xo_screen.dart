@@ -14,6 +14,7 @@ import 'royal_xo_result.dart';
 import 'royal_xo_intro.dart';
 import 'royal_xo_mode_selection.dart';
 import 'royal_xo_sound_service.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class RoyalXoScreen extends StatefulWidget {
   const RoyalXoScreen({super.key});
@@ -403,7 +404,7 @@ class _RoyalXoScreenState extends State<RoyalXoScreen> {
                     ),
                     child: ClipOval(
                       child: user?.photoURL != null
-                          ? CachedNetworkImage(imageUrl: user!.photoURL!, fit: BoxFit.cover)
+                          ? SmartCachedImage(imageUrl: user!.photoURL!, fit: BoxFit.cover)
                           : Image.asset('assets/images/default_avatar.png', fit: BoxFit.cover),
                     ),
                   ).animate().shimmer(duration: 2.seconds, color: Colors.white12),
@@ -655,7 +656,7 @@ class _RoyalXoScreenState extends State<RoyalXoScreen> {
               ),
               child: ClipOval(
                 child: photo != null && photo.isNotEmpty
-                    ? Image.network(photo, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _defaultAvatar(symbol))
+                    ? SmartNetworkImage(photo, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _defaultAvatar(symbol))
                     : _defaultAvatar(symbol),
               ),
             ),

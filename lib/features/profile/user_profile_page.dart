@@ -6,6 +6,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../app_theme.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
+import '../../services/blocked_users_service.dart';
 import '../../ui/widgets/royal_animated_frame.dart';
 import '../rooms/widgets/moderation/ban_user_sheet.dart';
 import '../rooms/widgets/moderation/kick_user_sheet.dart';
@@ -18,6 +19,8 @@ import '../../widgets/animated_vehicle_preview.dart';
 import 'widgets/verified_id_badge.dart';
 import '../../widgets/royal_frame_widget.dart' show IDAnimatedText;
 import '../../services/royal_privilege_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class UserProfilePage extends StatefulWidget {
   final String userId;
@@ -141,7 +144,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
   Widget build(BuildContext context) {
     final isOwnProfile = widget.userId == _currentUserId;
     // لملفات الآخرين: الملف العام عبر Cloud Function (قراءة users مقيّدة بالمالك/الأدمن)
-    return StreamBuilder<UserModel?>(
+    return StableStreamBuilder<UserModel?>(
       stream: isOwnProfile
           ? _firestoreService.streamUserData(widget.userId)
           : Stream.fromFuture(
@@ -212,7 +215,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       (user.profilePic.isNotEmpty &&
                               Uri.tryParse(user.profilePic)?.host.isNotEmpty ==
                                   true)
-                          ? CachedNetworkImage(
+                          ? SmartCachedImage(
                               imageUrl: user.profilePic,
                               fit: BoxFit.cover,
                               errorWidget: (c, u, e) =>
@@ -304,13 +307,13 @@ class _UserProfilePageState extends State<UserProfilePage> {
                     ),
                     if ((user.profileDecoGif ?? '').isNotEmpty) ...[
                       Positioned(
-                        left: -36,
-                        top: -4,
+                        left: -54,
+                        top: -8,
                         child: _profileDecoGif(user.profileDecoGif!),
                       ),
                       Positioned(
-                        right: -36,
-                        top: -4,
+                        right: -54,
+                        top: -8,
                         child: _profileDecoGif(user.profileDecoGif!),
                       ),
                     ],
@@ -324,7 +327,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                     padding: const EdgeInsets.fromLTRB(16, 64, 16, 0),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(20),
-                      child: Image.network(
+                      child: SmartNetworkImage(
                         user.animatedProfileGif!,
                         height: 110,
                         width: double.infinity,
@@ -465,6 +468,19 @@ class _UserProfilePageState extends State<UserProfilePage> {
                                     horizontal: 30, vertical: 12),
                               ),
                             ),
+                            const SizedBox(width: 10),
+                            Container(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white.withValues(alpha: 0.1),
+                              ),
+                              child: IconButton(
+                                onPressed: () => _showUserOptions(user),
+                                icon: const Icon(
+                                    Icons.more_vert_rounded,
+                                    color: Colors.white),
+                              ),
+                            ),
                           ],
                         ),
                       if (_hasPower && _currentUserId != widget.userId)
@@ -484,6 +500,79 @@ class _UserProfilePageState extends State<UserProfilePage> {
         }
         return content;
       },
+    );
+  }
+
+  void _showUserOptions(UserModel user) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1A1A1A),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 12),
+            ListTile(
+              leading: Icon(
+                  _isBlockedByCurrentUser
+                      ? Icons.lock_open_outlined
+                      : Icons.block_outlined,
+                  color: Colors.redAccent),
+              title: Text(
+                  _isBlockedByCurrentUser
+                      ? 'إلغاء حظر ${user.name}'
+                      : 'حظر ${user.name}',
+                  style: const TextStyle(color: Colors.white)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                try {
+                  if (_isBlockedByCurrentUser) {
+                    await _firestoreService.unblockUser(
+                        _currentUserId, user.uid);
+                  } else {
+                    await _firestoreService.blockUser(
+                        _currentUserId, user.uid);
+                  }
+                  await BlockedUsersService.instance.refresh();
+                  if (mounted) {
+                    setState(() =>
+                        _isBlockedByCurrentUser = !_isBlockedByCurrentUser);
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(_isBlockedByCurrentUser
+                            ? 'تم حظر المستخدم — لن يظهر محتواه لك بعد الآن 🚫'
+                            : 'تم إلغاء حظر المستخدم ✅')));
+                  }
+                } catch (e) {
+                  debugPrint('Block toggle error: $e');
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.report_problem_outlined,
+                  color: Colors.orangeAccent),
+              title: Text('إبلاغ عن ${user.name}',
+                  style: const TextStyle(color: Colors.orangeAccent)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await _firestoreService.reportEntity(
+                  reporterId: _currentUserId,
+                  targetId: user.uid,
+                  type: 'user',
+                  reason: 'Report from profile page',
+                  content: 'User: ${user.name}',
+                );
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text('تم إرسال البلاغ للإدارة 🛡️')));
+                }
+              },
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
     );
   }
 
@@ -784,10 +873,10 @@ class _UserProfilePageState extends State<UserProfilePage> {
 
   /// زخرفة GIF صغيرة تُعرض بجانب الصورة الشخصية (امتياز profile_deco)
   Widget _profileDecoGif(String url) {
-    return Image.network(
+    return SmartNetworkImage(
       url,
-      width: 46,
-      height: 46,
+      width: 64,
+      height: 64,
       fit: BoxFit.contain,
       errorBuilder: (_, __, ___) => const SizedBox.shrink(),
     );

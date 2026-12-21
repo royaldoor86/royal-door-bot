@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminLevelsMgmtPage extends StatefulWidget {
   const AdminLevelsMgmtPage({super.key});
@@ -56,7 +58,7 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
               style: TextStyle(color: accentGold, fontWeight: FontWeight.bold)),
           centerTitle: true,
         ),
-        body: StreamBuilder<QuerySnapshot>(
+        body: StableStreamBuilder<QuerySnapshot>(
           stream: _db
               .collection('users')
               .orderBy('userLevel', descending: true)
@@ -74,7 +76,9 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
             final docs = snapshot.data?.docs ?? [];
             debugPrint('عدد المستخدمين المعروضين: ${docs.length}');
 
-            return ListView.builder(
+            return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.3, spacing: 10),
               padding: const EdgeInsets.all(16),
               itemCount: docs.length,
               itemBuilder: (context, index) {
@@ -96,7 +100,6 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
       .clamp(1, 30)
       .toInt();
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.03),
         borderRadius: BorderRadius.circular(20),
@@ -104,38 +107,56 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
       ),
       child: Material(
         color: Colors.transparent,
-        child: ListTile(
-          leading: CircleAvatar(
-            backgroundColor: accentGold.withValues(alpha: 0.1),
-            backgroundImage: (data['profilePic'] != null &&
-                    data['profilePic'].toString().isNotEmpty)
-                ? NetworkImage(data['profilePic'])
-                : null,
-            child: (data['profilePic'] ?? '').isEmpty
-                ? Icon(Icons.person, color: accentGold)
-                : null,
-          ),
-          title: Text(data['name'] ?? 'مستخدم ملكي',
-              style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.bold)),
-          subtitle: Text('المستوى الحالي: ROYAL $currentLevel',
-              style: TextStyle(
-                  color: accentGold.withValues(alpha: 0.6), fontSize: 12)),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
             children: [
-              IconButton(
-                icon: const Icon(Icons.keyboard_double_arrow_up_rounded,
-                    color: Colors.greenAccent),
-                onPressed: () => _updateUserLevel(uid, currentLevel + 1),
-                tooltip: 'ترفيع ملكي',
+              CircleAvatar(
+                radius: 24,
+                backgroundColor: accentGold.withValues(alpha: 0.1),
+                backgroundImage: (data['profilePic'] != null &&
+                        data['profilePic'].toString().isNotEmpty)
+                    ? NetworkImage(data['profilePic'])
+                    : null,
+                child: (data['profilePic'] ?? '').isEmpty
+                    ? Icon(Icons.person, color: accentGold)
+                    : null,
               ),
-              IconButton(
-                icon: const Icon(Icons.keyboard_double_arrow_down_rounded,
-                    color: Colors.redAccent),
-                onPressed: () => _updateUserLevel(
-                    uid, currentLevel > 1 ? currentLevel - 1 : 1),
-                tooltip: 'تخفيض الرتبة',
+              const SizedBox(height: 6),
+              Expanded(
+                child: Text(data['name'] ?? 'مستخدم ملكي',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12)),
+              ),
+              Text('ROYAL $currentLevel',
+                  style: TextStyle(
+                      color: accentGold.withValues(alpha: 0.8),
+                      fontSize: 11)),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.keyboard_double_arrow_up_rounded,
+                        color: Colors.greenAccent, size: 20),
+                    onPressed: () =>
+                        _updateUserLevel(uid, currentLevel + 1),
+                    tooltip: 'ترفيع ملكي',
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.keyboard_double_arrow_down_rounded,
+                        color: Colors.redAccent, size: 20),
+                    onPressed: () => _updateUserLevel(
+                        uid, currentLevel > 1 ? currentLevel - 1 : 1),
+                    tooltip: 'تخفيض الرتبة',
+                  ),
+                ],
               ),
             ],
           ),

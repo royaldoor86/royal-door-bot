@@ -2,8 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:provider/provider.dart';
@@ -40,29 +38,31 @@ import 'widgets/web_banner_ad.dart';
 import 'services/auth_service.dart';
 import 'services/rewards_service.dart';
 import 'services/task_tracking_service.dart';
+import 'services/effects/effects_preload_service.dart';
 import 'services/vip_expiry_service.dart';
 import 'services/family_service.dart';
 // import 'widgets/banned_user_wrapper.dart'; // File not found
 
 import 'package:firebase_database/firebase_database.dart';
-import 'firebase_options.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'dart:io' show Platform;
 import 'debug_facebook_keyhash.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'firebase_bootstrap.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  try {
-    if (Firebase.apps.isEmpty) {
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
-    }
-  } catch (e) {
-    debugPrint('Firebase initialization failed: $e');
-  }
+  // الحد من ذاكرة كاش الصور لتجنب قتل التطبيق بسبب نفاد الذاكرة
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 150
+    ..maximumSizeBytes = 40 * 1024 * 1024;
+
+  // لا ننتظر تهيئة Firebase قبل runApp — firebaseInit تعمل في الخلفية
+  // منذ الاستيراد، وشاشة الترحيب تنتظرها بنفسها. هذا يجعل أول فريم
+  // (شاشة الترحيب) يظهر مباشرة بدون شاشة سبلاش وسيطة.
+  unawaited(firebaseInit.catchError((Object _) {}));
 
   runApp(const MyApp());
   unawaited(_loadEnvironmentInBackground());
@@ -81,6 +81,8 @@ Future<void> _loadEnvironmentInBackground() async {
 
 Future<void> _initializeBackendServices() async {
   try {
+    // انتظر جاهزية Firebase قبل لمس أي خدمة Firebase
+    await firebaseInit;
     if (!kIsWeb && Platform.isAndroid) {
       printFacebookKeyHash();
     }
@@ -91,44 +93,45 @@ Future<void> _initializeBackendServices() async {
       } catch (_) {}
     }
 
-    if (kReleaseMode) {
-      try {
-        if (kIsWeb) {
-          final siteKey = dotenv.env['RECAPTCHA_SITE_KEY']?.trim() ??
-              dotenv.env['RECAPTCHA_V3_SITE_KEY']?.trim();
-          if (siteKey != null && siteKey.isNotEmpty && siteKey != 'YOUR_SITE_KEY') {
-            await FirebaseAppCheck.instance.activate(
-              webProvider: ReCaptchaV3Provider(siteKey),
-            );
-          }
-        } else {
+    try {
+      if (kIsWeb) {
+        final siteKey = dotenv.env['RECAPTCHA_SITE_KEY']?.trim() ??
+            dotenv.env['RECAPTCHA_V3_SITE_KEY']?.trim();
+        if (siteKey != null && siteKey.isNotEmpty && siteKey != 'YOUR_SITE_KEY') {
           await FirebaseAppCheck.instance.activate(
-            androidProvider: AndroidProvider.playIntegrity,
-            appleProvider: AppleProvider.appAttest,
+            webProvider: ReCaptchaV3Provider(siteKey),
           );
         }
-      } catch (e) {
-        debugPrint('App Check activation error: $e');
+      } else {
+        await FirebaseAppCheck.instance.activate(
+          androidProvider: kDebugMode
+              ? AndroidProvider.debug
+              : AndroidProvider.playIntegrity,
+          appleProvider:
+              kDebugMode ? AppleProvider.debug : AppleProvider.appAttest,
+        );
       }
+    } catch (e) {
+      debugPrint('App Check activation error: $e');
     }
 
     FirebaseFirestore.instance.settings = const Settings(
       persistenceEnabled: true,
-      cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+      cacheSizeBytes: 40 * 1024 * 1024,
     );
 
     if (!kIsWeb) {
       FirebaseDatabase.instance.setPersistenceEnabled(true);
       FirebaseDatabase.instance
-          .setPersistenceCacheSizeBytes(100 * 1024 * 1024);
+          .setPersistenceCacheSizeBytes(20 * 1024 * 1024);
     }
 
     await initializeDateFormatting('ar', null);
 
-    unawaited(FcmService.initialize());
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-
-    // Ads remain opt-in and never block startup or render a fullscreen activity.
+    unawaited(Future<void>.delayed(
+      const Duration(seconds: 2),
+      () async => FcmService.initialize(),
+    ).catchError((Object _) {}));
   } catch (e) {
     debugPrint('Backend initialization error: $e');
   }
@@ -190,8 +193,20 @@ class _MyAppState extends State<MyApp> {
   @override
   void initState() {
     super.initState();
-    TaskTrackingService().startTracking();
+    unawaited(Future<void>.delayed(
+      const Duration(seconds: 3),
+      () {
+        if (!mounted) return;
+        TaskTrackingService().startTracking();
+      },
+    ).catchError((Object _) {}));
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // انتظر جاهزية Firebase قبل أي استخدام لها في مهام ما بعد الإقلاع
+      try {
+        await firebaseInit;
+      } catch (_) {
+        return;
+      }
       // Handle OAuth redirect result on app startup for web
       if (kIsWeb) {
         try {
@@ -206,14 +221,17 @@ class _MyAppState extends State<MyApp> {
         }
       }
 
-      // بدء التحميل المسبق للأصول في الخلفية فور تشغيل التطبيق
-      // تعطيل مؤقت لتجنب crash
-      // if (mounted) PreloadService().init(context);
+      // بدء التحميل المسبق للمؤثرات في الخلفية بعد جاهزية Firebase
+      unawaited(firebaseInit.then((_) => EffectsPreloadService.instance.init()));
 
-      await NotificationsService.initLocalNotifications();
-      if (!mounted) return;
-      await NotificationsService.setupInteractedMessage(context);
-      await FcmService.registerTokenForCurrentUser();
+      unawaited(Future<void>.delayed(
+        const Duration(seconds: 2),
+        () async {
+          await NotificationsService.initLocalNotifications();
+          if (!mounted) return;
+          await NotificationsService.setupInteractedMessage(context);
+        },
+      ).catchError((Object _) {}));
 
       try {
         await RewardsService().cleanupExpiredRewards();
@@ -228,7 +246,12 @@ class _MyAppState extends State<MyApp> {
           await VIPExpiryService.scheduleExpiryCheck();
 
           // حذف الدعوات المنتهية تلقائياً
-          await FamilyService().cleanupExpiredInvitations();
+          try {
+            await FamilyService()
+                .cleanupExpiredInvitations(userId: currentUser.uid);
+          } catch (e) {
+            debugPrint('Error cleaning up expired invitations: $e');
+          }
 
           // تحميل إعدادات المظهر من Firestore
           final userDoc = await FirebaseFirestore.instance
@@ -250,8 +273,12 @@ class _MyAppState extends State<MyApp> {
           }
 
           // المعالجة عند تشغيل التطبيق تكون تلقائية فقط لحساب الأيام الفائتة
-          await RewardsService().processDueDailyRewardsForUser(currentUser.uid,
-              isManualActivation: false);
+          try {
+            await RewardsService().processDueDailyRewardsForUser(currentUser.uid,
+                isManualActivation: false);
+          } catch (e) {
+            debugPrint('Error processing due daily rewards: $e');
+          }
 
           // Show Web Banner Ad on web startup
           if (kIsWeb && mounted) {
@@ -351,24 +378,18 @@ class MaintenanceWrapper extends StatelessWidget {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) return _adminOnlyScreen();
 
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: FirebaseFirestore.instance
           .collection('system_settings')
           .doc('global')
           .snapshots(),
       builder: (context, snapshot) {
-        return StreamBuilder<DocumentSnapshot>(
+        return StableStreamBuilder<DocumentSnapshot>(
           stream: FirebaseFirestore.instance
               .collection('users')
               .doc(currentUser.uid)
               .snapshots(),
           builder: (context, userSnap) {
-            if (userSnap.connectionState == ConnectionState.waiting) {
-              return const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
-              );
-            }
-
             final userData = userSnap.data?.exists == true
                 ? userSnap.data!.data() as Map<String, dynamic>?
                 : null;
@@ -455,20 +476,25 @@ class MainNavigation extends StatefulWidget {
 class _MainNavigationState extends State<MainNavigation> {
   int _selectedIndex = 0;
   StreamSubscription? _idRequestSub;
+  final Map<int, Widget> _pageCache = {};
 
-  static final List<Widget> _pages = <Widget>[
-    const ProfilePage(),
-    const RoyaleMatchPage(),
-    const ChatsPage(),
-    const VoiceRoomsPage(),
-    const DiariesPage(),
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _checkDailyReward();
-    _listenForIdRequests();
+  Widget _buildLazyPage(int index) {
+    return _pageCache.putIfAbsent(index, () {
+      switch (index) {
+        case 0:
+          return const ProfilePage();
+        case 1:
+          return const RoyaleMatchPage();
+        case 2:
+          return const ChatsPage();
+        case 3:
+          return const VoiceRoomsPage();
+        case 4:
+          return const DiariesPage();
+        default:
+          return const SizedBox.shrink();
+      }
+    });
   }
 
   void _listenForIdRequests() {
@@ -513,13 +539,13 @@ class _MainNavigationState extends State<MainNavigation> {
 
         // جلب بيانات المكافأة التالية
         final List<Map<String, dynamic>> rewards = [
-          {'day': '1', 'val': '500', 'type': 'star'},
-          {'day': '2', 'val': '800', 'type': 'star'},
-          {'day': '3', 'val': '5', 'type': 'point'},
-          {'day': '4', 'val': '1000', 'type': 'star'},
-          {'day': '5', 'val': '1500', 'type': 'star'},
-          {'day': '6', 'val': '2000', 'type': 'star'},
-          {'day': '7', 'val': '2000 نجوم 🪙 + 10 نقاط', 'type': 'mixed'},
+          {'day': '1', 'val': '10', 'type': 'star'},
+          {'day': '2', 'val': '5', 'type': 'point'},
+          {'day': '3', 'val': '15', 'type': 'star'},
+          {'day': '4', 'val': '10', 'type': 'point'},
+          {'day': '5', 'val': '20', 'type': 'star'},
+          {'day': '6', 'val': '15', 'type': 'point'},
+          {'day': '7', 'val': '10+10+1', 'type': 'mixed'},
         ];
 
         if (mounted) {
@@ -527,6 +553,20 @@ class _MainNavigationState extends State<MainNavigation> {
         }
       }
     }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(Future<void>.delayed(
+      const Duration(seconds: 3),
+      () {
+        if (!mounted) return;
+        TaskTrackingService().startTracking();
+      },
+    ).catchError((Object _) {}));
+    _checkDailyReward();
+    _listenForIdRequests();
   }
 
   @override
@@ -544,7 +584,13 @@ class _MainNavigationState extends State<MainNavigation> {
     return Scaffold(
       body: IndexedStack(
         index: _selectedIndex,
-        children: _pages,
+        children: List<Widget>.generate(5, (index) {
+          return _pageCache.containsKey(index)
+              ? _buildLazyPage(index)
+              : index == _selectedIndex
+                  ? _buildLazyPage(index)
+                  : const SizedBox.shrink();
+        }),
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(

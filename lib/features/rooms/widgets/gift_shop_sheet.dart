@@ -11,6 +11,8 @@ import '../../../services/challenges_service.dart';
 import '../../../models/family_model.dart';
 import '../../../widgets/point_apple_icon.dart';
 import '../../../widgets/purchase_feedback.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class GiftShopSheet extends StatefulWidget {
   final String roomId;
@@ -90,7 +92,7 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
                 color: Colors.white12, borderRadius: BorderRadius.circular(10)),
           ),
           if (user != null)
-            StreamBuilder<DocumentSnapshot>(
+            StableStreamBuilder<DocumentSnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('users')
                   .doc(user.uid)
@@ -125,7 +127,7 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
             ),
           _buildTabsHeader(),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
+            child: StableStreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('gifts')
                   .where('showInStore', isEqualTo: true)
@@ -283,7 +285,7 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
                   ? _GiftVideoThumbnail(url: imageUrl, fallbackUrl: thumbnailUrl)
                   : d['giftType'] == 'video'
                     ? const Icon(Icons.image_outlined, color: Colors.white38, size: 38)
-                  : CachedNetworkImage(
+                  : SmartCachedImage(
                     imageUrl: imageUrl,
                     fit: BoxFit.contain,
                     placeholder: (c, u) => const Center(
@@ -352,7 +354,7 @@ class _GiftShopSheetState extends State<GiftShopSheet> {
             children: [
               Expanded(
                 flex: 3,
-                child: StreamBuilder<QuerySnapshot>(
+                child: StableStreamBuilder<QuerySnapshot>(
                   stream: FirebaseFirestore.instance
                       .collection('rooms')
                       .doc(widget.roomId)
@@ -637,7 +639,7 @@ class _GiftVideoThumbnailState extends State<_GiftVideoThumbnail> {
       );
     }
     return widget.fallbackUrl.isNotEmpty
-        ? CachedNetworkImage(imageUrl: widget.fallbackUrl, fit: BoxFit.contain)
+        ? SmartCachedImage(imageUrl: widget.fallbackUrl, fit: BoxFit.contain)
         : const Icon(Icons.image_outlined, color: Colors.white38, size: 38);
   }
 }

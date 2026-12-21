@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/social_points_model.dart';
 import 'challenges_service.dart';
+import 'content_visibility_service.dart';
 
 class SocialService {
   static final _firestore = FirebaseFirestore.instance;
@@ -58,6 +59,7 @@ class SocialService {
     });
 
     await batch.commit();
+    ContentVisibilityService.instance.invalidate();
 
     // إضافة نجوم اجتماعية ونجوم ودية ⭐
     await addSocialPoints(currentUid, 'follow_given', 5);
@@ -98,6 +100,7 @@ class SocialService {
     });
 
     await batch.commit();
+    ContentVisibilityService.instance.invalidate();
   }
 
   // ------------------------
@@ -110,6 +113,18 @@ class SocialService {
     required String type,
     Map<String, dynamic>? data,
   }) async {
+    // الحسابات الخاصة لا تستقبل تفاعلات من الغرباء —
+    // المتابعون والأصدقاء فقط (طلبات المتابعة نفسها تمر لأن
+    // المتابع الجديد يكون قد أُضيف لقائمة followers قبل الإرسال)
+    final actorId = _auth.currentUser?.uid;
+    if (actorId != null && actorId != targetUid) {
+      final allowed =
+          await ContentVisibilityService.instance.canNotifyUser(targetUid);
+      if (!allowed) {
+        return;
+      }
+    }
+
     final notificationRef = _firestore
         .collection('notifications')
         .doc(targetUid)

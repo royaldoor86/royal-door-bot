@@ -29,6 +29,22 @@ service firebase.storage {
         );
     }
 
+    function isChatRoomParticipant(roomId) {
+      return isSignedIn() && firestore.exists(/databases/(default)/documents/chatRooms/$(roomId)) &&
+        (
+          request.auth.uid in firestore.get(/databases/(default)/documents/chatRooms/$(roomId)).data.get('participantIds', []) ||
+          request.auth.uid in firestore.get(/databases/(default)/documents/chatRooms/$(roomId)).data.get('participants', [])
+        );
+    }
+
+    function isChatRoomAdmin(roomId) {
+      return isSignedIn() && firestore.exists(/databases/(default)/documents/chatRooms/$(roomId)) &&
+        (
+          firestore.get(/databases/(default)/documents/chatRooms/$(roomId)).data.get('createdBy', '') == request.auth.uid ||
+          request.auth.uid in firestore.get(/databases/(default)/documents/chatRooms/$(roomId)).data.get('admins', [])
+        );
+    }
+
       function isVoiceRoomMember(roomId) {
         return isSignedIn() && firestore.exists(/databases/(default)/documents/rooms/$(roomId)) &&
           (
@@ -130,6 +146,18 @@ service firebase.storage {
           request.resource.size < 50 * 1024 * 1024 &&
           request.resource.contentType.matches('image/.*|video/.*|application/json');
     }
+    match /effects/{effectId}/{version}/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+          request.resource.size < 100 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*|video/.*|application/json');
+    }
+    match /effects/{effectId}/{version}/{format}/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+          request.resource.size < 100 * 1024 * 1024 &&
+          request.resource.contentType.matches('image/.*|video/.*|application/json');
+    }
     match /badges/{fileName} {
       allow read: if true;
       allow write: if isAdmin() && request.resource.size < 20 * 1024 * 1024;
@@ -196,15 +224,15 @@ service firebase.storage {
       allow read: if isRoomParticipant(roomId);
       allow write: if isRoomParticipant(roomId) &&
           request.resource.size < 50 * 1024 * 1024 &&
-          request.resource.contentType.matches('image/.*|video/.*|audio/.*|application/pdf');
+          request.resource.contentType.matches('image/.*|video/.*|audio/.*|application/pdf|application/octet-stream|text/.*|application/msword|application/vnd.*|application/zip');
     }
     match /group_pics/{roomId}/{allPaths=**} {
-      allow read: if isVoiceRoomMember(roomId);
-      allow write: if (
+      allow read: if isChatRoomParticipant(roomId) || isVoiceRoomMember(roomId);
+      allow write: if isAdmin() ||
+          isChatRoomAdmin(roomId) ||
           (isSignedIn() &&
-           firestore.get(/databases/(default)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid) ||
-          isAdmin()
-        ) &&
+           firestore.exists(/databases/(default)/documents/rooms/$(roomId)) &&
+           firestore.get(/databases/(default)/documents/rooms/$(roomId)).data.get('ownerId', '') == request.auth.uid) &&
           request.resource.size < 10 * 1024 * 1024 &&
           request.resource.contentType.matches('image/.*');
     }
@@ -215,8 +243,9 @@ service firebase.storage {
           request.resource.contentType.matches('image/.*');
     }
     match /group_wallpapers/{roomId}/{allPaths=**} {
-      allow read: if isVoiceRoomMember(roomId);
+      allow read: if isChatRoomParticipant(roomId) || isVoiceRoomMember(roomId);
       allow write: if isAdmin() ||
+          isChatRoomAdmin(roomId) ||
           isVoiceRoomMember(roomId) &&
           request.resource.size < 10 * 1024 * 1024 &&
           request.resource.contentType.matches('image/.*');

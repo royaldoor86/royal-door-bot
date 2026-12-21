@@ -9,6 +9,7 @@ import '../models/story_model.dart';
 import '../constants/rewards_constants.dart';
 import 'notification_router_service.dart';
 import 'user_settings_service.dart';
+import 'content_visibility_service.dart';
 
 // Service: إدارة الإشعارات (Push + سجل)
 // ملاحظة: استقبال إشعارات FCM وعرضها محليًا يتم في main.dart عبر flutter_local_notifications.
@@ -286,6 +287,21 @@ class NotificationsService {
         return;
       }
 
+      // الحسابات الخاصة لا تستقبل تفاعلات المحتوى من الغرباء —
+      // المتابعون والأصدقاء فقط. طلبات الصداقة/الرسائل/النظام مستثناة.
+      const gatedTypes = {
+        'like', 'comment', 'share', 'visitor',
+        'story', 'dailyPost', 'post', 'reel',
+      };
+      if (gatedTypes.contains(type) && currentUserId != null) {
+        final allowed = await ContentVisibilityService.instance
+            .canNotifyUser(userId);
+        if (!allowed) {
+          debugPrint('Notification blocked by privacy for user $userId');
+          return;
+        }
+      }
+
       // حفظ الإشعار في Firestore
       await _firestore
           .collection('notifications')
@@ -403,6 +419,14 @@ class NotificationsService {
 
       final authorId = storyData['userId'] as String?;
       if (authorId == null || authorId.isEmpty) return;
+
+      // لا نفتح قصص الحسابات الخاصة لغير المتابعين/الأصدقاء
+      final storyPrivacy = storyData['privacy']?.toString() ?? 'public';
+      final canView = await ContentVisibilityService.instance.canView(
+        authorId,
+        isPublicContent: storyPrivacy == 'public',
+      );
+      if (!canView) return;
 
       final storiesSnap = await _firestore
           .collection('stories')

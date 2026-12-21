@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../models/user_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class ManageAgentsPage extends StatefulWidget {
   const ManageAgentsPage({super.key});
@@ -312,7 +314,7 @@ class _ManageAgentsPageState extends State<ManageAgentsPage> {
                 icon: Icon(Icons.person_add_alt_1_rounded, color: accentGold)),
           ],
         ),
-        body: StreamBuilder<QuerySnapshot>(
+        body: StableStreamBuilder<QuerySnapshot>(
           stream: _db
               .collection('users')
               .where('isAgent', isEqualTo: true)
@@ -327,7 +329,9 @@ class _ManageAgentsPageState extends State<ManageAgentsPage> {
                       style: TextStyle(color: Colors.white24)));
             }
 
-            return ListView.builder(
+            return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.9, spacing: 12),
               padding: const EdgeInsets.all(16),
               itemCount: snapshot.data!.docs.length,
               itemBuilder: (context, index) {
@@ -336,87 +340,114 @@ class _ManageAgentsPageState extends State<ManageAgentsPage> {
                     agentDoc.data() as Map<String, dynamic>, agentDoc.id);
 
                 return Container(
-                  margin: const EdgeInsets.only(bottom: 15),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.03),
-                    borderRadius: BorderRadius.circular(25),
+                    borderRadius: BorderRadius.circular(20),
                     border:
                         Border.all(color: accentGold.withValues(alpha: 0.1)),
                   ),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.all(15),
-                    leading: Container(
-                      padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: accentGold, width: 1.5)),
-                      child: CircleAvatar(
-                        radius: 30,
-                        backgroundColor: Colors.black,
-                        backgroundImage: agent.profilePic.isNotEmpty
-                            ? NetworkImage(agent.profilePic)
-                            : null,
-                        child: agent.profilePic.isEmpty
-                            ? Icon(Icons.business_center_rounded,
-                                color: accentGold)
-                            : null,
-                      ),
-                    ),
-                    title: Text(agent.agentData?['agencyName'] ?? 'وكالة ملكية',
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15)),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('ID الملكي: ${agent.royalId}',
-                            style: TextStyle(
-                                color: accentGold.withValues(alpha: 0.7),
-                                fontSize: 11)),
-                        const SizedBox(height: 5),
-                        Row(
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Row(
                           children: [
-                            _balanceChip('${agent.agencyGems}', Icons.circle,
-                                Colors.blue),
+                            Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                      color: accentGold, width: 1.5)),
+                              child: CircleAvatar(
+                                radius: 22,
+                                backgroundColor: Colors.black,
+                                backgroundImage: agent.profilePic.isNotEmpty
+                                    ? NetworkImage(agent.profilePic)
+                                    : null,
+                                child: agent.profilePic.isEmpty
+                                    ? Icon(Icons.business_center_rounded,
+                                        color: accentGold, size: 22)
+                                    : null,
+                              ),
+                            ),
                             const SizedBox(width: 10),
-                            _balanceChip('${agent.agencyStars}',
-                                Icons.stars_rounded, Colors.amber),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment:
+                                    CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                      agent.agentData?['agencyName'] ??
+                                          'وكالة ملكية',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13)),
+                                  Text('ID: ${agent.royalId}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          color: accentGold.withValues(
+                                              alpha: 0.7),
+                                          fontSize: 10)),
+                                ],
+                              ),
+                            ),
+                            PopupMenuButton<String>(
+                              icon: Icon(Icons.more_vert_rounded,
+                                  color: accentGold, size: 20),
+                              color: primaryDark,
+                              onSelected: (val) {
+                                if (val == 'points') {
+                                  _showChargeDialog(agent, 'points');
+                                }
+                                if (val == 'stars') {
+                                  _showChargeDialog(agent, 'stars');
+                                }
+                                if (val == 'edit') {
+                                  _showAddAgentDialog(agent);
+                                }
+                                if (val == 'delete') {
+                                  _removeAgent(
+                                      agent.uid,
+                                      agent.agentData?['agencyName'] ??
+                                          '');
+                                }
+                              },
+                              itemBuilder: (ctx) => [
+                                _popItem('points', 'تفعيل نقاط الوكالة',
+                                    Icons.circle, Colors.blue),
+                                _popItem('stars', 'تفعيل نجوم الوكالة',
+                                    Icons.stars_rounded, Colors.amber),
+                                _popItem('edit', 'تعديل البيانات',
+                                    Icons.edit, Colors.grey),
+                                _popItem('delete', 'إلغاء الوكالة',
+                                    Icons.delete_forever, Colors.red),
+                              ],
+                            ),
                           ],
                         ),
-                      ],
-                    ),
-                    trailing: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        PopupMenuButton<String>(
-                          icon:
-                              Icon(Icons.more_vert_rounded, color: accentGold),
-                          color: primaryDark,
-                          onSelected: (val) {
-                            if (val == 'points') _showChargeDialog(agent, 'points');
-                            if (val == 'stars') {
-                              _showChargeDialog(agent, 'stars');
-                            }
-                            if (val == 'edit') _showAddAgentDialog(agent);
-                            if (val == 'delete') {
-                              _removeAgent(agent.uid,
-                                  agent.agentData?['agencyName'] ?? '');
-                            }
-                          },
-                          itemBuilder: (ctx) => [
-                            _popItem('points', 'تفعيل نقاط الوكالة', Icons.circle,
-                                Colors.blue),
-                            _popItem('stars', 'تفعيل نجوم الوكالة',
-                                Icons.stars_rounded, Colors.amber),
-                            _popItem('edit', 'تعديل البيانات', Icons.edit,
-                                Colors.grey),
-                            _popItem('delete', 'إلغاء الوكالة',
-                                Icons.delete_forever, Colors.red),
-                          ],
+                      ),
+                      const Divider(height: 1, color: Colors.white10),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            children: [
+                              _balanceChip('${agent.agencyGems}',
+                                  Icons.circle, Colors.blue),
+                              const SizedBox(width: 10),
+                              _balanceChip('${agent.agencyStars}',
+                                  Icons.stars_rounded, Colors.amber),
+                            ],
+                          ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 );
               },

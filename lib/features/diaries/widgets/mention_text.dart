@@ -183,13 +183,15 @@ class _MentionTagTextState extends State<MentionTagText> {
       final cleaned = raw.replaceAll(RegExp(r'[.,!?:;،؛]+$'), '');
       final trailing = raw.substring(cleaned.length);
       final token = isTag ? cleaned.toLowerCase() : cleaned;
+      // عرض أسماء الإشارات بمسافات بدل _ (الشرطة السفلية ترميز تقني فقط)
+      final displayToken = isTag ? token : token.replaceAll('_', ' ');
 
       final recognizer = TapGestureRecognizer()
         ..onTap = () => isTag ? _onTag(token) : _onMention(token);
       _recognizers.add(recognizer);
 
       spans.add(TextSpan(
-        text: '${isTag ? '#' : '@'}$token',
+        text: '${isTag ? '#' : '@'}$displayToken',
         style: TextStyle(
           color: isTag ? widget.tagColor : widget.mentionColor,
           fontWeight: FontWeight.bold,

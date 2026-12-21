@@ -5,6 +5,7 @@ import '../services/ad_manager.dart';
 import '../services/firestore_service.dart';
 import '../services/vip_privilege_service.dart';
 import '../models/user_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class VipCenterPage extends StatefulWidget {
   const VipCenterPage({super.key});
@@ -168,7 +169,7 @@ class _VipCenterPageState extends State<VipCenterPage> {
 
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: StreamBuilder<UserModel>(
+      child: StableStreamBuilder<UserModel>(
           stream: userAuth != null
               ? _firestoreService.streamUserData(userAuth.uid)
               : null,

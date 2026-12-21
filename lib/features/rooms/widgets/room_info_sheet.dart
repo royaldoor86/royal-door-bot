@@ -10,6 +10,7 @@ import '../../../app_theme.dart';
 import '../../diaries/widgets/post_card.dart';
 import '../../../models/post_model.dart';
 import '../../../models/user_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class RoomInfoSheet extends StatefulWidget {
   final String roomId;
@@ -322,7 +323,7 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
               style: TextStyle(color: Colors.white38)));
     }
 
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('posts')
           .where('authorId', isEqualTo: widget.ownerId)
@@ -369,7 +370,7 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
                 style: TextStyle(color: Colors.white38, fontSize: 13))),
         Row(
           children: [
-            StreamBuilder<QuerySnapshot>(
+            StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('rooms')
                     .doc(widget.roomId)
@@ -496,7 +497,7 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
   }
 
   Widget _buildIdentityCard() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
         stream: _db.collection('rooms').doc(widget.roomId).snapshots(),
         builder: (context, snapshot) {
           final data = snapshot.data?.data() as Map<String, dynamic>? ?? {};
@@ -645,7 +646,7 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
       ]);
 
   Widget _buildLevelProgress() {
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
         stream: FirebaseFirestore.instance
             .collection('rooms')
             .doc(widget.roomId)
@@ -726,7 +727,7 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
   }
 
   Widget _buildMembersTab() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('rooms')
           .doc(widget.roomId)

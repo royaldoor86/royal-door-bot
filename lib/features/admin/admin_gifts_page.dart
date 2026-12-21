@@ -4,6 +4,12 @@ import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:video_compress/video_compress.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
+import 'package:royaldoor/services/effects/effects_admin_uploader.dart';
+import 'package:royaldoor/services/effects/effects_admin_service.dart';
+import 'package:royaldoor/services/effects/effects_manifest.dart';
 
 class AdminGiftsPage extends StatefulWidget {
   final String initialPlacement; // 'room' or 'chat'
@@ -23,6 +29,10 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
   String _currencyType = 'points';
   String _giftType = 'image'; // 'image', 'gif', 'video'
   String _thumbnailUrl = '';
+  File? _selectedMediaFile;
+  File? _selectedThumbnailFile;
+  String? _pendingEffectId;
+  int? _pendingEffectVersion;
 
   // الأقسام الجديدة
   final List<String> _categories = [
@@ -50,6 +60,11 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
     _currencyType = gift?['currencyType'] ?? 'points';
     _giftType = gift?['giftType'] ?? 'image';
     _selectedCategory = gift?['category'] ?? 'كلاسيكي';
+    _selectedMediaFile = null;
+    _selectedThumbnailFile = null;
+    _pendingEffectId = gift?['effectId']?.toString();
+    _pendingEffectVersion = int.tryParse(
+        '${gift?['effectVersion'] ?? gift?['version'] ?? ''}');
 
     showModalBottomSheet(
       context: context,
@@ -256,6 +271,8 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
         throw Exception('يجب اختيار فيديو بصيغة MP4 فقط');
       }
       final file = File(filePath);
+      _selectedMediaFile = file;
+      _selectedThumbnailFile = null;
       final ref = FirebaseStorage.instance
           .ref()
           .child("gifts/${DateTime.now().millisecondsSinceEpoch}");
@@ -278,6 +295,7 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
         );
         final thumbnailUrl = await thumbnailRef.getDownloadURL();
         setModalState(() => _thumbnailUrl = thumbnailUrl);
+        _selectedThumbnailFile = thumbnail;
       }
     } catch (e) {
       if (mounted) {
@@ -309,6 +327,70 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
       'isActive': true,
       'updatedAt': FieldValue.serverTimestamp(),
     };
+    final mediaFile = _selectedMediaFile;
+    if (mediaFile != null) {
+      try {
+        final isVideo = _giftType == 'video';
+        final effectId = _pendingEffectId ??
+            _editingGiftId ??
+            'gift_${DateTime.now().millisecondsSinceEpoch}';
+        final version =
+            _pendingEffectVersion == null ? 1 : _pendingEffectVersion! + 1;
+        final formats = <String, EffectFormatAsset>{};
+        final asset = await EffectsAdminUploader.instance.upload(
+          effectId: effectId,
+          version: version,
+          file: mediaFile,
+          formatKey:
+              isVideo ? 'hd' : (_giftType == 'gif' ? 'animated' : 'poster'),
+          mimeType: isVideo
+              ? 'video/mp4'
+              : (_giftType == 'gif' ? 'image/gif' : 'image/jpeg'),
+          isVideo: isVideo,
+          compress: _giftType != 'gif',
+        );
+        formats[isVideo ? 'hd' : 'poster'] = asset;
+        final thumbFile = _selectedThumbnailFile;
+        if (isVideo && thumbFile != null) {
+          final poster = await EffectsAdminUploader.instance.upload(
+            effectId: effectId,
+            version: version,
+            file: thumbFile,
+            formatKey: 'poster',
+            mimeType: 'image/jpeg',
+            isVideo: false,
+            compress: false,
+          );
+          formats['poster'] = poster;
+        }
+        await EffectsAdminUploader.instance.publish(
+          effectId: effectId,
+          version: version,
+          formats: formats,
+          kind: 'gift',
+          extra: {
+            'name': data['name'],
+            'price': data['price'],
+            'currencyType': _currencyType,
+            'giftType': _giftType,
+            'category': _selectedCategory,
+          },
+        );
+        data['effectId'] = effectId;
+        data['effectVersion'] = version;
+        if (isVideo) {
+          data['videoUrl'] = asset.downloadUrl;
+          data['imageUrl'] = _thumbnailUrl.isNotEmpty
+              ? _thumbnailUrl
+              : asset.downloadUrl;
+        } else {
+          data['imageUrl'] = asset.downloadUrl;
+          data['videoUrl'] = '';
+        }
+      } catch (e) {
+        debugPrint('Effects upload failed, fallback to legacy urls: $e');
+      }
+    }
     try {
       if (_editingGiftId == null) {
         await FirebaseFirestore.instance.collection('gifts').add(data);
@@ -329,6 +411,65 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
     }
   }
 
+  Future<void> _showEffectsStats() async {
+    try {
+      final stats = await EffectsAdminService.instance.fetchStats();
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            backgroundColor: const Color(0xFF16002B),
+            title: const Text('إحصائيات المؤثرات',
+                style: TextStyle(color: Colors.white)),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: stats.isEmpty
+                  ? const Text('لا توجد مؤثرات منشورة',
+                      style: TextStyle(color: Colors.white54))
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: stats.length,
+                      separatorBuilder: (_, __) =>
+                          const Divider(color: Colors.white10),
+                      itemBuilder: (_, i) {
+                        final s = stats[i];
+                        final mb = s.sizeBytes / (1024 * 1024);
+                        return ListTile(
+                          dense: true,
+                          title: Text(s.effectId,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 13)),
+                          subtitle: Text(
+                              '${s.kind} • v${s.version} • ${mb.toStringAsFixed(2)} MB',
+                              style: const TextStyle(
+                                  color: Colors.white54, fontSize: 11)),
+                          trailing: Text(
+                              'D${s.downloads} P${s.plays} F${s.failures}',
+                              style: const TextStyle(
+                                  color: Colors.amber, fontSize: 11)),
+                        );
+                      },
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إغلاق'),
+              )
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('خطأ: $e')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     String title = widget.initialPlacement == 'room'
@@ -344,6 +485,13 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
           title:
               Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
           centerTitle: true,
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.insights),
+              tooltip: 'إحصائيات المؤثرات',
+              onPressed: _showEffectsStats,
+            ),
+          ],
         ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _openGiftForm(),
@@ -353,7 +501,7 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
               style:
                   TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
         ),
-        body: StreamBuilder<QuerySnapshot>(
+        body: StableStreamBuilder<QuerySnapshot>(
           stream: FirebaseFirestore.instance
               .collection('gifts')
               .orderBy('updatedAt', descending: true)
@@ -381,7 +529,9 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
                       style: TextStyle(color: Colors.white54)));
             }
 
-            return ListView.builder(
+            return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.8, spacing: 12),
               padding: const EdgeInsets.all(16),
               itemCount: docs.length,
               itemBuilder: (context, index) {
@@ -399,7 +549,6 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
   Widget _buildGiftItem(String id, Map<String, dynamic> data) {
     final bool isVideo = data['giftType'] == 'video';
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.05),
           borderRadius: BorderRadius.circular(15),
@@ -407,51 +556,76 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(15),
-        child: ListTile(
-          leading: Container(
-              width: 50,
-              height: 50,
-              decoration: BoxDecoration(
-                  color: Colors.black26,
-                  borderRadius: BorderRadius.circular(10)),
-              child: isVideo
-                  ? const Icon(Icons.videocam, color: Colors.amber)
-                  : Image.network(data['imageUrl'],
-                      fit: BoxFit.contain,
-                      errorBuilder: (c, e, s) =>
-                          const Icon(Icons.broken_image))),
-          title: Text(data['name'] ?? 'هدية',
-              style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.bold)),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                Text("${data['price']} ",
-                    style: const TextStyle(color: Colors.amber, fontSize: 12)),
-                Icon(
-                    data['currencyType'] == 'points'
-                        ? Icons.circle
-                        : Icons.stars,
-                    size: 10,
-                    color: Colors.amber)
-              ]),
-              Text("القسم: ${data['category'] ?? 'غير مصنف'}",
-                  style: const TextStyle(color: Colors.white38, fontSize: 10)),
-            ],
-          ),
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            IconButton(
-                icon: const Icon(Icons.edit, color: Colors.white70, size: 20),
-                onPressed: () => _openGiftForm(gift: data, id: id)),
-            IconButton(
-                icon: const Icon(Icons.delete_forever,
-                    color: Colors.redAccent, size: 20),
-                onPressed: () => FirebaseFirestore.instance
-                    .collection('gifts')
-                    .doc(id)
-                    .delete())
-          ]),
+        child: Column(
+          children: [
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                margin: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                    color: Colors.black26,
+                    borderRadius: BorderRadius.circular(10)),
+                child: isVideo
+                    ? const Icon(Icons.videocam,
+                        color: Colors.amber, size: 40)
+                    : SmartNetworkImage(data['imageUrl'],
+                        fit: BoxFit.contain,
+                        errorBuilder: (c, e, s) => const Icon(
+                            Icons.broken_image, color: Colors.white38)),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(data['name'] ?? 'هدية',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold)),
+                        Row(children: [
+                          Text("${data['price']} ",
+                              style: const TextStyle(
+                                  color: Colors.amber, fontSize: 11)),
+                          Icon(
+                              data['currencyType'] == 'points'
+                                  ? Icons.circle
+                                  : Icons.stars,
+                              size: 10,
+                              color: Colors.amber)
+                        ]),
+                        Text("القسم: ${data['category'] ?? 'غير مصنف'}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white38, fontSize: 9)),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.edit,
+                          color: Colors.white70, size: 18),
+                      onPressed: () => _openGiftForm(gift: data, id: id)),
+                  IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.delete_forever,
+                          color: Colors.redAccent, size: 18),
+                      onPressed: () => FirebaseFirestore.instance
+                          .collection('gifts')
+                          .doc(id)
+                          .delete()),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
         ),
       ),
     );

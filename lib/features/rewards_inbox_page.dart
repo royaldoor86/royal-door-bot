@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 import 'dart:ui' as ui;
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class RewardsInboxPage extends StatelessWidget {
   const RewardsInboxPage({super.key});
@@ -46,7 +47,7 @@ class RewardsInboxPage extends StatelessWidget {
         ),
         body: userId == null 
           ? const Center(child: Text("يجب تسجيل الدخول", style: TextStyle(color: Colors.white)))
-            : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            : StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: FirebaseFirestore.instance
                   .collection('notifications')
                 .doc(userId)

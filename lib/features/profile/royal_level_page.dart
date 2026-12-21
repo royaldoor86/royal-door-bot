@@ -4,6 +4,7 @@ import '../../services/firestore_service.dart';
 import '../../models/user_model.dart';
 import '../../app_theme.dart';
 import '../support_center_page.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class RoyalLevelPage extends StatefulWidget {
   const RoyalLevelPage({super.key});
@@ -330,7 +331,7 @@ class _RoyalLevelPageState extends State<RoyalLevelPage>
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<UserModel>(
+    return StableStreamBuilder<UserModel>(
         stream: _firestoreService.streamUserData(_currentUserId),
         builder: (context, snapshot) {
           if (!snapshot.hasData) {

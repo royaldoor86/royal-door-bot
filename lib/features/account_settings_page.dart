@@ -9,6 +9,7 @@ import '../app_theme.dart';
 import '../theme/design_tokens.dart';
 import '../theme/reusable_widgets.dart';
 import '../services/firestore_service.dart';
+import '../services/content_visibility_service.dart';
 import '../services/localization_service.dart';
 import '../models/user_model.dart';
 import 'edit_profile_page.dart';
@@ -29,6 +30,9 @@ import 'usage_statistics_page.dart';
 import 'social_accounts_page.dart';
 import 'advanced_settings_page.dart';
 import '../main.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import '../services/effects/effects_cache_service.dart';
+import '../services/effects/effects_settings_service.dart';
 
 class AccountSettingsPage extends StatefulWidget {
   const AccountSettingsPage({super.key});
@@ -40,6 +44,8 @@ class AccountSettingsPage extends StatefulWidget {
 class _AccountSettingsPageState extends State<AccountSettingsPage> {
   // bool _isDataSaverEnabled = false; // Removed unused field
   String _cacheSize = "0.0 MB";
+  String _effectsCacheSize = "0.0 MB";
+  EffectsSettings _effectsSettings = const EffectsSettings();
   final FirestoreService _firestoreService = FirestoreService();
   BannerAd? _bannerAd;
   bool _isAdLoaded = false;
@@ -56,6 +62,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
     super.initState();
     _loadSettings();
     _getCacheSize();
+    _loadEffectsSettings();
     _loadBannerAd();
   }
 
@@ -81,6 +88,36 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
     // setState(() {
     //   _isDataSaverEnabled = prefs.getBool('data_saver_enabled') ?? false;
     // });
+  }
+
+  Future<void> _loadEffectsSettings() async {
+    await EffectsSettingsService.instance.load();
+    final stats = await EffectsCacheService.instance.stats();
+    setState(() {
+      _effectsSettings = EffectsSettingsService.instance.settings;
+      _effectsCacheSize =
+          "${(stats.totalBytes / (1024 * 1024)).toStringAsFixed(2)} MB";
+    });
+  }
+
+  Future<void> _updateEffectsSettings({
+    bool? preloadOnWifi,
+    bool? preloadOnMobile,
+    bool? allowOnDemandMobile,
+    bool? preferLowData,
+  }) async {
+    await EffectsSettingsService.instance.update(
+      preloadOnWifi: preloadOnWifi,
+      preloadOnMobile: preloadOnMobile,
+      allowOnDemandMobile: allowOnDemandMobile,
+      preferLowData: preferLowData,
+    );
+    setState(() => _effectsSettings = EffectsSettingsService.instance.settings);
+  }
+
+  Future<void> _handleClearEffectsCache() async {
+    await EffectsCacheService.instance.clearAll();
+    await _loadEffectsSettings();
   }
 
   /* // Removed unused method
@@ -183,7 +220,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
           iconTheme: const IconThemeData(color: Colors.white),
         ),
         body: AppTheme.background(
-          child: StreamBuilder<UserModel>(
+          child: StableStreamBuilder<UserModel>(
               stream: user != null
                   ? _firestoreService.streamUserData(user.uid)
                   : null,
@@ -298,6 +335,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                             .collection('users')
                             .doc(userData.uid)
                             .update({'isPrivate': val});
+                        ContentVisibilityService.instance.invalidate();
                       },
                     ),
                     _buildSettingCard(
@@ -343,6 +381,39 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                           style: const TextStyle(
                               color: Colors.white38, fontSize: 12)),
                       onTap: _handleClearCache,
+                    ),
+                    _buildSectionTitle('ذاكرة المؤثرات'),
+                    _buildSwitchCard(
+                      icon: Icons.wifi_outlined,
+                      title: 'تحميل مسبق على Wi-Fi',
+                      value: _effectsSettings.preloadOnWifi,
+                      onChanged: (v) => _updateEffectsSettings(preloadOnWifi: v),
+                    ),
+                    _buildSwitchCard(
+                      icon: Icons.network_cell_outlined,
+                      title: 'تحميل مسبق على بيانات الجوال',
+                      value: _effectsSettings.preloadOnMobile,
+                      onChanged: (v) => _updateEffectsSettings(preloadOnMobile: v),
+                    ),
+                    _buildSwitchCard(
+                      icon: Icons.download_outlined,
+                      title: 'السماح بالتحميل عند الطلب على الجوال',
+                      value: _effectsSettings.allowOnDemandMobile,
+                      onChanged: (v) => _updateEffectsSettings(allowOnDemandMobile: v),
+                    ),
+                    _buildSwitchCard(
+                      icon: Icons.data_saver_on_outlined,
+                      title: 'تفضيل توفير البيانات',
+                      value: _effectsSettings.preferLowData,
+                      onChanged: (v) => _updateEffectsSettings(preferLowData: v),
+                    ),
+                    _buildSettingCard(
+                      icon: Icons.cleaning_services_outlined,
+                      title: 'مسح ذاكرة المؤثرات',
+                      trailing: Text(_effectsCacheSize,
+                          style: const TextStyle(
+                              color: Colors.white38, fontSize: 12)),
+                      onTap: _handleClearEffectsCache,
                     ),
                     _buildSectionTitle(trans.get('language')),
                     _buildSettingCard(

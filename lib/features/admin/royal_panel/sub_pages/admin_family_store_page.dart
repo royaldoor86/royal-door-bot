@@ -4,6 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import '../../../../services/storage_service.dart';
 import '../../../../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminFamilyStorePage extends StatefulWidget {
   final String? initialType;
@@ -611,7 +613,7 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
 
               // Items List
               Expanded(
-                child: StreamBuilder<QuerySnapshot>(
+                child: StableStreamBuilder<QuerySnapshot>(
                   stream: widget.initialType != null
                       ? _db
                           .collection('family_store_items')
@@ -638,8 +640,10 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
                       );
                     }
 
-                    return ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                    return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.0, spacing: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       itemCount: items.length,
                       itemBuilder: (context, index) {
                         final item =
@@ -649,64 +653,67 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
                         final int? salePrice = item['saleCost'];
 
                         return AppTheme.glassContainer(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.all(12),
-                          child: Row(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
                             children: [
                               CircleAvatar(
-                                radius: 24,
+                                radius: 22,
                                 backgroundColor: Colors.white10,
-                                backgroundImage: item['imageUrl'] != null &&
-                                        item['imageUrl'].isNotEmpty
-                                    ? NetworkImage(item['imageUrl'])
-                                    : null,
+                                backgroundImage:
+                                    item['imageUrl'] != null &&
+                                            item['imageUrl'].isNotEmpty
+                                        ? NetworkImage(item['imageUrl'])
+                                        : null,
                                 child: (item['imageUrl'] == null ||
                                         item['imageUrl'].isEmpty)
                                     ? const Icon(Icons.stars,
                                         color: Colors.amber, size: 20)
                                     : null,
                               ),
-                              const SizedBox(width: 12),
+                              const SizedBox(height: 6),
                               Expanded(
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.center,
                                   children: [
                                     Text(item['name'] ?? '',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                             color: Colors.white,
                                             fontWeight: FontWeight.bold,
-                                            fontSize: 13),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis),
+                                            fontSize: 12)),
                                     const SizedBox(height: 2),
                                     Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
                                         if (salePrice != null) ...[
                                           Text('${item['cost']}',
                                               style: const TextStyle(
                                                   color: Colors.white38,
-                                                  fontSize: 10,
+                                                  fontSize: 9,
                                                   decoration: TextDecoration
                                                       .lineThrough)),
-                                          const SizedBox(width: 5),
+                                          const SizedBox(width: 4),
                                           Text('$salePrice',
                                               style: const TextStyle(
                                                   color: Colors.cyanAccent,
                                                   fontWeight: FontWeight.bold,
-                                                  fontSize: 11)),
+                                                  fontSize: 10)),
                                         ] else
                                           Text('${item['cost']}',
                                               style: const TextStyle(
                                                   color: Colors.amber,
                                                   fontWeight: FontWeight.bold,
-                                                  fontSize: 11)),
-                                        const SizedBox(width: 4),
+                                                  fontSize: 10)),
+                                        const SizedBox(width: 3),
                                         Icon(
-                                            item['currency'] == 'family_points'
+                                            item['currency'] ==
+                                                    'family_points'
                                                 ? Icons.circle
                                                 : Icons.stars,
-                                            size: 10,
+                                            size: 9,
                                             color: item['currency'] ==
                                                     'family_points'
                                                 ? Colors.cyan
@@ -718,18 +725,24 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
                                   ],
                                 ),
                               ),
-                              Switch(
-                                value: isActive,
-                                onChanged: (value) =>
-                                    _toggleItemStatus(itemId, isActive),
-                                activeTrackColor:
-                                    Colors.green.withValues(alpha: 0.4),
-                                activeThumbColor: Colors.green,
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline,
-                                    color: Colors.redAccent, size: 20),
-                                onPressed: () => _deleteItem(itemId),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Switch(
+                                    value: isActive,
+                                    onChanged: (value) => _toggleItemStatus(
+                                        itemId, isActive),
+                                    activeTrackColor: Colors.green
+                                        .withValues(alpha: 0.4),
+                                    activeThumbColor: Colors.green,
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.delete_outline,
+                                        color: Colors.redAccent, size: 18),
+                                    onPressed: () => _deleteItem(itemId),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

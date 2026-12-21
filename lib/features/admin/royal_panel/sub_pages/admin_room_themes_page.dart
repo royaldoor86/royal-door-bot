@@ -4,6 +4,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:file_picker/file_picker.dart';
 import 'dart:io';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminRoomThemesPage extends StatefulWidget {
   const AdminRoomThemesPage({super.key});
@@ -192,7 +195,7 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
                       color: Colors.white10,
                       child: imageUrl == null
                           ? const Center(child: Text('اختيار صورة ثابتة أو GIF متحرك', style: TextStyle(color: Color(0xFFC5A059))))
-                          : Image.network(imageUrl!, fit: BoxFit.cover),
+                          : SmartNetworkImage(imageUrl!, fit: BoxFit.cover),
                     ),
                   ),
                 ],
@@ -370,7 +373,7 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
               child: _imageUrl != null
                   ? ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: Image.network(_imageUrl!, fit: BoxFit.cover),
+                      child: SmartNetworkImage(_imageUrl!, fit: BoxFit.cover),
                     )
                   : const Center(
                       child: Column(
@@ -412,7 +415,7 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
   }
 
   Widget _buildThemesList() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db.collection('room_themes').orderBy('createdAt', descending: true).snapshots(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -428,7 +431,9 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
           );
         }
 
-        return ListView.builder(
+        return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.85, spacing: 10),
           padding: const EdgeInsets.all(16),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -444,92 +449,83 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
 
             return Card(
               color: const Color(0xFF042F2C),
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  children: [
-                    Stack(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  Expanded(
+                    child: Stack(
+                      fit: StackFit.expand,
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.network(
-                            imageUrl,
-                            width: 80,
-                            height: 80,
-                            fit: BoxFit.cover,
-                            errorBuilder: (c, e, s) => Container(
-                              width: 80,
-                              height: 80,
-                              color: Colors.white10,
-                              child: const Icon(Icons.image, color: Colors.white24),
-                            ),
+                        SmartNetworkImage(
+                          imageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (c, e, s) => Container(
+                            color: Colors.white10,
+                            child: const Icon(Icons.image,
+                                color: Colors.white24),
                           ),
                         ),
                         if (isAnimated)
                           const Positioned(
-                            right: 4,
-                            bottom: 4,
-                            child: Icon(Icons.gif_box, color: Colors.amber, size: 20),
+                            right: 6,
+                            bottom: 6,
+                            child: Icon(Icons.gif_box,
+                                color: Colors.amber, size: 20),
                           ),
                       ],
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              name,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Flexible(
-                            child: Row(
-                              children: [
-                                Icon(
-                                  currencyType == 'points' ? Icons.circle : Icons.stars_rounded,
-                                  color: currencyType == 'points' ? Colors.cyan : Colors.amber,
-                                  size: 16,
-                                ),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    '$price ${currencyType == 'points' ? 'نقاط' : 'نجوم'}',
-                                    style: const TextStyle(color: Color(0xFFC5A059)),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 6),
+                    child: Row(
                       children: [
-                        IconButton(
-                          icon: const Icon(Icons.edit, color: Colors.blue),
-                          onPressed: () => _editTheme(docs[index].id, data),
+                        Expanded(
+                          child: Text(
+                            name,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Icon(
+                          currencyType == 'points'
+                              ? Icons.circle
+                              : Icons.stars_rounded,
+                          color: currencyType == 'points'
+                              ? Colors.cyan
+                              : Colors.amber,
+                          size: 13,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          '$price',
+                          style: const TextStyle(
+                              color: Color(0xFFC5A059), fontSize: 11),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.delete, color: Colors.red),
-                          onPressed: () => _deleteTheme(docs[index].id),
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.edit,
+                              color: Colors.blue, size: 16),
+                          onPressed: () =>
+                              _editTheme(docs[index].id, data),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.delete,
+                              color: Colors.red, size: 16),
+                          onPressed: () =>
+                              _deleteTheme(docs[index].id),
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             );
           },

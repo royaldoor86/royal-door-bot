@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyArchivePage extends StatefulWidget {
   final String familyId;
@@ -148,7 +149,7 @@ class _FamilyArchivePageState extends State<FamilyArchivePage> {
             ],
           ),
           const SizedBox(height: 15),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('family_wars')
                 .where('familyId', isEqualTo: widget.familyId)
@@ -202,7 +203,7 @@ class _FamilyArchivePageState extends State<FamilyArchivePage> {
             ],
           ),
           const SizedBox(height: 15),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('family_events')
                 .where('familyId', isEqualTo: widget.familyId)
@@ -256,7 +257,7 @@ class _FamilyArchivePageState extends State<FamilyArchivePage> {
             ],
           ),
           const SizedBox(height: 15),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('family_votes')
                 .where('familyId', isEqualTo: widget.familyId)
@@ -310,7 +311,7 @@ class _FamilyArchivePageState extends State<FamilyArchivePage> {
             ],
           ),
           const SizedBox(height: 15),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('family_tasks_config')
                 .where('familyId', isEqualTo: widget.familyId)

@@ -5,6 +5,7 @@ import '../../../models/story_model.dart';
 import '../../../services/privacy_service.dart';
 import '../../../widgets/royal_frame_widget.dart';
 import '../../../app_theme.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class StoryCard extends StatelessWidget {
   final List<StoryModel> group;
@@ -140,14 +141,14 @@ class StoryCard extends StatelessWidget {
                 ),
                 child: Builder(builder: (context) {
                   final Widget avatar = (first.userPic.isNotEmpty && Uri.tryParse(first.userPic)?.host.isNotEmpty == true)
-                    ? CachedNetworkImage(
+                    ? SmartCachedImage(
                         imageUrl: first.userPic,
                         fit: BoxFit.cover,
                         placeholder: (context, url) => Container(color: Colors.white10),
                         errorWidget: (context, url, error) => const Icon(Icons.person, color: Colors.white24),
                       )
                     : (first.imageUrl != null && first.imageUrl!.isNotEmpty && Uri.tryParse(first.imageUrl!)?.host.isNotEmpty == true)
-                      ? CachedNetworkImage(
+                      ? SmartCachedImage(
                           imageUrl: first.imageUrl!,
                           fit: BoxFit.cover,
                           placeholder: (context, url) => Container(color: Colors.white10),
@@ -157,7 +158,7 @@ class StoryCard extends StatelessWidget {
                   if (frameUrl != null && frameUrl!.isNotEmpty) {
                     return RoyalFrameWidget(
                       frameUrl: frameUrl,
-                      size: 62,
+                      size: 80,
                       child: avatar,
                     );
                   }

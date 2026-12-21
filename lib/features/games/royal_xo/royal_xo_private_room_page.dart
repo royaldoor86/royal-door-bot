@@ -16,6 +16,7 @@ import '../royal_quest/providers/game_provider.dart';
 import 'royal_xo_provider.dart';
 import 'royal_xo_game.dart';
 import 'royal_xo_screen.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class RoyalXoPrivateRoomPage extends StatefulWidget {
   final String currency;
@@ -288,7 +289,7 @@ class _RoyalXoPrivateRoomPageState extends State<RoyalXoPrivateRoomPage> {
             const Text('دعوة الأصدقاء للمبارزة', style: TextStyle(color: AppTheme.goldLight, fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 10),
             Expanded(
-              child: StreamBuilder<List<UserModel>>(
+              child: StableStreamBuilder<List<UserModel>>(
                 stream: _firestoreService.streamFriends(_auth.currentUser?.uid ?? ''),
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {

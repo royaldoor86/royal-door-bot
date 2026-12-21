@@ -3,6 +3,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/family_store_item_model.dart';
 import '../theme/app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class InventoryPage extends StatefulWidget {
   const InventoryPage({super.key});
@@ -36,7 +38,7 @@ class _InventoryPageState extends State<InventoryPage> {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [Color(0xFF3D0B16), Color(0xFF1A050E)])),
-        child: StreamBuilder<DocumentSnapshot>(
+        child: StableStreamBuilder<DocumentSnapshot>(
           stream:
               _db.collection('users').doc(_auth.currentUser?.uid).snapshots(),
           builder: (context, snapshot) {
@@ -154,7 +156,7 @@ class _InventoryPageState extends State<InventoryPage> {
     // عرض الصورة/فيديو/GIF بشكل أكبر
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: Image.network(
+      child: SmartNetworkImage(
         item.imageUrl,
         width: 40,
         height: 40,

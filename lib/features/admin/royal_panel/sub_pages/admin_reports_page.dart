@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../services/notifications_service.dart';
 import 'package:intl/intl.dart' hide TextDirection;
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminReportsPage extends StatefulWidget {
   const AdminReportsPage({super.key});
@@ -36,7 +38,7 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
             Expanded(
               child: _filterType == 'المحظورون'
                   ? _buildBannedUsersList()
-                  : StreamBuilder<QuerySnapshot>(
+                  : StableStreamBuilder<QuerySnapshot>(
                       stream: _db
                           .collection('reports')
                           .orderBy('createdAt', descending: true)
@@ -56,7 +58,9 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
                               .toList();
                         }
                         if (docs.isEmpty) return _buildEmptyState();
-                        return ListView.builder(
+                        return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.15, spacing: 10),
                           padding: const EdgeInsets.all(16),
                           itemCount: docs.length,
                           itemBuilder: (context, index) {
@@ -75,14 +79,14 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
   }
 
   Widget _buildQuickStats() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('reports')
           .where('status', isEqualTo: 'new')
           .snapshots(),
       builder: (context, snapshot) {
         int newReports = snapshot.data?.docs.length ?? 0;
-        return StreamBuilder<QuerySnapshot>(
+        return StableStreamBuilder<QuerySnapshot>(
           stream: _db
               .collection('users')
               .where('isBanned', isEqualTo: true)
@@ -163,11 +167,10 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
         : (status == 'pending' ? 'قيد المراجعة 🟡' : 'مكتمل 🟢');
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 15),
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(25),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: statusColor.withValues(alpha: 0.2)),
       ),
       child: Column(
@@ -178,77 +181,122 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
             children: [
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                     color: statusColor.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8)),
                 child: Text(statusText,
                     style: TextStyle(
                         color: statusColor,
-                        fontSize: 10,
+                        fontSize: 9,
                         fontWeight: FontWeight.bold)),
               ),
-              if (data['createdAt'] != null)
-                Text(
-                    DateFormat('HH:mm | yyyy/MM/dd')
-                        .format((data['createdAt'] as Timestamp).toDate()),
-                    style:
-                        const TextStyle(color: Colors.white24, fontSize: 10)),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.delete_outline,
+                    color: Colors.white24, size: 16),
+                onPressed: () =>
+                    _db.collection('reports').doc(docId).delete(),
+              ),
             ],
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: CircleAvatar(
-                backgroundColor: accentGold.withValues(alpha: 0.1),
-                child: Icon(_getIconForType(data['type']), color: accentGold)),
-            title: Text(
-                'البلاغ عن ${data['type'] ?? 'هدف'}: ${data['targetName']}',
-                style: const TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.bold)),
-            subtitle: Text('المبلّغ: ${data['reporterName']}',
-                style: const TextStyle(color: Colors.white38, fontSize: 11)),
-            trailing: IconButton(
-                icon: const Icon(Icons.delete_outline, color: Colors.white24),
-                onPressed: () => _db.collection('reports').doc(docId).delete()),
-          ),
-          const Divider(color: Colors.white10),
-          Text('📌 السبب: ${data['reason']}',
-              style: const TextStyle(color: Colors.white70, fontSize: 13)),
-          if (data['description'] != null) ...[
-            const SizedBox(height: 5),
-            Text('📝 الوصف: ${data['description']}',
-                style: const TextStyle(color: Colors.white38, fontSize: 11)),
-          ],
-          const SizedBox(height: 15),
           Row(
             children: [
-              _buildActionBtn('حظر', Icons.block, royalRed,
-                  () async {
-                    await _markReportStatus(docId, 'pending');
-                    await _banUser(data['targetId'], data['targetName']);
-                    await _markReportStatus(docId, 'resolved');
-                  }),
+              CircleAvatar(
+                  radius: 14,
+                  backgroundColor: accentGold.withValues(alpha: 0.1),
+                  child: Icon(_getIconForType(data['type']),
+                      color: accentGold, size: 16)),
               const SizedBox(width: 8),
-              _buildActionBtn('كتم', Icons.mic_off, Colors.orange,
+              Expanded(
+                child: Text(
+                    'البلاغ عن ${data['type'] ?? 'هدف'}: ${data['targetName']}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 11)),
+              ),
+            ],
+          ),
+          Text('المبلّغ: ${data['reporterName']}',
+              style: const TextStyle(color: Colors.white38, fontSize: 10)),
+          const SizedBox(height: 4),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('📌 ${data['reason']}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white70, fontSize: 10)),
+                  if (data['description'] != null)
+                    Text('📝 ${data['description']}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white38, fontSize: 9)),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              _buildCompactActionBtn('حظر', Icons.block, royalRed,
                   () async {
-                    await _markReportStatus(docId, 'resolved');
-                    await _muteUser(data['targetId'], data['targetName']);
-                  }),
-              const SizedBox(width: 8),
-              _buildActionBtn('تحذير', Icons.warning_amber, Colors.blue,
+                await _markReportStatus(docId, 'pending');
+                await _banUser(data['targetId'], data['targetName']);
+                await _markReportStatus(docId, 'resolved');
+              }),
+              _buildCompactActionBtn('كتم', Icons.mic_off, Colors.orange,
                   () async {
-                    await _markReportStatus(docId, 'resolved');
-                    await _warnUser(data['targetId'], data['targetName']);
-                  }),
-              const SizedBox(width: 8),
-              _buildActionBtn('تجاهل', Icons.done_all, Colors.white24,
+                await _markReportStatus(docId, 'resolved');
+                await _muteUser(data['targetId'], data['targetName']);
+              }),
+              _buildCompactActionBtn('تحذير', Icons.warning_amber, Colors.blue,
                   () async {
-                    await _markReportStatus(docId, 'resolved');
-                    await _ignoreReport(docId, data['reporterId']);
-                  }),
+                await _markReportStatus(docId, 'resolved');
+                await _warnUser(data['targetId'], data['targetName']);
+              }),
+              _buildCompactActionBtn('تجاهل', Icons.done_all, Colors.white24,
+                  () async {
+                await _markReportStatus(docId, 'resolved');
+                await _ignoreReport(docId, data['reporterId']);
+              }),
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildCompactActionBtn(
+      String label, IconData icon, Color color, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: color.withValues(alpha: 0.2))),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 12),
+            const SizedBox(width: 3),
+            Text(label,
+                style: TextStyle(
+                    color: color, fontSize: 9, fontWeight: FontWeight.bold)),
+          ],
+        ),
       ),
     );
   }
@@ -380,7 +428,7 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
   }
 
   Widget _buildBannedUsersList() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('users')
           .where('isBanned', isEqualTo: true)
@@ -405,7 +453,9 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
             ),
           );
         }
-        return ListView.builder(
+        return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.0, spacing: 10),
           padding: const EdgeInsets.all(16),
           itemCount: docs.length,
           itemBuilder: (context, index) {
@@ -419,11 +469,10 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
 
   Widget _buildBannedUserCard(String docId, Map<String, dynamic> data) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 15),
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(25),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colors.orange.withValues(alpha: 0.2)),
       ),
       child: Column(
@@ -434,51 +483,66 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
             children: [
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                     color: Colors.orange.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8)),
                 child: const Text('محظور 🚫',
                     style: TextStyle(
                         color: Colors.orange,
-                        fontSize: 10,
+                        fontSize: 9,
                         fontWeight: FontWeight.bold)),
               ),
-              if (data['createdAt'] != null)
-                Text(
-                    DateFormat('HH:mm | yyyy/MM/dd')
-                        .format((data['createdAt'] as Timestamp).toDate()),
-                    style:
-                        const TextStyle(color: Colors.white24, fontSize: 10)),
             ],
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: CircleAvatar(
-                backgroundColor: accentGold.withValues(alpha: 0.1),
-                child: Icon(Icons.person, color: accentGold)),
-            title: Text(data['name'] ?? 'مستخدم',
-                style: const TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.bold)),
-            subtitle: Text('الآيدي: ${data['royalId'] ?? docId}',
-                style: const TextStyle(color: Colors.white38, fontSize: 11)),
-          ),
-          const Divider(color: Colors.white10),
-          if (data['email'] != null)
-            Text('📧 البريد: ${data['email']}',
-                style: const TextStyle(color: Colors.white70, fontSize: 13)),
-          if (data['phoneNumber'] != null) ...[
-            const SizedBox(height: 5),
-            Text('📱 الهاتف: ${data['phoneNumber']}',
-                style: const TextStyle(color: Colors.white38, fontSize: 11)),
-          ],
-          const SizedBox(height: 15),
+          const SizedBox(height: 8),
           Row(
             children: [
-              _buildActionBtn('فك الحظر', Icons.lock_open, Colors.green,
-                  () => _unbanUser(docId, data['name'] ?? 'مستخدم')),
+              CircleAvatar(
+                  radius: 16,
+                  backgroundColor: accentGold.withValues(alpha: 0.1),
+                  child: Icon(Icons.person,
+                      color: accentGold, size: 18)),
               const SizedBox(width: 8),
-              _buildActionBtn('حذف الحساب', Icons.delete_forever, Colors.red,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(data['name'] ?? 'مستخدم',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12)),
+                    Text('الآيدي: ${data['royalId'] ?? docId}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white38, fontSize: 9)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const Spacer(),
+          if (data['email'] != null)
+            Text('📧 ${data['email']}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white70, fontSize: 10)),
+          if (data['phoneNumber'] != null)
+            Text('📱 ${data['phoneNumber']}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white38, fontSize: 9)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _buildCompactActionBtn('فك الحظر', Icons.lock_open, Colors.green,
+                  () => _unbanUser(docId, data['name'] ?? 'مستخدم')),
+              const SizedBox(width: 4),
+              _buildCompactActionBtn('حذف', Icons.delete_forever, Colors.red,
                   () => _deleteUser(docId, data['name'] ?? 'مستخدم')),
             ],
           ),

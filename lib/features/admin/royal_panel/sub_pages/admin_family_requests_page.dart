@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminFamilyRequestsPage extends StatefulWidget {
   const AdminFamilyRequestsPage({super.key});
@@ -63,7 +65,7 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
 
   // --- التبويب الأول: طلبات التأسيس ---
   Widget _buildRequestsTab() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('family_requests')
           .where('status', isEqualTo: 'pending')
@@ -78,7 +80,9 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
               child: Text('لا توجد طلبات جديدة حالياً',
                   style: TextStyle(color: Colors.white24)));
         }
-        return ListView.builder(
+        return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.05, spacing: 10),
           padding: const EdgeInsets.all(16),
           itemCount: docs.length,
           itemBuilder: (context, index) {
@@ -92,52 +96,65 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
 
   Widget _buildRequestCard(String docId, Map<String, dynamic> data) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 15),
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.03),
-          borderRadius: BorderRadius.circular(25),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(color: accentGold.withValues(alpha: 0.1))),
       child: Column(
         children: [
-          ListTile(
-            leading: CircleAvatar(
-              radius: 30,
-              backgroundImage: (data['logoUrl'] != null &&
-                      data['logoUrl'].toString().isNotEmpty)
-                  ? NetworkImage(data['logoUrl'])
-                  : null,
-              child: (data['logoUrl'] ?? '').isEmpty
-                  ? const Icon(Icons.shield, color: Colors.white24)
-                  : null,
-            ),
-            title: Text(data['name'] ?? '',
-                style: const TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.bold)),
-            subtitle: Text(data['slogan'] ?? '',
-                style: TextStyle(color: accentGold.withValues(alpha: 0.5))),
+          CircleAvatar(
+            radius: 22,
+            backgroundImage: (data['logoUrl'] != null &&
+                    data['logoUrl'].toString().isNotEmpty)
+                ? NetworkImage(data['logoUrl'])
+                : null,
+            child: (data['logoUrl'] ?? '').isEmpty
+                ? const Icon(Icons.shield, color: Colors.white24)
+                : null,
           ),
-          const Divider(color: Colors.white10),
-          Padding(
-              padding: const EdgeInsets.all(10.0),
-              child: Text(data['description'] ?? '',
-                  style: const TextStyle(color: Colors.white70, fontSize: 13))),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          Text(data['name'] ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.bold)),
+          Text(data['slogan'] ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: accentGold.withValues(alpha: 0.5))),
+          const SizedBox(height: 4),
+          Expanded(
+            child: Text(data['description'] ?? '',
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(color: Colors.white70, fontSize: 11)),
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
                   child: ElevatedButton(
                       onPressed: () => _approveRequest(docId, data),
                       style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.green),
-                      child: const Text('موافقة وتأسيس'))),
-              const SizedBox(width: 12),
+                          backgroundColor: Colors.green,
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                      child: const Text('موافقة',
+                          style: TextStyle(fontSize: 11)))),
+              const SizedBox(width: 8),
               Expanded(
                   child: ElevatedButton(
                       onPressed: () => _rejectRequest(docId),
                       style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.redAccent),
-                      child: const Text('رفض الطلب'))),
+                          backgroundColor: Colors.redAccent,
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                      child: const Text('رفض',
+                          style: TextStyle(fontSize: 11)))),
             ],
           ),
         ],
@@ -207,7 +224,7 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
           ),
         ),
         Expanded(
-          child: StreamBuilder<QuerySnapshot>(
+          child: StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('family_tasks_config')
                 .orderBy('createdAt', descending: true)
@@ -222,7 +239,9 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
                     child: Text('لا توجد مهام عائلية حالياً',
                         style: TextStyle(color: Colors.white24)));
               }
-              return ListView.builder(
+              return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.15, spacing: 10),
                 physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.all(16),
                 itemCount: docs.length,
@@ -241,62 +260,67 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
   Widget _buildTaskCard(String docId, Map<String, dynamic> data) {
     bool isLimited = data['isLimited'] ?? false;
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.03),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(color: accentGold.withValues(alpha: 0.1))),
-      child: Material(
-        color: Colors.transparent,
-        child: ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                  color: accentGold.withValues(alpha: 0.1),
-                  shape: BoxShape.circle),
-              child: Icon(isLimited ? Icons.timer : Icons.replay,
-                  color: accentGold, size: 20)),
-          title: Text(data['title'] ?? '',
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14)),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              const SizedBox(height: 4),
-              Text(data['description'] ?? '',
-                  style: const TextStyle(color: Colors.white54, fontSize: 11)),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  if ((data['points'] ?? 0) > 0)
-                    _rewardChip('${data['points']} 🍎', Colors.cyanAccent),
-                  if ((data['stars'] ?? data['stars'] ?? 0) > 0)
-                    _rewardChip('${data['stars'] ?? data['stars']} نجوم',
-                        Colors.amber),
-                  if ((data['xp'] ?? 0) > 0)
-                    _rewardChip('${data['xp']} XP', Colors.purpleAccent),
-                  if (isLimited)
-                    _rewardChip('مؤقتة: ${data['durationHours']} ساعة',
-                        Colors.redAccent),
-                  if (!isLimited)
-                    _rewardChip('يومية متجددة', Colors.greenAccent),
-                ],
+              Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                      color: accentGold.withValues(alpha: 0.1),
+                      shape: BoxShape.circle),
+                  child: Icon(isLimited ? Icons.timer : Icons.replay,
+                      color: accentGold, size: 16)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(data['title'] ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13)),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.delete_outline,
+                    color: Colors.redAccent, size: 18),
+                onPressed: () =>
+                    _db.collection('family_tasks_config').doc(docId).delete(),
               ),
             ],
           ),
-          trailing: IconButton(
-            icon: const Icon(Icons.delete_outline,
-                color: Colors.redAccent, size: 20),
-            onPressed: () =>
-                _db.collection('family_tasks_config').doc(docId).delete(),
+          const SizedBox(height: 4),
+          Text(data['description'] ?? '',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white54, fontSize: 10)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              if ((data['points'] ?? 0) > 0)
+                _rewardChip('${data['points']} 🍎', Colors.cyanAccent),
+              if ((data['stars'] ?? data['stars'] ?? 0) > 0)
+                _rewardChip('${data['stars'] ?? data['stars']} نجوم',
+                    Colors.amber),
+              if ((data['xp'] ?? 0) > 0)
+                _rewardChip('${data['xp']} XP', Colors.purpleAccent),
+              if (isLimited)
+                _rewardChip('مؤقتة: ${data['durationHours']} ساعة',
+                    Colors.redAccent),
+              if (!isLimited)
+                _rewardChip('يومية متجددة', Colors.greenAccent),
+            ],
           ),
-        ),
+        ],
       ),
     );
   }

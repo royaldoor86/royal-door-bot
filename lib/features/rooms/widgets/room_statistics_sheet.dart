@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class RoomStatisticsSheet extends StatefulWidget {
   final String roomId;
@@ -35,7 +36,7 @@ class _RoomStatisticsSheetState extends State<RoomStatisticsSheet> {
           ),
           const SizedBox(height: 20),
           Expanded(
-            child: StreamBuilder<DocumentSnapshot>(
+            child: StableStreamBuilder<DocumentSnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('rooms')
                   .doc(widget.roomId)

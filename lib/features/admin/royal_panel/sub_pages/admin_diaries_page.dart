@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../models/post_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminDiariesPage extends StatefulWidget {
   const AdminDiariesPage({super.key});
@@ -33,7 +36,7 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
           children: [
             _buildSearchBar(),
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
+              child: StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('posts')
                     .orderBy('createdAt', descending: true)
@@ -58,14 +61,16 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
                             style: TextStyle(color: Colors.white24)));
                   }
 
-                  return ListView.builder(
+                  return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.75, spacing: 10),
                     padding: const EdgeInsets.all(16),
                     itemCount: filteredDocs.length,
                     itemBuilder: (context, index) {
                       final post = PostModel.fromMap(
                           filteredDocs[index].data() as Map<String, dynamic>,
                           filteredDocs[index].id);
-                      return _buildAdminPostCard(post);
+                      return _buildAdminPostGridCard(post);
                     },
                   );
                 },
@@ -99,6 +104,110 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
     );
   }
 
+  Widget _buildAdminPostGridCard(PostModel post) {
+    final thumbUrl = (post.imageUrls != null && post.imageUrls!.isNotEmpty)
+        ? post.imageUrls!.first
+        : post.imageUrl;
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accentGold.withValues(alpha: 0.1)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _showPostDetails(post),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(18)),
+              child: SizedBox(
+                height: 96,
+                width: double.infinity,
+                child: thumbUrl != null && thumbUrl.isNotEmpty
+                    ? SmartNetworkImage(thumbUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => _postThumbFallback(post))
+                    : _postThumbFallback(post),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 4, 4),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 10,
+                    backgroundImage: NetworkImage(post.authorPic),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(post.authorName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold)),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.delete_forever_rounded,
+                        color: Colors.redAccent, size: 18),
+                    onPressed: () => _deletePost(post.id),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+              child: Row(
+                children: [
+                  _statItem(Icons.favorite, '${post.likes.length}',
+                      Colors.redAccent),
+                  const SizedBox(width: 10),
+                  _statItem(Icons.comment, '${post.commentCount}',
+                      Colors.blueAccent),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _postThumbFallback(PostModel post) {
+    return Container(
+      color: Colors.white10,
+      child: Center(
+        child: post.videoUrl != null
+            ? const Icon(Icons.play_circle_fill,
+                color: Colors.amber, size: 34)
+            : const Icon(Icons.article_outlined,
+                color: Colors.white24, size: 34),
+      ),
+    );
+  }
+
+  void _showPostDetails(PostModel post) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.8),
+          child: SingleChildScrollView(
+            child: _buildAdminPostCard(post),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildAdminPostCard(PostModel post) {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -110,7 +219,9 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ListTile(
+          Material(
+            color: Colors.transparent,
+            child: ListTile(
             leading: CircleAvatar(
                 radius: 25, backgroundImage: NetworkImage(post.authorPic)),
             title: Text(post.authorName,
@@ -126,6 +237,7 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
                   color: Colors.redAccent, size: 22),
               onPressed: () => _deletePost(post.id),
             ),
+          ),
           ),
           if (post.content.isNotEmpty)
             Padding(
@@ -170,7 +282,7 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
         padding: const EdgeInsets.all(12),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(15),
-          child: Image.network(post.imageUrls!.first,
+          child: SmartNetworkImage(post.imageUrls!.first,
               height: 180, width: double.infinity, fit: BoxFit.cover),
         ),
       );
@@ -180,7 +292,7 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
         padding: const EdgeInsets.all(12),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(15),
-          child: Image.network(post.imageUrl!,
+          child: SmartNetworkImage(post.imageUrl!,
               height: 180, width: double.infinity, fit: BoxFit.cover),
         ),
       );
@@ -238,7 +350,7 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
                       fontSize: 16)),
             ),
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
+              child: StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('posts')
                     .doc(postId)
@@ -256,26 +368,57 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
                             style: TextStyle(color: Colors.white24)));
                   }
 
-                  return ListView.builder(
+                  return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.6, spacing: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     itemCount: comments.length,
                     itemBuilder: (context, i) {
                       final c = comments[i].data() as Map<String, dynamic>;
-                      return ListTile(
-                        leading: CircleAvatar(
-                            radius: 15,
-                            backgroundImage: NetworkImage(c['userPic'] ?? '')),
-                        title: Text(c['userName'] ?? '',
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold)),
-                        subtitle: Text(c['text'] ?? '',
-                            style: const TextStyle(
-                                color: Colors.white70, fontSize: 12)),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.remove_circle_outline,
-                              color: Colors.redAccent, size: 18),
-                          onPressed: () => comments[i].reference.delete(),
+                      return Card(
+                        margin: EdgeInsets.zero,
+                        color: Colors.white.withValues(alpha: 0.04),
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                      radius: 11,
+                                      backgroundImage: NetworkImage(
+                                          c['userPic'] ?? '')),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(c['userName'] ?? '',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold)),
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(
+                                        Icons.remove_circle_outline,
+                                        color: Colors.redAccent,
+                                        size: 16),
+                                    onPressed: () =>
+                                        comments[i].reference.delete(),
+                                  ),
+                                ],
+                              ),
+                              Expanded(
+                                child: Text(c['text'] ?? '',
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white70, fontSize: 11)),
+                              ),
+                            ],
+                          ),
                         ),
                       );
                     },

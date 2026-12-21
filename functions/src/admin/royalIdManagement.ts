@@ -25,6 +25,7 @@ async function isSuperAdmin(uid: string): Promise<boolean> {
 async function ensureRoyalIdFree(
   royalId: string,
   excludeStoreDocId?: string,
+  skipStoreCheck = false,
 ): Promise<void> {
   const key = royalIdKey(royalId);
   // فحص غير حساس لحالة الأحرف عبر المفتاح المطبّع + فحص النص الخام
@@ -49,6 +50,7 @@ async function ensureRoyalIdFree(
   }
   // منع منح آيدي معروض للبيع في المتجر — وإلا باع لاحقاً لمستخدم آخر
   // (مع استثناء وثيقة المتجر التي يتم شراؤها حالياً)
+  if (skipStoreCheck) return;
   const storeDocs = [...(inStore?.docs ?? []), ...(inStoreVal?.docs ?? [])];
   const conflict = storeDocs.find(
     (d) => d.id !== excludeStoreDocId &&
@@ -83,6 +85,7 @@ function royalIdAuditEntry(uid: string, oldRoyalId: string | null, newRoyalId: s
 export const purchaseRoyalId = onCall(
   {region: "us-central1", enforceAppCheck: false},
   async (request) => {
+  try {
   const data = request.data;
   let uid = request.auth?.uid;
   
@@ -129,7 +132,11 @@ export const purchaseRoyalId = onCall(
   const isSold = specialData["isSold"] === true;
   const showInStore = specialData["showInStore"] !== false;
   const royalIdValue = (specialData["royalId"] || specialData["value"] || "").toString();
-  const currency = (specialData["currencyType"] || "stars").toString();
+  // currencyType في وثائق special_ids قد تكون gems/coins أو points/stars —
+  // الحقل الفعلي في users هو points أو stars فقط
+  const currencyType = (specialData["currencyType"] || "stars").toString();
+  const currency =
+    currencyType === "gems" || currencyType === "points" ? "points" : "stars";
   const price = Number(specialData["price"] ?? 0) || 0;
 
   if (isSold) {
@@ -150,17 +157,31 @@ export const purchaseRoyalId = onCall(
 
   const userData = userDoc.data() as Record<string, any>;
   const balance = Number(userData[currency] ?? 0) || 0;
+  console.log("purchaseRoyalId check:", {
+    uid, specialIdDocId, royalIdValue, currencyType, currency, price, balance,
+  });
   if (balance < price) {
     throw new functions.https.HttpsError("failed-precondition", "الرصيد غير كافٍ لشراء هذا المعرف");
   }
 
-  await ensureRoyalIdFree(royalIdValue, specialIdDocId);
+  // الشراء يعلّم كل وثائق المتجر التي تحمل نفس الآيدي كمباعة —
+  // لذا لا نرفض هنا عند وجود نسخ مكررة (سيتم إغلاقها داخل المعاملة)
+  await ensureRoyalIdFree(royalIdValue, specialIdDocId, true);
 
   const purchaseResult = await db.runTransaction(async (tx) => {
+    // كل القراءات يجب أن تسبق كل الكتابات داخل المعاملة
     const freshUserDoc = await tx.get(userRef);
     if (!freshUserDoc.exists) {
       throw new functions.https.HttpsError("not-found", "المستخدم غير موجود");
     }
+
+    const idKey = royalIdKey(royalIdValue);
+    const [sibRoyal, sibVal] = await Promise.all([
+      tx.get(db.collection("special_ids")
+        .where("royalId", "==", royalIdValue)),
+      tx.get(db.collection("special_ids")
+        .where("value", "==", royalIdValue)),
+    ]);
 
     const freshUserData = freshUserDoc.data() as Record<string, any>;
     const oldRoyalId = freshUserData["royalId"]?.toString() ?? null;
@@ -170,7 +191,6 @@ export const purchaseRoyalId = onCall(
       throw new functions.https.HttpsError("failed-precondition", "الرصيد غير كافٍ");
     }
 
-    const idKey = royalIdKey(royalIdValue);
     tx.update(userRef, {
       royalId: royalIdValue,
       shortId: royalIdValue,
@@ -185,9 +205,29 @@ export const purchaseRoyalId = onCall(
 
     tx.update(specialDocRef, {
       isSold: true,
+      showInStore: false,
       ownerUid: uid,
       soldAt: admin.firestore.FieldValue.serverTimestamp(),
     });
+
+    // إخفاء أي نسخ أخرى من نفس الآيدي من المتجر (royalId أو value)
+    // حتى لا يحاول مشترٍ آخر شراء معرف لم يعد متاحاً
+    const siblings = new Map<string, admin.firestore.QueryDocumentSnapshot>();
+    for (const d of [...sibRoyal.docs, ...sibVal.docs]) {
+      if (d.id !== specialIdDocId &&
+          (d.data() as Record<string, any>)["isSold"] !== true) {
+        siblings.set(d.id, d);
+      }
+    }
+    for (const d of siblings.values()) {
+      tx.update(d.ref, {
+        isSold: true,
+        showInStore: false,
+        ownerUid: uid,
+        soldAt: admin.firestore.FieldValue.serverTimestamp(),
+        soldViaDuplicateOf: specialIdDocId,
+      });
+    }
 
     // If user had a previous Royal ID from special_ids, restore it to the store
     if (oldRoyalId && freshUserData["royalIdAssignmentSource"]?.toString().startsWith("special_ids/")) {
@@ -208,6 +248,14 @@ export const purchaseRoyalId = onCall(
   });
   await grantRoyalXP(uid, "royal_id");
   return purchaseResult;
+  } catch (e) {
+    console.error("purchaseRoyalId failed:", {
+      uid: request.auth?.uid,
+      data: request.data,
+      error: e instanceof Error ? {message: e.message, stack: e.stack} : e,
+    });
+    throw e;
+  }
 });
 
 export const assignRoyalIdToUser = functions.region("us-central1").https.onCall(async (data, context) => {

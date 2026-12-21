@@ -30,13 +30,13 @@ class _DailyRewardsPageState extends State<DailyRewardsPage>
   DateTime? _lastClaimedAt;
 
   final List<Map<String, dynamic>> rewards = [
-    {'day': 1, 'val': '500', 'type': 'coin', 'icon': Icons.diamond, 'color': const Color(0xFFFFD700)},
-    {'day': 2, 'val': '800', 'type': 'coin', 'icon': Icons.diamond, 'color': const Color(0xFFFFA500)},
-    {'day': 3, 'val': '5', 'type': 'point', 'icon': Icons.auto_awesome, 'color': const Color(0xFF00BCD4)},
-    {'day': 4, 'val': '1000', 'type': 'coin', 'icon': Icons.diamond, 'color': const Color(0xFFFFEB3B)},
-    {'day': 5, 'val': '1500', 'type': 'coin', 'icon': Icons.diamond, 'color': const Color(0xFFFF5722)},
-    {'day': 6, 'val': '2000', 'type': 'coin', 'icon': Icons.diamond, 'color': const Color(0xFFF44336)},
-    {'day': 7, 'val': '2000+10+1', 'type': 'mega', 'icon': Icons.card_giftcard, 'color': const Color(0xFF9C27B0)},
+    {'day': 1, 'val': '10', 'type': 'coin', 'icon': Icons.star_rounded, 'color': const Color(0xFFFFD700)},
+    {'day': 2, 'val': '5', 'type': 'point', 'icon': Icons.auto_awesome, 'color': const Color(0xFF00BCD4)},
+    {'day': 3, 'val': '15', 'type': 'coin', 'icon': Icons.star_rounded, 'color': const Color(0xFFFFEB3B)},
+    {'day': 4, 'val': '10', 'type': 'point', 'icon': Icons.auto_awesome, 'color': const Color(0xFF00BCD4)},
+    {'day': 5, 'val': '20', 'type': 'coin', 'icon': Icons.star_rounded, 'color': const Color(0xFFFF5722)},
+    {'day': 6, 'val': '15', 'type': 'point', 'icon': Icons.auto_awesome, 'color': const Color(0xFF00BCD4)},
+    {'day': 7, 'val': '10+10+1', 'type': 'mega', 'icon': Icons.card_giftcard, 'color': const Color(0xFF9C27B0)},
   ];
 
   @override
@@ -330,8 +330,12 @@ class _DailyRewardsPageState extends State<DailyRewardsPage>
       ),
       child: Stack(
         children: [
-          Column(
+          Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 'يوم ${reward['day']}',
@@ -435,6 +439,8 @@ class _DailyRewardsPageState extends State<DailyRewardsPage>
                   ],
                 ),
             ],
+              ),
+            ),
           ),
           if (isClaimed)
             Positioned(

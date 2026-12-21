@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import '../../services/admin_logs_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminLogsPage extends StatelessWidget {
   const AdminLogsPage({super.key});
@@ -20,7 +22,7 @@ class AdminLogsPage extends StatelessWidget {
           backgroundColor: const Color(0xFF051211),
           centerTitle: true,
         ),
-        body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        body: StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: AdminLogsService.adminLogsStream(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -32,7 +34,9 @@ class AdminLogsPage extends StatelessWidget {
 
             final logs = snapshot.data!.docs;
 
-            return ListView.builder(
+            return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 2.0, spacing: 8),
               padding: const EdgeInsets.all(16),
               itemCount: logs.length,
               itemBuilder: (context, index) {
@@ -49,11 +53,10 @@ class AdminLogsPage extends StatelessWidget {
 
   Widget _buildLogCard(Map<String, dynamic> log, DateTime timestamp) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
       ),
       child: RichText(

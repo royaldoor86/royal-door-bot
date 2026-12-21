@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import '../../../app_theme.dart';
+import '../../../widgets/app_network_image.dart';
 
 class VideoWidget extends StatefulWidget {
   final String videoUrl;
+  final String? thumbnailUrl;
   final bool autoPlay;
 
   const VideoWidget({
     super.key,
     required this.videoUrl,
+    this.thumbnailUrl,
     this.autoPlay = false,
   });
 
@@ -42,7 +45,8 @@ class _VideoWidgetState extends State<VideoWidget> {
   }
 
   void _handleVisibilityChanged(VisibilityInfo info) {
-    if (!_isInitialized) return;
+    // قد يصل إشعار الظهور بعد dispose الويدجت — تجاهله
+    if (!mounted || !_isInitialized) return;
     if (info.visibleFraction == 0) {
       if (_controller.value.isPlaying) {
         _controller.pause();
@@ -86,6 +90,21 @@ class _VideoWidgetState extends State<VideoWidget> {
                 AspectRatio(
                   aspectRatio: _controller.value.aspectRatio,
                   child: VideoPlayer(_controller),
+                )
+              else if (widget.thumbnailUrl != null &&
+                  widget.thumbnailUrl!.isNotEmpty)
+                Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    SmartCachedImage(
+                      imageUrl: widget.thumbnailUrl!,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 800,
+                    ),
+                    const Center(
+                        child: CircularProgressIndicator(
+                            color: AppTheme.royalGold, strokeWidth: 2)),
+                  ],
                 )
               else
                 const Center(

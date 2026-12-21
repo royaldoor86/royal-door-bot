@@ -7,6 +7,7 @@ import '../models/user_model.dart';
 import '../services/ad_manager.dart';
 import 'voice_room_page.dart';
 import '../widgets/purchase_feedback.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class VipSubscriptionPage extends StatefulWidget {
   const VipSubscriptionPage({super.key});
@@ -272,7 +273,7 @@ class _VipSubscriptionPageState extends State<VipSubscriptionPage>
 
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: StreamBuilder<UserModel>(
+      child: StableStreamBuilder<UserModel>(
           stream: userAuth != null
               ? _firestoreService.streamUserData(userAuth.uid)
               : null,

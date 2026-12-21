@@ -9,6 +9,15 @@ const androidConfig = {
   },
 };
 
+// الحسابات الخاصة (isPrivate) لا تستقبل تفاعلات من الغرباء —
+// المسموح: المتابعون (followers) والأصدقاء (friends).
+function canActorNotifyOwner(ownerData: FirebaseFirestore.DocumentData | undefined | null, actorId: string): boolean {
+  if (!ownerData || ownerData.isPrivate !== true) return true;
+  const followers = Array.isArray(ownerData.followers) ? ownerData.followers : [];
+  const friends = Array.isArray(ownerData.friends) ? ownerData.friends : [];
+  return followers.includes(actorId) || friends.includes(actorId);
+}
+
 // 1. Enhanced Chat Notification
 export const sendChatNotification = functions.firestore
   .document("chatRooms/{roomId}/messages/{messageId}")
@@ -29,7 +38,9 @@ export const sendChatNotification = functions.firestore
     const senderId = messageData.senderId;
 
     const senderDoc = await admin.firestore().collection("users").doc(senderId).get();
-    const senderName = senderDoc.data()?.name || "مستخدم";
+    const senderData = senderDoc.data();
+    const senderName = senderData?.name || "مستخدم";
+    const senderBlockedUsers: string[] = senderData?.blockedUsers || [];
 
     const message: admin.messaging.MulticastMessage = {
       notification: {
@@ -41,13 +52,26 @@ export const sendChatNotification = functions.firestore
       tokens: [],
     };
 
+    const mutedBy = roomData.mutedBy || {};
     const tokens: string[] = [];
     for (const uid of participants) {
       if (uid === senderId) {
         continue;
       }
+      // احترام كتم إشعارات المجموعة لكل عضو
+      if (mutedBy[uid] === true) {
+        continue;
+      }
       const userDoc = await admin.firestore().collection("users").doc(uid).get();
       const userData = userDoc.data();
+
+      // في المحادثات الخاصة: لا إشعارات إذا كان هناك حظر في أي اتجاه
+      if (!roomData.isGroup) {
+        const recipientBlocked: string[] = userData?.blockedUsers || [];
+        if (recipientBlocked.includes(senderId) || senderBlockedUsers.includes(uid)) {
+          continue;
+        }
+      }
 
       // التحقق من إعدادات الإشعارات للمستخدم
       const chatNotificationsEnabled = userData?.chatNotificationsEnabled ?? true;
@@ -133,6 +157,11 @@ export const sendVisitorNotification = functions.firestore
       return null;
     }
 
+    // الحساب الخاص لا يُشعَر بزيارات الغرباء — المتابعون والأصدقاء فقط
+    if (!canActorNotifyOwner(userData, visitorId)) {
+      return null;
+    }
+
     const visitorDoc = await admin.firestore().collection("users").doc(visitorId).get();
     const visitorName = visitorDoc.data()?.name || "شخص ما";
 
@@ -203,9 +232,18 @@ export const sendGiftNotification = functions.firestore
 
     const roomId = context.params.roomId;
     const roomDoc = await admin.firestore().collection("chatRooms").doc(roomId).get();
-    const receiverId = roomDoc.data()?.participants?.find((id: string) => id !== messageData.senderId);
+    const roomData = roomDoc.data() || {};
+    const participants: string[] = roomData.participants || [];
+    // في المجموعات المستلم الحقيقي هو giftReceiverId المخزّن في الرسالة
+    const receiverId = messageData.giftReceiverId ||
+      participants.find((id: string) => id !== messageData.senderId);
 
     if (!receiverId) {
+      return null;
+    }
+
+    // احترام كتم إشعارات المجموعة
+    if (roomData.mutedBy?.[receiverId] === true) {
       return null;
     }
 
@@ -213,6 +251,17 @@ export const sendGiftNotification = functions.firestore
     const userData = userDoc.data();
     if (!userData?.fcmToken) {
       return null;
+    }
+
+    // في المحادثات الخاصة: لا إشعارات هدايا إذا كان هناك حظر في أي اتجاه
+    if (!roomData.isGroup) {
+      const recipientBlocked: string[] = userData?.blockedUsers || [];
+      const senderDocEarly = await admin.firestore().collection("users").doc(messageData.senderId).get();
+      const senderBlockedEarly: string[] = senderDocEarly.data()?.blockedUsers || [];
+      if (recipientBlocked.includes(messageData.senderId) ||
+          senderBlockedEarly.includes(receiverId)) {
+        return null;
+      }
     }
 
     // التحقق من إعدادات الإشعارات
@@ -542,6 +591,9 @@ export const sendStoryInteractionNotification = functions.firestore
 
     const ownerDoc = await admin.firestore().collection("users").doc(ownerId).get();
     const ownerData = ownerDoc.data();
+    if (!canActorNotifyOwner(ownerData, replyData.userId)) {
+      return null;
+    }
 
     // إشعار داخلي — يظهر في مركز الإشعارات ويفتح القصة عند الضغط
     await admin.firestore().collection("notifications").doc(ownerId)
@@ -984,6 +1036,9 @@ async function notifyContentActors(params: ContentActorNotificationParams): Prom
 
   for (const actorId of params.actorIds) {
     if (actorId === params.ownerId) {
+      continue;
+    }
+    if (!canActorNotifyOwner(ownerData, actorId)) {
       continue;
     }
     const actorSnap = await db.collection("users").doc(actorId).get();

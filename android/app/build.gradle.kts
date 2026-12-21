@@ -10,7 +10,7 @@ plugins {
 
 android {
     namespace = "com.royaldoor.live"
-    compileSdk = 36 // مطلوب للمكتبات الحديثة
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     lint {
@@ -76,7 +76,11 @@ android {
             // R8 optimization settings for better obfuscation and performance
         }
         debug {
-            // لمنع رسالة debuggable في بيئة التطوير
+            // استخدام مفتاح الإصدار في بيئة التطوير حتى تطابق بصمة Google OAuth المسجلة في Firebase
+            val releaseSigningConfig = signingConfigs.findByName("release")
+            if (releaseSigningConfig?.storeFile?.exists() == true) {
+                signingConfig = releaseSigningConfig
+            }
             isDebuggable = true
             isJniDebuggable = false
         }

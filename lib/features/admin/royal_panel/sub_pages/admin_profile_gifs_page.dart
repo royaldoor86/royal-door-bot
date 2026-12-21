@@ -5,6 +5,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../services/storage_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 /// إدارة زخارف البروفايل المتحركة (GIF):
 /// elite_frame | military_frame | animated_profile | profile_deco
@@ -105,7 +108,7 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
           ),
         ),
         Expanded(
-          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          child: StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: _db
                 .collection('profile_gifs')
                 .where('kind', isEqualTo: kind)
@@ -122,7 +125,9 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
                       style: const TextStyle(color: Colors.white38)),
                 );
               }
-              return ListView.builder(
+              return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.85, spacing: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 itemCount: docs.length,
                 itemBuilder: (context, i) {
@@ -131,64 +136,92 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
                   final active = d['isActive'] != false;
                   final url = (d['imageUrl'] ?? d['url'] ?? '').toString();
                   return Card(
+                    margin: EdgeInsets.zero,
                     color: Colors.white.withValues(alpha: 0.04),
-                    margin: const EdgeInsets.only(bottom: 10),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                         side: BorderSide(
                             color: active
                                 ? gold.withValues(alpha: 0.3)
                                 : Colors.white10)),
-                    child: ListTile(
-                      leading: url.isNotEmpty
-                          ? ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: CachedNetworkImage(
-                                imageUrl: url,
-                                width: 44,
-                                height: 44,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, __, ___) => _iconThumb(),
-                              ),
-                            )
-                          : _iconThumb(),
-                      title: Text(d['name'] ?? 'بدون اسم',
-                          style: const TextStyle(color: Colors.white)),
-                      subtitle: Text(
-                          '${d['price'] ?? 0} نقطة'
-                          '${active ? '' : ' • غير مفعّل'}',
-                          style: TextStyle(
-                              color: active ? gold : Colors.white38,
-                              fontSize: 12)),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Column(
                         children: [
-                          IconButton(
-                            icon: Icon(
-                                active
-                                    ? Icons.toggle_on
-                                    : Icons.toggle_off,
-                                color: active ? Colors.green : Colors.white38),
-                            onPressed: () => doc.reference
-                                .update({'isActive': !active}),
+                          SizedBox(
+                            height: 56,
+                            child: Center(
+                              child: url.isNotEmpty
+                                  ? ClipRRect(
+                                      borderRadius:
+                                          BorderRadius.circular(10),
+                                      child: SmartCachedImage(
+                                        imageUrl: url,
+                                        width: 52,
+                                        height: 52,
+                                        fit: BoxFit.cover,
+                                        errorWidget: (_, __, ___) =>
+                                            _iconThumb(),
+                                      ),
+                                    )
+                                  : _iconThumb(),
+                            ),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.card_giftcard,
-                                color: Colors.amber, size: 20),
-                            tooltip: 'منح لعضو',
-                            onPressed: () =>
-                                _showGrantDialog(doc, kind),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.edit,
-                                color: Colors.blueAccent, size: 20),
-                            onPressed: () =>
-                                _showItemDialog(kind, doc),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.delete,
-                                color: Colors.redAccent, size: 20),
-                            onPressed: () => _confirmDelete(doc),
+                          const SizedBox(height: 4),
+                          Text(d['name'] ?? 'بدون اسم',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold)),
+                          Text(
+                              '${d['price'] ?? 0} نقطة'
+                              '${active ? '' : ' • غير مفعّل'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  color: active ? gold : Colors.white38,
+                                  fontSize: 10)),
+                          const Spacer(),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                    active
+                                        ? Icons.toggle_on
+                                        : Icons.toggle_off,
+                                    color: active
+                                        ? Colors.green
+                                        : Colors.white38,
+                                    size: 18),
+                                onPressed: () => doc.reference
+                                    .update({'isActive': !active}),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.card_giftcard,
+                                    color: Colors.amber, size: 16),
+                                tooltip: 'منح لعضو',
+                                onPressed: () =>
+                                    _showGrantDialog(doc, kind),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.edit,
+                                    color: Colors.blueAccent, size: 16),
+                                onPressed: () =>
+                                    _showItemDialog(kind, doc),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.delete,
+                                    color: Colors.redAccent, size: 16),
+                                onPressed: () => _confirmDelete(doc),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -388,7 +421,7 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
                     padding: const EdgeInsets.only(top: 8),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(12),
-                      child: Image.network(
+                      child: SmartNetworkImage(
                         localPreview ?? urlCtrl.text,
                         height: 90,
                         fit: BoxFit.cover,

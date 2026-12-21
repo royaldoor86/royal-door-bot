@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../app_theme.dart';
 import '../models/family_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyLevelProgressPage extends StatefulWidget {
   final String familyId;
@@ -54,7 +55,7 @@ class _FamilyLevelProgressPageState extends State<FamilyLevelProgressPage> {
               colors: [Color(0xFF3D0B16), Color(0xFF1A050E), Color(0x00000000)],
             ),
           ),
-          child: StreamBuilder<DocumentSnapshot>(
+          child: StableStreamBuilder<DocumentSnapshot>(
             stream: _db.collection('families').doc(widget.familyId).snapshots(),
             builder: (context, snapshot) {
               if (!snapshot.hasData) {
@@ -282,7 +283,7 @@ class _FamilyLevelProgressPageState extends State<FamilyLevelProgressPage> {
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 15),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .doc(widget.familyId)

@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import 'dart:async';
 import 'dart:ui';
 import 'package:video_player/video_player.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/services/effects/effects_manifest.dart';
+import 'package:royaldoor/services/effects/effects_player.dart';
+import 'package:royaldoor/services/storage_service.dart';
+import 'dart:io';
 
 class RoyalGiftAnimation extends StatefulWidget {
   final String giftName;
@@ -15,6 +19,11 @@ class RoyalGiftAnimation extends StatefulWidget {
   final String? giftType;
   final String? soundUrl;
   final VoidCallback onComplete;
+  final String? effectId;
+  final int? effectVersion;
+  final String? eventId;
+  final DateTime? playAt;
+  final Map<String, dynamic>? effectRaw;
 
   const RoyalGiftAnimation({
     super.key,
@@ -27,6 +36,11 @@ class RoyalGiftAnimation extends StatefulWidget {
     this.giftType,
     this.soundUrl,
     required this.onComplete,
+    this.effectId,
+    this.effectVersion,
+    this.eventId,
+    this.playAt,
+    this.effectRaw,
   });
 
   @override
@@ -42,12 +56,37 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
   Timer? _displayTimer;
   bool _isClosing = false;
   bool _timerStarted = false;
+  bool _videoFailed = false;
+  PreparedEffect? _prepared;
+
+  EffectRequest get _request => EffectRequest(
+        effectId: widget.effectId,
+        effectVersion: widget.effectVersion,
+        kind: 'gift',
+        fallbackImageUrl: widget.giftImageUrl,
+        fallbackVideoUrl: widget.giftVideoUrl ?? '',
+        eventId: widget.eventId,
+        playAt: widget.playAt,
+        soundUrl: widget.soundUrl,
+        raw: {
+          ...?widget.effectRaw,
+          'giftType': widget.giftType,
+          'preferLowData': widget.effectRaw?['preferLowData'] == true,
+        },
+      );
 
   String get _effectiveMediaUrl {
+    final prepared = _prepared;
+    if (prepared != null && prepared.remoteUrl.isNotEmpty) {
+      return prepared.remoteUrl;
+    }
     if (widget.giftVideoUrl != null && widget.giftVideoUrl!.isNotEmpty) {
       return widget.giftVideoUrl!;
     }
-    return widget.giftImageUrl;
+    if (widget.giftImageUrl.isNotEmpty) {
+      return widget.giftImageUrl;
+    }
+    return widget.giftVideoUrl ?? '';
   }
 
   bool _isVideo(String url) {
@@ -55,9 +94,20 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
     return u.endsWith('.mp4') || u.endsWith('.mov') || u.endsWith('.webm');
   }
 
-  bool get _isGiftVideo => widget.giftType == 'video' ||
-      (widget.giftVideoUrl?.isNotEmpty ?? false) ||
-      _isVideo(_effectiveMediaUrl);
+  bool get _isGiftVideo {
+    final prepared = _prepared;
+    if (prepared != null) {
+      return !_videoFailed &&
+          (prepared.isVideo ||
+              widget.giftType == 'video' ||
+              (widget.giftVideoUrl?.isNotEmpty ?? false) ||
+              _isVideo(_effectiveMediaUrl));
+    }
+    return !_videoFailed &&
+        (widget.giftType == 'video' ||
+            (widget.giftVideoUrl?.isNotEmpty ?? false) ||
+            _isVideo(_effectiveMediaUrl));
+  }
 
   bool _isGif(String url) {
     final u = url.toLowerCase();
@@ -73,32 +123,76 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
     _opacityAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
         CurvedAnimation(parent: _mainController, curve: Curves.easeIn));
 
-    final mediaUrl = _effectiveMediaUrl;
-    final isVideo = _isGiftVideo;
-
-    // بدء الأنيميشن فوراً بدون انتظار التحميل
     _mainController.forward();
+    _prepareMedia();
+  }
 
-    // يبقى الفيديو مفتوحًا حتى يختار المستخدم تخطيه.
-    if (!isVideo) _startDisplayTimer(const Duration(seconds: 20));
+  Future<void> _prepareMedia() async {
+    final request = _request;
+    PreparedEffect prepared;
+    try {
+      prepared = await EffectsPlayer.prepare(request,
+          waitForDownload: true, timeout: const Duration(seconds: 8));
+    } catch (_) {
+      prepared = PreparedEffect(
+        request: request,
+        remoteUrl: _effectiveMediaUrl,
+        playbackKind: _legacyKindFallback(),
+      );
+    }
+    if (!mounted) return;
 
-    if (isVideo && mediaUrl.isNotEmpty) {
-      _videoController = VideoPlayerController.networkUrl(Uri.parse(mediaUrl))
-        ..initialize().then((_) {
-          if (!mounted) return;
+    final isVideo = EffectsPlayer.isVideo(prepared) || _isGiftVideoFor(prepared);
+    setState(() {
+      _prepared = prepared;
+    });
 
-          setState(() {});
-          _videoController?.setVolume(1.0);
-          _videoController?.setLooping(true);
-          _videoController?.addListener(_restartVideoIfEnded);
-          _videoController?.play();
-
-        }).catchError((error) {
-          debugPrint("Video initialization error: $error");
-        });
+    if (isVideo) {
+      await _initVideo(prepared);
     } else {
       _playGiftSound();
-      // للصور والـ GIF، سيتم تحديث التايمر في imageBuilder
+    }
+  }
+
+  String _legacyKindFallback() {
+    final u = _effectiveMediaUrl.toLowerCase();
+    if (u.endsWith('.mp4') || u.endsWith('.mov') || u.endsWith('.webm')) {
+      return 'video';
+    }
+    if (u.endsWith('.gif') || u.endsWith('.webp')) return 'animatedImage';
+    return 'image';
+  }
+
+  bool _isGiftVideoFor(PreparedEffect prepared) {
+    if (prepared.playbackKind == 'video') return true;
+    if (widget.giftType == 'video') return true;
+    if (widget.giftVideoUrl?.isNotEmpty ?? false) return true;
+    return _isVideo(_effectiveMediaUrl);
+  }
+
+  Future<void> _initVideo(PreparedEffect prepared) async {
+    final mediaUrl = prepared.hasLocal ? '' : prepared.remoteUrl;
+    final resolvedUrl = mediaUrl.isNotEmpty
+        ? await StorageService.resolveMediaUrl(mediaUrl)
+        : '';
+    if (!mounted) return;
+    try {
+      _videoController = prepared.hasLocal
+          ? VideoPlayerController.file(File(prepared.localPath!))
+          : VideoPlayerController.networkUrl(Uri.parse(resolvedUrl.isNotEmpty ? resolvedUrl : mediaUrl));
+      await _videoController!.initialize();
+      if (!mounted) return;
+      setState(() {});
+      _videoController?.setVolume(1.0);
+      _videoController?.setLooping(true);
+      _videoController?.addListener(_restartVideoIfEnded);
+      _videoController?.play();
+    } catch (error) {
+      debugPrint("Video initialization error: $error");
+      if (mounted) {
+        setState(() => _videoFailed = true);
+        _startDisplayTimer(const Duration(seconds: 12));
+      }
     }
   }
 
@@ -188,9 +282,12 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
             child: AnimatedBuilder(
               animation: _mainController,
               builder: (context, child) {
+                final prepared = _prepared;
+                final isVideo = _isGiftVideo;
                 final mediaUrl = _effectiveMediaUrl;
-                final isVideo =
-                    _isGiftVideo;
+                final isLocal = prepared?.hasLocal == true &&
+                    !isVideo &&
+                    prepared!.playbackKind != 'lottie';
                 return Opacity(
                   opacity: _opacityAnimation.value,
                   child: isVideo
@@ -210,7 +307,15 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
                               child: CircularProgressIndicator(
                                   color: Colors.amber)))
                       : Center(
-                          child: CachedNetworkImage(
+                          child: isLocal
+                              ? Image.file(
+                                  File(prepared.localPath!),
+                                  width: MediaQuery.of(context).size.width * 0.95,
+                                  height: MediaQuery.of(context).size.height * 0.75,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const SizedBox(),
+                                )
+                              : SmartCachedImage(
                             imageUrl: mediaUrl,
                             width: MediaQuery.of(context).size.width * 0.95,
                             height: MediaQuery.of(context).size.height * 0.75,

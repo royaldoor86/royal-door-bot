@@ -25,7 +25,10 @@ class ChatRoomModel {
   final bool isGroup;
   final String? groupName;
   final String? groupImage;
+  final String? groupDescription;
+  final String? createdBy;
   final List<String>? admins;
+  final Map<String, bool> mutedBy;
   final List<String> pinnedMessages;
   final List<String> pinnedBy;
   final List<String> archivedBy;
@@ -42,7 +45,10 @@ class ChatRoomModel {
     this.isGroup = false,
     this.groupName,
     this.groupImage,
+    this.groupDescription,
+    this.createdBy,
     this.admins,
+    this.mutedBy = const {},
     this.pinnedMessages = const [],
     this.pinnedBy = const [],
     this.archivedBy = const [],
@@ -62,7 +68,10 @@ class ChatRoomModel {
       isGroup: data['isGroup'] ?? false,
       groupName: data['groupName'],
       groupImage: data['groupImage'],
+      groupDescription: data['groupDescription'],
+      createdBy: data['createdBy'],
       admins: data['admins'] != null ? List<String>.from(data['admins']) : null,
+      mutedBy: Map<String, bool>.from(data['mutedBy'] ?? {}),
       pinnedMessages: List<String>.from(data['pinnedMessages'] ?? []),
       pinnedBy: List<String>.from(data['pinnedBy'] ?? []),
       archivedBy: List<String>.from(data['archivedBy'] ?? []),
@@ -81,7 +90,10 @@ class ChatRoomModel {
       'isGroup': isGroup,
       'groupName': groupName,
       'groupImage': groupImage,
+      'groupDescription': groupDescription,
+      'createdBy': createdBy,
       'admins': admins,
+      'mutedBy': mutedBy,
       'pinnedMessages': pinnedMessages,
       'pinnedBy': pinnedBy,
       'archivedBy': archivedBy,
@@ -103,6 +115,9 @@ class MessageModel {
   final String? giftImage;
   final int? giftPrice;
   final String? giftType;
+  final String? giftReceiverId;
+  final String? giftReceiverName;
+  final bool isSystem;
   final DateTime timestamp;
   final bool isRead;
   final bool isDeleted;
@@ -134,6 +149,9 @@ class MessageModel {
     this.giftImage,
     this.giftPrice,
     this.giftType,
+    this.giftReceiverId,
+    this.giftReceiverName,
+    this.isSystem = false,
     required this.timestamp,
     this.isRead = false,
     this.isDeleted = false,
@@ -167,6 +185,9 @@ class MessageModel {
       giftImage: data['giftImage'],
       giftPrice: data['giftPrice'],
       giftType: data['giftType'],
+      giftReceiverId: data['giftReceiverId'],
+      giftReceiverName: data['giftReceiverName'],
+      isSystem: data['isSystem'] ?? false,
       timestamp: (data['timestamp'] as Timestamp?)?.toDate() ?? DateTime.now(),
       isRead: data['isRead'] ?? false,
       isDeleted: data['isDeleted'] ?? false,
@@ -210,6 +231,9 @@ class MessageModel {
       'giftImage': giftImage,
       'giftPrice': giftPrice,
       'giftType': giftType,
+      'giftReceiverId': giftReceiverId,
+      'giftReceiverName': giftReceiverName,
+      'isSystem': isSystem,
       'timestamp': FieldValue.serverTimestamp(),
       'isRead': isRead,
       'isDeleted': isDeleted,

@@ -6,6 +6,9 @@ import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'admin_challenge_leaderboard_page.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminChallengesPage extends StatefulWidget {
   const AdminChallengesPage({super.key});
@@ -292,7 +295,7 @@ class _AdminChallengesPageState extends State<AdminChallengesPage>
             ),
             // Challenges List
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
+              child: StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('challenges')
                     .orderBy('startAt', descending: true)
@@ -348,7 +351,9 @@ class _AdminChallengesPageState extends State<AdminChallengesPage>
                   return Column(
                     children: [
                       Expanded(
-                        child: ListView.builder(
+                        child: GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.78, spacing: 10),
                           padding: EdgeInsets.all(isSmallScreen ? 12 : 16),
                           itemCount: filteredChallenges.length,
                           itemBuilder: (context, index) {
@@ -357,247 +362,145 @@ class _AdminChallengesPageState extends State<AdminChallengesPage>
                             final isActive = data['isActive'] ?? false;
 
                             return Card(
-                              margin: EdgeInsets.only(bottom: isSmallScreen ? 12 : 16),
                               color: const Color(0xFF1A242F),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(isSmallScreen ? 12 : 16),
+                                borderRadius: BorderRadius.circular(14),
                                 side: BorderSide(
                                   color: isActive ? goldColor : Colors.white24,
-                                  width: 2,
+                                  width: 1.5,
                                 ),
                               ),
-                              child: Padding(
-                                padding: EdgeInsets.all(isSmallScreen ? 12 : 16),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        if (data['imageUrl'] != null && data['imageUrl'].isNotEmpty)
-                                          ClipRRect(
-                                            borderRadius: BorderRadius.circular(isSmallScreen ? 10 : 12),
-                                            child: Image.network(
-                                              data['imageUrl'],
-                                              width: isSmallScreen ? 50 : 60,
-                                              height: isSmallScreen ? 50 : 60,
-                                              fit: BoxFit.cover,
-                                              errorBuilder: (context, error, stackTrace) {
-                                                return Container(
-                                                  width: isSmallScreen ? 50 : 60,
-                                                  height: isSmallScreen ? 50 : 60,
-                                                  decoration: BoxDecoration(
-                                                    color: goldColor.withValues(alpha: 0.2),
-                                                    borderRadius: BorderRadius.circular(isSmallScreen ? 10 : 12),
-                                                  ),
-                                                  child: Icon(Icons.emoji_events, color: goldColor, size: isSmallScreen ? 24 : 30),
-                                                );
-                                              },
-                                            ),
-                                          )
-                                        else
-                                          Container(
-                                            width: isSmallScreen ? 50 : 60,
-                                            height: isSmallScreen ? 50 : 60,
-                                            decoration: BoxDecoration(
-                                              color: goldColor.withValues(alpha: 0.2),
-                                              borderRadius: BorderRadius.circular(isSmallScreen ? 10 : 12),
-                                            ),
-                                            child: Icon(Icons.emoji_events, color: goldColor, size: isSmallScreen ? 24 : 30),
-                                          ),
-                                        SizedBox(width: isSmallScreen ? 12 : 16),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                data['title'] ?? 'تحدي',
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: isSmallScreen ? 16 : 18,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              SizedBox(height: isSmallScreen ? 6 : 8),
-                                              Text(
-                                                '${data['prize']} ${data['currency'] == 'points' ? '🍎' : '🪙'}',
-                                                style: TextStyle(
-                                                  color: goldColor,
-                                                  fontSize: isSmallScreen ? 12 : 14,
-                                                ),
-                                              ),
-                                              SizedBox(height: isSmallScreen ? 4 : 6),
-                                              StreamBuilder<QuerySnapshot>(
-                                                stream: _db
-                                                    .collection('challenge_logs')
-                                                    .where('challengeId', isEqualTo: challenge.id)
-                                                    .snapshots(),
-                                                builder: (context, participantsSnapshot) {
-                                                  final participantCount = participantsSnapshot.data?.docs.length ?? 0;
-                                                  return Text(
-                                                    'المشاركون: $participantCount',
-                                                    style: TextStyle(
-                                                      color: Colors.white54,
-                                                      fontSize: isSmallScreen ? 10 : 12,
-                                                    ),
-                                                  );
-                                                },
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        Container(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: isSmallScreen ? 10 : 12,
-                                            vertical: isSmallScreen ? 4 : 6,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: isActive ? Colors.green.withValues(alpha: 0.2) : Colors.red.withValues(alpha: 0.2),
-                                            borderRadius: BorderRadius.circular(20),
-                                            border: Border.all(
-                                              color: isActive ? Colors.green : Colors.red,
-                                              width: 1,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            isActive ? 'نشط' : 'منتهي',
-                                            style: TextStyle(
-                                              color: isActive ? Colors.green : Colors.red,
-                                              fontSize: isSmallScreen ? 10 : 12,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    SizedBox(height: isSmallScreen ? 12 : 16),
-                                    if (data['details'] != null && data['details'].toString().isNotEmpty)
-                                      Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          const Text(
-                                            'التفاصيل:',
-                                            style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            data['details'] ?? '',
-                                            style: TextStyle(color: Colors.white, fontSize: isSmallScreen ? 11 : 12),
-                                          ),
-                                          SizedBox(height: isSmallScreen ? 6 : 8),
-                                        ],
-                                      ),
-                                    if (data['conditions'] != null && data['conditions'].toString().isNotEmpty)
-                                      Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          const Text(
-                                            'الشروط:',
-                                            style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            data['conditions'] ?? '',
-                                            style: TextStyle(color: Colors.white, fontSize: isSmallScreen ? 11 : 12),
-                                          ),
-                                          SizedBox(height: isSmallScreen ? 6 : 8),
-                                        ],
-                                      ),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          'المدة: ${data['endAt'] != null ? _formatDuration(data['endAt']) : '---'}',
-                                          style: TextStyle(color: Colors.white38, fontSize: isSmallScreen ? 10 : 12),
-                                        ),
-                                        Expanded(
-                                          child: Wrap(
-                                            spacing: isSmallScreen ? 4 : 6,
-                                            runSpacing: isSmallScreen ? 4 : 6,
-                                            alignment: WrapAlignment.end,
-                                            children: [
-                                              if (isActive)
-                                                SizedBox(
-                                                  height: isSmallScreen ? 24 : 28,
-                                                  child: ElevatedButton.icon(
-                                                    onPressed: () => _extendChallenge(challenge.id, data),
-                                                    icon: Icon(Icons.access_time, size: isSmallScreen ? 10 : 12),
-                                                    label: Text('تمديد', style: TextStyle(fontSize: isSmallScreen ? 9 : 10)),
-                                                    style: ElevatedButton.styleFrom(
-                                                      backgroundColor: Colors.blue,
-                                                      padding: EdgeInsets.symmetric(horizontal: isSmallScreen ? 6 : 8, vertical: isSmallScreen ? 3 : 4),
-                                                      minimumSize: Size.zero,
-                                                    ),
-                                                  ),
-                                                ),
-                                              SizedBox(
-                                                height: isSmallScreen ? 24 : 28,
-                                                child: ElevatedButton.icon(
-                                                  onPressed: () => _editChallenge(challenge.id, data),
-                                                  icon: Icon(Icons.edit, size: isSmallScreen ? 10 : 12),
-                                                  label: Text('تعديل', style: TextStyle(fontSize: isSmallScreen ? 9 : 10)),
-                                                  style: ElevatedButton.styleFrom(
-                                                    backgroundColor: Colors.orange,
-                                                    padding: EdgeInsets.symmetric(horizontal: isSmallScreen ? 6 : 8, vertical: isSmallScreen ? 3 : 4),
-                                                    minimumSize: Size.zero,
-                                                  ),
-                                                ),
-                                              ),
-                                              if (isActive)
-                                                SizedBox(
-                                                  height: isSmallScreen ? 24 : 28,
-                                                  child: ElevatedButton.icon(
-                                                    onPressed: () => _endChallenge(challenge.id),
-                                                    icon: Icon(Icons.stop, size: isSmallScreen ? 10 : 12),
-                                                    label: Text('إنهاء', style: TextStyle(fontSize: isSmallScreen ? 9 : 10)),
-                                                    style: ElevatedButton.styleFrom(
-                                                      backgroundColor: Colors.red,
-                                                      padding: EdgeInsets.symmetric(horizontal: isSmallScreen ? 6 : 8, vertical: isSmallScreen ? 3 : 4),
-                                                      minimumSize: Size.zero,
-                                                    ),
-                                                  ),
-                                                ),
-                                              SizedBox(
-                                                height: isSmallScreen ? 24 : 28,
-                                                child: ElevatedButton.icon(
-                                                  onPressed: () => _deleteChallenge(challenge.id),
-                                                  icon: Icon(Icons.delete, size: isSmallScreen ? 10 : 12),
-                                                  label: Text('حذف', style: TextStyle(fontSize: isSmallScreen ? 9 : 10)),
-                                                  style: ElevatedButton.styleFrom(
-                                                    backgroundColor: Colors.grey,
-                                                    padding: EdgeInsets.symmetric(horizontal: isSmallScreen ? 6 : 8, vertical: isSmallScreen ? 3 : 4),
-                                                    minimumSize: Size.zero,
-                                                  ),
-                                                ),
-                                              ),
-                                              SizedBox(
-                                                height: isSmallScreen ? 24 : 28,
-                                                child: ElevatedButton.icon(
-                                                  onPressed: () {
-                                                    Navigator.push(
-                                                      context,
-                                                      MaterialPageRoute(
-                                                        builder: (context) => AdminChallengeLeaderboardPage(
-                                                          challengeId: challenge.id,
-                                                          challengeData: data,
-                                                        ),
-                                                      ),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () => _showChallengeDetails(challenge.id, data),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: Column(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: SizedBox(
+                                          height: 74,
+                                          width: double.infinity,
+                                          child: (data['imageUrl'] != null &&
+                                                  data['imageUrl'].toString().isNotEmpty)
+                                              ? SmartNetworkImage(
+                                                  data['imageUrl'],
+                                                  fit: BoxFit.cover,
+                                                  errorBuilder: (context, error, stackTrace) {
+                                                    return Container(
+                                                      color: goldColor.withValues(alpha: 0.15),
+                                                      child: Icon(Icons.emoji_events, color: goldColor, size: 34),
                                                     );
                                                   },
-                                                  icon: Icon(Icons.leaderboard, size: isSmallScreen ? 10 : 12),
-                                                  label: Text('المتصدرين', style: TextStyle(fontSize: isSmallScreen ? 9 : 10)),
-                                                  style: ElevatedButton.styleFrom(
-                                                    backgroundColor: Colors.purple,
-                                                    padding: EdgeInsets.symmetric(horizontal: isSmallScreen ? 6 : 8, vertical: isSmallScreen ? 3 : 4),
-                                                    minimumSize: Size.zero,
+                                                )
+                                              : Container(
+                                                  color: goldColor.withValues(alpha: 0.15),
+                                                  child: Icon(Icons.emoji_events, color: goldColor, size: 34),
+                                                ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        data['title'] ?? 'تحدي',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${data['prize']} ${data['currency'] == 'points' ? '🍎' : '🪙'}',
+                                        style: TextStyle(color: goldColor, fontSize: 11),
+                                      ),
+                                      StableStreamBuilder<QuerySnapshot>(
+                                        stream: _db
+                                            .collection('challenge_logs')
+                                            .where('challengeId', isEqualTo: challenge.id)
+                                            .snapshots(),
+                                        builder: (context, participantsSnapshot) {
+                                          final participantCount = participantsSnapshot.data?.docs.length ?? 0;
+                                          return Text(
+                                            'المشاركون: $participantCount • ${isActive ? 'نشط' : 'منتهي'}',
+                                            style: TextStyle(
+                                              color: isActive ? Colors.green : Colors.red,
+                                              fontSize: 10,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                      const Spacer(),
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          IconButton(
+                                            visualDensity: VisualDensity.compact,
+                                            tooltip: 'المتصدرين',
+                                            icon: const Icon(Icons.leaderboard, color: Colors.purple, size: 18),
+                                            onPressed: () {
+                                              Navigator.push(
+                                                context,
+                                                MaterialPageRoute(
+                                                  builder: (context) => AdminChallengeLeaderboardPage(
+                                                    challengeId: challenge.id,
+                                                    challengeData: data,
                                                   ),
                                                 ),
+                                              );
+                                            },
+                                          ),
+                                          IconButton(
+                                            visualDensity: VisualDensity.compact,
+                                            tooltip: 'التفاصيل',
+                                            icon: const Icon(Icons.info_outline, color: Colors.white70, size: 18),
+                                            onPressed: () => _showChallengeDetails(challenge.id, data),
+                                          ),
+                                          PopupMenuButton<String>(
+                                            tooltip: 'الإجراءات',
+                                            icon: const Icon(Icons.more_vert, color: Colors.white70, size: 18),
+                                            onSelected: (action) {
+                                              switch (action) {
+                                                case 'extend':
+                                                  _extendChallenge(challenge.id, data);
+                                                  break;
+                                                case 'edit':
+                                                  _editChallenge(challenge.id, data);
+                                                  break;
+                                                case 'end':
+                                                  _endChallenge(challenge.id);
+                                                  break;
+                                                case 'delete':
+                                                  _deleteChallenge(challenge.id);
+                                                  break;
+                                              }
+                                            },
+                                            itemBuilder: (ctx) => [
+                                              if (isActive)
+                                                const PopupMenuItem(
+                                                  value: 'extend',
+                                                  child: Text('تمديد'),
+                                                ),
+                                              const PopupMenuItem(
+                                                value: 'edit',
+                                                child: Text('تعديل'),
+                                              ),
+                                              if (isActive)
+                                                const PopupMenuItem(
+                                                  value: 'end',
+                                                  child: Text('إنهاء'),
+                                                ),
+                                              const PopupMenuItem(
+                                                value: 'delete',
+                                                child: Text('حذف'),
                                               ),
                                             ],
                                           ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
+                                        ],
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             );
@@ -689,6 +592,63 @@ class _AdminChallengesPageState extends State<AdminChallengesPage>
                   ),
                 ],
               ),
+      ),
+    );
+  }
+
+  void _showChallengeDetails(String challengeId, Map<String, dynamic> data) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A242F),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(data['title'] ?? 'تحدي',
+            style: const TextStyle(color: Colors.white)),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'الجائزة: ${data['prize']} ${data['currency'] == 'points' ? 'نقاط 🍎' : 'نجوم 🪙'}',
+                style: TextStyle(color: goldColor, fontSize: 13),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'الحالة: ${(data['isActive'] ?? false) ? 'نشط' : 'منتهي'} • المدة المتبقية: ${data['endAt'] != null ? _formatDuration(data['endAt']) : '---'}',
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              if ((data['details'] ?? '').toString().isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text('التفاصيل:',
+                    style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text('${data['details']}',
+                    style: const TextStyle(color: Colors.white, fontSize: 12)),
+              ],
+              if ((data['conditions'] ?? '').toString().isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text('الشروط:',
+                    style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text('${data['conditions']}',
+                    style: const TextStyle(color: Colors.white, fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إغلاق'),
+          ),
+        ],
       ),
     );
   }
@@ -1024,7 +984,7 @@ class _AdminChallengesPageState extends State<AdminChallengesPage>
                           : data['imageUrl'] != null && data['imageUrl'].isNotEmpty
                               ? ClipRRect(
                                   borderRadius: BorderRadius.circular(10),
-                                  child: Image.network(
+                                  child: SmartNetworkImage(
                                     data['imageUrl'],
                                     fit: BoxFit.cover,
                                     width: double.infinity,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class AnimatedOverlayNotification extends StatefulWidget {
   final String? title;
@@ -79,7 +80,7 @@ class _AnimatedOverlayNotificationState
                 if (widget.imageUrl != null && widget.imageUrl!.isNotEmpty)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: Image.network(
+                    child: SmartNetworkImage(
                       widget.imageUrl!,
                       width: 48,
                       height: 48,

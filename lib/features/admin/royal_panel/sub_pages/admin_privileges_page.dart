@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../services/royal_privilege_service.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 /// إدارة الامتيازات الملكية لكل مستخدم — تفعيل/إلغاء يدوي + ضبط المستوى
 class AdminPrivilegesPage extends StatefulWidget {
@@ -154,88 +155,140 @@ class _AdminPrivilegesPageState extends State<AdminPrivilegesPage> {
           title: const Text('إدارة الامتيازات الملكية',
               style: TextStyle(color: Colors.white)),
         ),
-        body: Row(
-          children: [
-            // عمود البحث
-            SizedBox(
-              width: 300,
-              child: Column(
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 700;
+            final searchColumn = SizedBox(
+              width: isWide ? 300 : double.infinity,
+              height: isWide ? double.infinity : 220,
+              child: _buildSearchColumn(),
+            );
+            final privilegePanel = _selected == null
+                ? const Center(
+                    child: Text('ابحث عن عضو لإدارة امتيازاته',
+                        style: TextStyle(color: Colors.white38)))
+                : _buildPrivilegePanel();
+            if (isWide) {
+              return Row(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _searchCtrl,
-                            style: const TextStyle(color: Colors.white),
-                            decoration: InputDecoration(
-                              hintText: 'Royal ID أو الاسم',
-                              hintStyle:
-                                  const TextStyle(color: Colors.white38),
-                              filled: true,
-                              fillColor:
-                                  Colors.white.withValues(alpha: 0.06),
-                              border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide.none),
-                            ),
-                            onSubmitted: (_) => _search(),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          onPressed: _searching ? null : _search,
-                          icon: _searching
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2))
-                              : const Icon(Icons.search,
-                                  color: Color(0xFFC5A059)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: _results.length,
-                      itemBuilder: (context, i) {
-                        final d = _results[i].data();
-                        final selected = _selected?.id == _results[i].id;
-                        return ListTile(
-                          dense: true,
-                          selected: selected,
-                          selectedTileColor:
-                              const Color(0xFFC5A059).withValues(alpha: 0.15),
-                          title: Text(d['name'] ?? '—',
-                              style: const TextStyle(
-                                  color: Colors.white, fontSize: 13)),
-                          subtitle: Text(
-                              '${d['royalId'] ?? ''} • مستوى ${d['userLevel'] ?? 1}',
-                              style: const TextStyle(
-                                  color: Colors.white54, fontSize: 11)),
-                          onTap: () => _select(_results[i]),
-                        );
-                      },
-                    ),
-                  ),
+                  searchColumn,
+                  const VerticalDivider(color: Colors.white12),
+                  Expanded(child: privilegePanel),
                 ],
-              ),
-            ),
-            const VerticalDivider(color: Colors.white12),
-            // عمود الامتيازات
-            Expanded(
-              child: _selected == null
-                  ? const Center(
-                      child: Text('ابحث عن عضو لإدارة امتيازاته',
-                          style: TextStyle(color: Colors.white38)))
-                  : _buildPrivilegePanel(),
-            ),
-          ],
+              );
+            }
+            return Column(
+              children: [
+                searchColumn,
+                const Divider(color: Colors.white12, height: 1),
+                Expanded(child: privilegePanel),
+              ],
+            );
+          },
         ),
       ),
+    );
+  }
+
+  Widget _buildSearchColumn() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    hintText: 'Royal ID أو الاسم',
+                    hintStyle: const TextStyle(color: Colors.white38),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: 0.06),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none),
+                  ),
+                  onSubmitted: (_) => _search(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                onPressed: _searching ? null : _search,
+                icon: _searching
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.search, color: Color(0xFFC5A059)),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 560
+                  ? 3
+                  : constraints.maxWidth >= 300
+                      ? 2
+                      : 1;
+              return GridView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
+                  childAspectRatio: 2.0,
+                ),
+                itemCount: _results.length,
+                itemBuilder: (context, i) {
+                  final d = _results[i].data();
+                  final selected = _selected?.id == _results[i].id;
+                  return InkWell(
+                    onTap: () => _select(_results[i]),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? const Color(0xFFC5A059).withValues(alpha: 0.18)
+                            : Colors.white.withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: selected
+                                ? const Color(0xFFC5A059)
+                                : Colors.white10),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(d['name'] ?? '—',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 2),
+                          Text(
+                              '${d['royalId'] ?? ''} • مستوى ${d['userLevel'] ?? 1}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white54, fontSize: 10)),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -267,7 +320,7 @@ class _AdminPrivilegesPageState extends State<AdminPrivilegesPage> {
                   'Royal ID: ${_userData['royalId'] ?? '—'} • XP: ${_userData['royalXP'] ?? 0}',
                   style: const TextStyle(
                       color: Colors.white54, fontSize: 12)),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   const Text('المستوى الملكي: ',
@@ -293,69 +346,125 @@ class _AdminPrivilegesPageState extends State<AdminPrivilegesPage> {
                     icon: const Icon(Icons.add_circle,
                         color: Color(0xFFC5A059)),
                   ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: _saving ? null : _resetAllOverrides,
-                    icon: const Icon(Icons.restart_alt,
-                        color: Colors.orangeAccent, size: 18),
-                    label: const Text('إعادة ضبط التجاوزات',
-                        style: TextStyle(color: Colors.orangeAccent)),
-                  ),
                 ],
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _saving ? null : _resetAllOverrides,
+                  icon: const Icon(Icons.restart_alt,
+                      color: Colors.orangeAccent, size: 18),
+                  label: const Text('إعادة ضبط التجاوزات',
+                      style: TextStyle(color: Colors.orangeAccent)),
+                ),
               ),
             ],
           ),
         ),
         // قائمة الامتيازات
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(12),
-            itemCount: RoyalPrivilegeService.catalog.length,
-            itemBuilder: (context, i) {
-              final p = RoyalPrivilegeService.catalog[i];
-              final manual = settings[p.id];
-              final hasOverride = settings.containsKey(p.id) && manual is bool;
-              final effective = RoyalPrivilegeService.hasPrivilege(
-                userLevel: level,
-                privilegeSettings: settings,
-                privileges: privileges,
-                id: p.id,
-              );
-              return Card(
-                color: Colors.white.withValues(alpha: 0.03),
-                margin: const EdgeInsets.only(bottom: 8),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                        color: effective
-                            ? p.color.withValues(alpha: 0.5)
-                            : Colors.white10)),
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(p.icon, color: p.color, size: 22),
-                  title: Text(p.title,
-                      style: const TextStyle(
-                          color: Colors.white, fontSize: 13)),
-                  subtitle: Text(
-                      'يفتح عند رويال ${p.unlockLevel}'
-                      '${hasOverride ? (manual == true ? ' • منح يدوي' : ' • ملغى يدوياً') : ''}',
-                      style: TextStyle(
-                          color: manual is bool
-                              ? Colors.amberAccent
-                              : Colors.white38,
-                          fontSize: 10)),
-                  trailing: SegmentedButton<bool?>(
-                    segments: const [
-                      ButtonSegment(value: null, label: Text('تلقائي')),
-                      ButtonSegment(value: true, label: Text('تفعيل')),
-                      ButtonSegment(value: false, label: Text('إيقاف')),
-                    ],
-                    selected: {hasOverride ? manual : null},
-                    onSelectionChanged: _saving
-                        ? null
-                        : (s) => _setPrivilege(p.id, s.first),
-                  ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 700
+                  ? 3
+                  : constraints.maxWidth >= 360
+                      ? 2
+                      : 1;
+              return GridView.builder(
+                padding: const EdgeInsets.all(12),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  childAspectRatio: 1.6,
                 ),
+                itemCount: RoyalPrivilegeService.catalog.length,
+                itemBuilder: (context, i) {
+                  final p = RoyalPrivilegeService.catalog[i];
+                  final manual = settings[p.id];
+                  final hasOverride =
+                      settings.containsKey(p.id) && manual is bool;
+                  final effective = RoyalPrivilegeService.hasPrivilege(
+                    userLevel: level,
+                    privilegeSettings: settings,
+                    privileges: privileges,
+                    id: p.id,
+                  );
+                  return Card(
+                    color: Colors.white.withValues(alpha: 0.03),
+                    margin: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(
+                            color: effective
+                                ? p.color.withValues(alpha: 0.5)
+                                : Colors.white10)),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(p.icon, color: p.color, size: 20),
+                              const Spacer(),
+                              PopupMenuButton<bool?>(
+                                enabled: !_saving,
+                                tooltip: hasOverride
+                                    ? (manual == true
+                                        ? 'مفعّل يدوياً'
+                                        : 'ملغى يدوياً')
+                                    : 'تلقائي',
+                                icon: Icon(
+                                  hasOverride
+                                      ? (manual == true
+                                          ? Icons.check_circle
+                                          : Icons.cancel)
+                                      : Icons.autorenew,
+                                  color: hasOverride
+                                      ? (manual == true
+                                          ? Colors.greenAccent
+                                          : Colors.redAccent)
+                                      : Colors.white38,
+                                  size: 20,
+                                ),
+                                onSelected: (v) => _setPrivilege(p.id, v),
+                                itemBuilder: (ctx) => const [
+                                  PopupMenuItem<bool?>(
+                                      value: null, child: Text('تلقائي')),
+                                  PopupMenuItem<bool?>(
+                                      value: true, child: Text('تفعيل')),
+                                  PopupMenuItem<bool?>(
+                                      value: false, child: Text('إيقاف')),
+                                ],
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Expanded(
+                            child: Text(p.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    height: 1.2)),
+                          ),
+                          Text(
+                              'يفتح عند رويال ${p.unlockLevel}'
+                              '${hasOverride ? (manual == true ? ' • منح يدوي' : ' • ملغى يدوياً') : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  color: manual is bool
+                                      ? Colors.amberAccent
+                                      : Colors.white38,
+                                  fontSize: 9)),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               );
             },
           ),

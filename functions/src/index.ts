@@ -72,6 +72,31 @@ import {processRoyalSnakeMatch} from "./games/royalSnake";
 import {isRecentAuthentication} from "./accountDeletion";
 import {mergeAuthCreatedUserData} from "./userBootstrap";
 import {trackRoomVisitor, trackRoomGift, trackRoomBattle} from "./roomStats";
+import {searchMentionUsers, getPopularHashtags} from "./socialSearch";
+import {recordEffectStat} from "./effects";
+import {
+  sendChatSocialNotifications,
+  sendPostSocialNotifications,
+  sendReelSocialNotifications,
+  sendStorySocialNotifications,
+  sendPostCommentSocialNotifications,
+  sendReelCommentSocialNotifications,
+  sendStoryReplySocialNotifications,
+  sendFamilyMessageSocialNotifications,
+} from "./socialNotifications";
+
+export {searchMentionUsers, getPopularHashtags};
+export {recordEffectStat};
+export {
+  sendChatSocialNotifications,
+  sendPostSocialNotifications,
+  sendReelSocialNotifications,
+  sendStorySocialNotifications,
+  sendPostCommentSocialNotifications,
+  sendReelCommentSocialNotifications,
+  sendStoryReplySocialNotifications,
+  sendFamilyMessageSocialNotifications,
+};
 
 export {manageChallenge, claimChallengeReward, purchaseRoyalId, assignRoyalIdToUser, respondToRoyalIdRequest, verifyRoyalIdPersistence, sendGift, sendChatGift, sendPushNotification, sendBroadcastNotification, sendGlobalAppNotification, updateUserPointsXP, processReferral, convertFriendshipReward, activateLoyaltyGift, purchaseLoyaltyPackage, expireLoyaltyPackages, adjustLoyaltyWallet, adminResetLoyaltyData, resetMyLoyaltyData, claimVerificationReward, purchaseVehicle, purchaseRoomTheme, purchaseVerification, purchaseStoreItem, deductRoyalXoEntryFee, deductRoyalSnakeEntryFee, activateAgencyMember, completeRoyalCenterTask, completeRoyalCenterTaskV2, createRoyalTaskAdSession, ensureRoyalTaskCycleV2, cpaLeadPostback, processRoyalSnakeMatch, purchaseVipPackage, revokeExpiredVipPrivileges, purchaseVoiceItem, purchaseCatalogItem, debitUserCurrency, sendRoomGift, claimVipDailyGift, purchaseRoomPin, joinFanClub, purchaseRoomLock, purchaseRoyalWatch, openLuckyBox, payRoomEntryFee, purchaseMicMode, startTeamBattle, createVoiceRoom, chargeChatMedia, refundChatMedia, claimLevelReward, agencyTransfer, unityGameAction, awardGameCurrency, claimDailyChallengeProgress, awardSocialReward, claimRoyalChest, awardRoyalXP, familyClaimLevelRewards, familyWarContribute, familyDonate, familyClaimDailyBonus, familyClaimDailyLogin, familyClaimActivityReward, trackRoomVisitor, trackRoomGift, trackRoomBattle};
 
@@ -1541,11 +1566,30 @@ export const resolveSocialMentions = functions.region("us-central1").https.onCal
         }
         if (snap.empty) {
           snap = await db.collection("users")
+            .where("displayName", "==", token).limit(1).get();
+        }
+        if (snap.empty) {
+          const spaced = token.replace(/_/g, " ");
+          if (spaced !== token) {
+            snap = await db.collection("users")
+              .where("name", "==", spaced).limit(1).get();
+            if (snap.empty) {
+              snap = await db.collection("users")
+                .where("displayName", "==", spaced).limit(1).get();
+            }
+          }
+        }
+        if (snap.empty) {
+          snap = await db.collection("users")
             .where("royalId", "==", token).limit(1).get();
         }
         if (snap.empty) {
           snap = await db.collection("users")
             .where("shortId", "==", token).limit(1).get();
+        }
+        if (snap.empty) {
+          snap = await db.collection("users")
+            .where("shortIdKey", "==", key).limit(1).get();
         }
         if (!snap.empty) {
           const d = snap.docs[0].data() || {};

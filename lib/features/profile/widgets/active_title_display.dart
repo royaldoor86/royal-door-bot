@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class ActiveTitleDisplay extends StatelessWidget {
   const ActiveTitleDisplay({
@@ -22,7 +24,7 @@ class ActiveTitleDisplay extends StatelessWidget {
       return _buildTitle(imageUrl ?? '');
     }
 
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+    return StableStreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance.collection('titles').doc(titleId).snapshots(),
       builder: (context, snapshot) {
         final catalogImageUrl = snapshot.data?.data()?['imageUrl'] as String?;
@@ -33,7 +35,7 @@ class ActiveTitleDisplay extends StatelessWidget {
 
   Widget _buildTitle(String resolvedImageUrl) {
     if (resolvedImageUrl.isEmpty) return const SizedBox.shrink();
-    return Image.network(
+    return SmartNetworkImage(
       resolvedImageUrl,
       width: imageWidth,
       height: imageHeight,

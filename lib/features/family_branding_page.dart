@@ -6,6 +6,8 @@ import 'dart:io';
 import '../services/family_service.dart';
 import '../services/storage_service.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class FamilyBrandingPage extends StatefulWidget {
   final String familyId;
@@ -156,7 +158,7 @@ class _FamilyBrandingPageState extends State<FamilyBrandingPage> {
                 color: Colors.black.withValues(alpha: 0.9),
                 child: Center(
                   child: InteractiveViewer(
-                    child: Image.network(
+                    child: SmartNetworkImage(
                       imageUrl,
                       fit: BoxFit.contain,
                       errorBuilder: (context, error, stackTrace) {
@@ -207,7 +209,7 @@ class _FamilyBrandingPageState extends State<FamilyBrandingPage> {
               padding: const EdgeInsets.all(20),
               children: [
                 // Current Branding Status
-                StreamBuilder<DocumentSnapshot>(
+                StableStreamBuilder<DocumentSnapshot>(
                   stream: _db
                       .collection('families')
                       .doc(widget.familyId)
@@ -298,7 +300,7 @@ class _FamilyBrandingPageState extends State<FamilyBrandingPage> {
                                       ),
                                       child: ClipRRect(
                                         borderRadius: BorderRadius.circular(12),
-                                        child: Image.network(
+                                        child: SmartNetworkImage(
                                           backgroundUrl,
                                           fit: BoxFit.cover,
                                           errorBuilder:

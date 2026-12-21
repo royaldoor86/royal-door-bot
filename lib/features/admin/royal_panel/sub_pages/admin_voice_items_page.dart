@@ -3,6 +3,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../data/royal_voice_catalog.dart';
 import '../../../../widgets/mic_frame_widget.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 /// إدارة عناصر الصوت الملكية: إطارات المايك + الفقاعات + مقاعد رويال
 /// المجموعات: mic_styles | bubbles | royal_seats
@@ -116,7 +119,7 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
           ),
         ),
         Expanded(
-          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          child: StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: _db.collection(collection).snapshots(),
             builder: (context, snap) {
               if (!snap.hasData) {
@@ -130,7 +133,9 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
                       style: const TextStyle(color: Colors.white38)),
                 );
               }
-              return ListView.builder(
+              return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.85, spacing: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 itemCount: docs.length,
                 itemBuilder: (context, i) {
@@ -138,53 +143,74 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
                   final d = doc.data();
                   final active = d['isActive'] != false;
                   return Card(
+                    margin: EdgeInsets.zero,
                     color: Colors.white.withValues(alpha: 0.04),
-                    margin: const EdgeInsets.only(bottom: 10),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                         side: BorderSide(
                             color: active
                                 ? gold.withValues(alpha: 0.3)
                                 : Colors.white10)),
-                    child: ListTile(
-                      leading: _buildThumb(d, type),
-                      title: Text(d['name'] ?? 'بدون اسم',
-                          style: const TextStyle(color: Colors.white)),
-                      subtitle: Text(
-                          '${d['price'] ?? d['coinsPrice'] ?? 0} نقطة'
-                          '${active ? '' : ' • غير مفعّل'}',
-                          style: TextStyle(
-                              color: active ? gold : Colors.white38,
-                              fontSize: 12)),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Column(
                         children: [
-                          IconButton(
-                            icon: Icon(
-                                active
-                                    ? Icons.toggle_on
-                                    : Icons.toggle_off,
-                                color: active ? Colors.green : Colors.white38),
-                            onPressed: () => doc.reference.update(
-                                {'isActive': !active}),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.card_giftcard,
-                                color: Colors.amber, size: 20),
-                            tooltip: 'منح لعضو',
-                            onPressed: () =>
-                                _showGrantDialog(doc, type),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.edit,
-                                color: Colors.blueAccent, size: 20),
-                            onPressed: () =>
-                                _showItemDialog(collection, type, doc),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.delete,
-                                color: Colors.redAccent, size: 20),
-                            onPressed: () => _confirmDelete(doc),
+                          SizedBox(height: 56, child: Center(child: _buildThumb(d, type))),
+                          const SizedBox(height: 4),
+                          Text(d['name'] ?? 'بدون اسم',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold)),
+                          Text(
+                              '${d['price'] ?? d['coinsPrice'] ?? 0} نقطة'
+                              '${active ? '' : ' • غير مفعّل'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  color: active ? gold : Colors.white38,
+                                  fontSize: 10)),
+                          const Spacer(),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                    active
+                                        ? Icons.toggle_on
+                                        : Icons.toggle_off,
+                                    color: active
+                                        ? Colors.green
+                                        : Colors.white38,
+                                    size: 18),
+                                onPressed: () => doc.reference
+                                    .update({'isActive': !active}),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.card_giftcard,
+                                    color: Colors.amber, size: 16),
+                                tooltip: 'منح لعضو',
+                                onPressed: () =>
+                                    _showGrantDialog(doc, type),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.edit,
+                                    color: Colors.blueAccent, size: 16),
+                                onPressed: () =>
+                                    _showItemDialog(collection, type, doc),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.delete,
+                                    color: Colors.redAccent, size: 16),
+                                onPressed: () => _confirmDelete(doc),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -204,7 +230,7 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
     if (url.isNotEmpty) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: CachedNetworkImage(
+        child: SmartCachedImage(
           imageUrl: url,
           width: 44,
           height: 44,

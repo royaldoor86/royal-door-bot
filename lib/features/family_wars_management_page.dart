@@ -6,6 +6,7 @@ import '../models/family_war_model.dart';
 import '../models/war_challenge_model.dart';
 import '../app_theme.dart';
 import 'dart:ui' as ui;
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyWarsManagementPage extends StatefulWidget {
   final String familyId;
@@ -909,7 +910,7 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
       builder: (context, constraints) {
         final isWideScreen = constraints.maxWidth > 600;
 
-        return StreamBuilder<List<FamilyWarModel>>(
+        return StableStreamBuilder<List<FamilyWarModel>>(
           stream: _familyService.getFamilyWars(widget.familyId),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -1355,7 +1356,7 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
         content: SizedBox(
           width: double.maxFinite,
           height: 400,
-          child: StreamBuilder<QuerySnapshot>(
+          child: StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .where(FieldPath.documentId, isNotEqualTo: widget.familyId)
@@ -1575,7 +1576,7 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
                 ),
               ),
               Expanded(
-                child: StreamBuilder<QuerySnapshot>(
+                child: StableStreamBuilder<QuerySnapshot>(
                   stream: _familyService.getArbitrationRequests(currentWar.id),
                   builder: (context, snapshot) {
                     if (!snapshot.hasData) {
@@ -1847,7 +1848,7 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
                 ),
               ),
               Expanded(
-                child: StreamBuilder<QuerySnapshot>(
+                child: StableStreamBuilder<QuerySnapshot>(
                   stream:
                       _familyService.getReconciliationRequests(currentWar.id),
                   builder: (context, snapshot) {
@@ -2078,7 +2079,7 @@ class _FamilyWarsManagementPageState extends State<FamilyWarsManagementPage>
             );
           }
 
-          return StreamBuilder<QuerySnapshot>(
+          return StableStreamBuilder<QuerySnapshot>(
             stream: _familyService.getBattleDetails(currentWar.id),
             builder: (context, snapshot) {
               if (!snapshot.hasData) {

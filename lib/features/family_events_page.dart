@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyEventsPage extends StatefulWidget {
   final String familyId;
@@ -125,7 +126,7 @@ class _FamilyEventsPageState extends State<FamilyEventsPage> {
             ],
           ),
           const SizedBox(height: 10),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('family_events')
                 .where('familyId', isEqualTo: widget.familyId)
@@ -222,7 +223,7 @@ class _FamilyEventsPageState extends State<FamilyEventsPage> {
   }
 
   Widget _buildUpcomingEvents() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('family_events')
           .where('familyId', isEqualTo: widget.familyId)
@@ -419,7 +420,7 @@ class _FamilyEventsPageState extends State<FamilyEventsPage> {
                   fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 20),
-            StreamBuilder<QuerySnapshot>(
+            StableStreamBuilder<QuerySnapshot>(
               stream: _db
                   .collection('family_events')
                   .where('familyId', isEqualTo: widget.familyId)

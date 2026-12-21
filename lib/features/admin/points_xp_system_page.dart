@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 /// صفحة إدارة نظام المستويات والخبرة الملكي
 class PointsXPSystemPage extends StatelessWidget {
@@ -14,7 +16,7 @@ class PointsXPSystemPage extends StatelessWidget {
         backgroundColor: const Color(0xFF16002B),
         centerTitle: true,
       ),
-      body: StreamBuilder<QuerySnapshot>(
+      body: StableStreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance.collection('users').snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -27,47 +29,62 @@ class PointsXPSystemPage extends StatelessWidget {
                     style: TextStyle(color: Colors.white54)));
           }
           final users = snapshot.data?.docs ?? [];
-          return ListView.builder(
+          return GridView.builder(
             padding: const EdgeInsets.all(12),
+            gridDelegate: adminGridDelegate(context,
+                childAspectRatio: 1.0, spacing: 10),
             itemCount: users.length,
             itemBuilder: (context, i) {
               final u = users[i].data() as Map<String, dynamic>;
               return Card(
                 color: Colors.white.withValues(alpha: 0.05),
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                margin: EdgeInsets.zero,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(15)),
-                child: ListTile(
-                  title: Text(u['name'] ?? 'مستخدم',
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold)),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 4.0),
-                    child: Wrap(
-                      // تم تغيير Row إلى Wrap لإصلاح الـ Horizontal Overflow
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        _statText(
-                            'نجوم ⭐: ${u['stars'] ?? u['stars'] ?? 0}', Colors.blueAccent),
-                        _statText('خبرة XP: ${u['royalXP'] ?? u['xp'] ?? 0}', Colors.greenAccent),
-                        _statText(
-                          'مستوى: ${u['userLevel'] ?? u['level'] ?? 1}', Colors.orangeAccent),
-                      ],
-                    ),
-                  ),
-                  trailing: ElevatedButton(
-                    onPressed: () {
-                      _showUpdatePointsXPDialog(context, users[i].id, u);
-                    },
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber,
-                        foregroundColor: Colors.black,
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        minimumSize: const Size(60, 32)),
-                    child: const Text('تحديث', style: TextStyle(fontSize: 12)),
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(u['name'] ?? 'مستخدم',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          _statText(
+                              'نجوم ⭐: ${u['stars'] ?? u['stars'] ?? 0}', Colors.blueAccent),
+                          _statText('خبرة XP: ${u['royalXP'] ?? u['xp'] ?? 0}', Colors.greenAccent),
+                          _statText(
+                            'مستوى: ${u['userLevel'] ?? u['level'] ?? 1}', Colors.orangeAccent),
+                        ],
+                      ),
+                      const Spacer(),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            _showUpdatePointsXPDialog(context, users[i].id, u);
+                          },
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.amber,
+                              foregroundColor: Colors.black,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              minimumSize: const Size(60, 32)),
+                          child: const Text('تحديث',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               );

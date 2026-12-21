@@ -18,6 +18,9 @@ import '../../models/reel_model.dart';
 import 'widgets/mention_text.dart';
 import '../../services/firestore_service.dart';
 import '../../app_theme.dart';
+import '../../widgets/social_autocomplete_field.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 String formatPostDate(DateTime dt) {
   try {
     final now = DateTime.now();
@@ -279,7 +282,7 @@ void _showShareToFriendsSheet(
                         fontSize: 18,
                         fontWeight: FontWeight.bold))),
             Expanded(
-              child: StreamBuilder<List<UserModel>>(
+              child: StableStreamBuilder<List<UserModel>>(
                 stream: fs.streamFriends(uid),
                 builder: (context, snap) {
                   if (!snap.hasData) {
@@ -381,7 +384,7 @@ void openCommentsSheet(BuildContext context, PostModel post,
               ),
 
               Expanded(
-                child: StreamBuilder<List<Map<String, dynamic>>>(
+                child: StableStreamBuilder<List<Map<String, dynamic>>>(
                   stream: firestoreService.streamPostComments(post.id),
                   builder: (context, snap) {
                     if (!snap.hasData) {
@@ -501,7 +504,7 @@ void openCommentsSheet(BuildContext context, PostModel post,
                               color: Colors.white.withValues(alpha: 0.05),
                               borderRadius: BorderRadius.circular(25),
                             ),
-                            child: TextField(
+                            child: SocialAutocompleteField(
                               controller: controller,
                               maxLines: null,
                               style: const TextStyle(
@@ -997,7 +1000,7 @@ void _showReelShareToFriendsSheet(
                         fontSize: 18,
                         fontWeight: FontWeight.bold))),
             Expanded(
-              child: StreamBuilder<List<UserModel>>(
+              child: StableStreamBuilder<List<UserModel>>(
                 stream: fs.streamFriends(uid),
                 builder: (context, snap) {
                   if (!snap.hasData) {
@@ -1074,7 +1077,7 @@ class ImageViewer extends StatelessWidget {
       body: Center(
           child: InteractiveViewer(
               child:
-                  CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.contain))),
+                  SmartCachedImage(imageUrl: imageUrl, fit: BoxFit.contain))),
     );
   }
 }

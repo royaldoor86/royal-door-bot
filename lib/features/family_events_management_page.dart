@@ -4,6 +4,7 @@ import '../services/family_service.dart';
 import '../models/family_event_model.dart';
 import '../app_theme.dart';
 import 'dart:ui' as ui;
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyEventsManagementPage extends StatefulWidget {
   final String familyId;
@@ -63,7 +64,7 @@ class _FamilyEventsManagementPageState
               colors: [Color(0xFF3D0B16), Color(0xFF1A050E)],
             ),
           ),
-          child: StreamBuilder<List<FamilyEventModel>>(
+          child: StableStreamBuilder<List<FamilyEventModel>>(
             stream: _familyService.streamFamilyEvents(widget.familyId),
             builder: (context, snapshot) {
               if (!snapshot.hasData) {

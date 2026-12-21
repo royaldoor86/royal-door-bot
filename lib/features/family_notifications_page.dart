@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/family_service.dart';
 import '../models/family_notification_model.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyNotificationsPage extends StatefulWidget {
   final String familyId;
@@ -59,7 +60,7 @@ class _FamilyNotificationsPageState extends State<FamilyNotificationsPage> {
             children: [
               _buildFilterSection(),
               Expanded(
-                child: StreamBuilder<List<FamilyNotificationModel>>(
+                child: StableStreamBuilder<List<FamilyNotificationModel>>(
                   stream:
                       _familyService.streamFamilyNotifications(widget.familyId),
                   builder: (context, snapshot) {

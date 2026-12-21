@@ -198,7 +198,14 @@ export const sendRoomGift = functions
         roomId,
       });
 
-      tx.set(roomRef.collection("gift_events").doc(), {
+      const giftEventRef = roomRef.collection("gift_events").doc();
+      const effectId = String(giftData.effectId ?? giftId);
+      const effectVersion = Number(giftData.effectVersion ?? giftData.version ?? 1);
+      tx.set(giftEventRef, {
+        eventId: giftEventRef.id,
+        effectId,
+        effectVersion,
+        playAt: admin.firestore.Timestamp.fromMillis(Date.now() + 900),
         giftName: giftData.name,
         giftImageUrl,
         giftVideoUrl,
@@ -208,6 +215,7 @@ export const sendRoomGift = functions
         timestamp: admin.firestore.FieldValue.serverTimestamp(),
         giftType,
         soundUrl: giftData.soundUrl ?? null,
+        fallbackImageUrl: giftImageUrl,
       });
 
       // --- خبرة العائلة + حرب العائلات ---

@@ -43,6 +43,8 @@ import 'family_financial_reports_page.dart';
 import 'family_advanced_settings_page.dart';
 import 'profile/user_profile_page.dart';
 import '../widgets/feature_lock_wrapper.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class FamilyPage extends StatefulWidget {
   const FamilyPage({super.key});
@@ -64,6 +66,23 @@ class _FamilyPageState extends State<FamilyPage>
   int _minLevelFilter = 1;
   bool _isPrivateFilter = false;
   bool _isPlayingMusic = false;
+
+  /// كاش للـ streams — StreamBuilder يعيد الاشتراك بالكامل عند تغيّر
+  /// نسخة الـ stream، وإنشاؤها داخل build() كان يسبب resubscribe + وميض
+  /// عند كل rebuild (وثيقة المستخدم تتحدث كل ~دقيقة).
+  final Map<String, Stream<dynamic>> _streamCache = {};
+
+  Stream<T> _stableStream<T>(String key, Stream<T> Function() create) {
+    final cached = _streamCache[key];
+    if (cached != null) return cached as Stream<T>;
+    final stream = create();
+    _streamCache[key] = stream;
+    return stream;
+  }
+
+  Stream<DocumentSnapshot> _familyDocStream(String familyId) => _stableStream(
+      'familyDoc:$familyId',
+      () => _db.collection('families').doc(familyId).snapshots());
 
   // BannerAd? _bannerAd; // تعطيل الإعلانات مؤقتاً لحل مشكلة الرعشة
   // bool _isAdLoaded = false;
@@ -729,9 +748,11 @@ class _FamilyPageState extends State<FamilyPage>
                     fontWeight: FontWeight.bold)),
           ),
           Expanded(
-            child: StreamBuilder<List<UserModel>>(
-              stream: _firestoreService
-                  .streamFriends(FirebaseAuth.instance.currentUser!.uid),
+            child: StableStreamBuilder<List<UserModel>>(
+              stream: _stableStream(
+                  'friends:${FirebaseAuth.instance.currentUser!.uid}',
+                  () => _firestoreService.streamFriends(
+                      FirebaseAuth.instance.currentUser!.uid)),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
@@ -1086,9 +1107,10 @@ class _FamilyPageState extends State<FamilyPage>
         lockField: 'isFamilyLocked',
         child: Stack(
           children: [
-            StreamBuilder<UserModel>(
+            StableStreamBuilder<UserModel>(
                 stream: userAuth != null
-                    ? _firestoreService.streamUserData(userAuth.uid)
+                    ? _stableStream('userData:${userAuth.uid}',
+                        () => _firestoreService.streamUserData(userAuth.uid))
                     : null,
                 builder: (context, userSnapshot) {
                   if (userSnapshot.hasError) {
@@ -1211,14 +1233,17 @@ class _FamilyPageState extends State<FamilyPage>
         const SizedBox(height: 20),
         _buildSectionTitle('🏆 ترتيب أبطال الحروب'),
         Expanded(
-          child: StreamBuilder<List<FamilyModel>>(
-            stream: _db
-                .collection('families')
-                .orderBy('warExp', descending: true)
-                .limit(20)
-                .snapshots()
-                .map((s) =>
-                    s.docs.map((d) => FamilyModel.fromFirestore(d)).toList()),
+          child: StableStreamBuilder<List<FamilyModel>>(
+            stream: _stableStream(
+                'familiesWar',
+                () => _db
+                    .collection('families')
+                    .orderBy('warExp', descending: true)
+                    .limit(20)
+                    .snapshots()
+                    .map((s) => s.docs
+                        .map((d) => FamilyModel.fromFirestore(d))
+                        .toList())),
             builder: (context, snapshot) {
               if (!snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
@@ -1325,8 +1350,8 @@ class _FamilyPageState extends State<FamilyPage>
           onPressed: () => Navigator.pop(context)),
       actions: [
         if (user.familyId != null)
-          StreamBuilder<DocumentSnapshot>(
-              stream: _db.collection('families').doc(user.familyId).snapshots(),
+          StableStreamBuilder<DocumentSnapshot>(
+              stream: _familyDocStream(user.familyId!),
               builder: (context, snap) {
                 if (!snap.hasData || !snap.data!.exists) {
                   return const SizedBox();
@@ -1406,8 +1431,9 @@ class _FamilyPageState extends State<FamilyPage>
     );
   }
 
-  Widget _buildTopFamiliesList(bool hasFam) => StreamBuilder<List<FamilyModel>>(
-      stream: _familyService.getLeaderboard('total'),
+  Widget _buildTopFamiliesList(bool hasFam) => StableStreamBuilder<List<FamilyModel>>(
+      stream: _stableStream(
+          'leaderboardTotal', () => _familyService.getLeaderboard('total')),
       builder: (context, snapshot) => snapshot.hasData
           ? ListView.builder(
               padding: const EdgeInsets.all(20),
@@ -1427,8 +1453,8 @@ class _FamilyPageState extends State<FamilyPage>
               style: TextStyle(color: Colors.white24)));
     }
 
-    return StreamBuilder<DocumentSnapshot>(
-        stream: _db.collection('families').doc(user.familyId).snapshots(),
+    return StableStreamBuilder<DocumentSnapshot>(
+        stream: _familyDocStream(user.familyId!),
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
             return const Center(
@@ -1604,8 +1630,8 @@ class _FamilyPageState extends State<FamilyPage>
               style: TextStyle(color: Colors.white24)));
     }
 
-    return StreamBuilder<DocumentSnapshot>(
-        stream: _db.collection('families').doc(user.familyId).snapshots(),
+    return StableStreamBuilder<DocumentSnapshot>(
+        stream: _familyDocStream(user.familyId!),
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
             return const Center(
@@ -1689,9 +1715,11 @@ class _FamilyPageState extends State<FamilyPage>
                           subtitle: family.creatorId.isEmpty
                               ? const Text('مستخدم غير معروف',
                                   style: TextStyle(color: Colors.white70))
-                              : StreamBuilder<UserModel>(
-                                  stream: FirestoreService()
-                                      .streamPublicUserData(family.creatorId),
+                              : StableStreamBuilder<UserModel>(
+                                  stream: _stableStream(
+                                      'publicUser:${family.creatorId}',
+                                      () => FirestoreService()
+                                          .streamPublicUserData(family.creatorId)),
                                   builder: (context, userSnap) {
                                     if (userSnap.connectionState ==
                                         ConnectionState.waiting) {
@@ -1748,14 +1776,16 @@ class _FamilyPageState extends State<FamilyPage>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildSectionTitle('🏆 كبار المساهمين'),
-        StreamBuilder<QuerySnapshot>(
-          stream: _db
-              .collection('families')
-              .doc(familyId)
-              .collection('members')
-              .orderBy('totalContribution', descending: true)
-              .limit(3)
-              .snapshots(),
+        StableStreamBuilder<QuerySnapshot>(
+          stream: _stableStream(
+              'topContrib:$familyId',
+              () => _db
+                  .collection('families')
+                  .doc(familyId)
+                  .collection('members')
+                  .orderBy('totalContribution', descending: true)
+                  .limit(3)
+                  .snapshots()),
           builder: (context, snapshot) {
             if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
               return const SizedBox.shrink();
@@ -1929,14 +1959,15 @@ class _FamilyPageState extends State<FamilyPage>
   }
 
   Widget _buildMembersList(FamilyModel family, UserModel currentUser) =>
-      StreamBuilder<List<Map<String, dynamic>>>(
+      StableStreamBuilder<List<Map<String, dynamic>>>(
         // قراءة users.where(membida) مقيّدة — نجلب الأعضاء من members subcollection
         // (قراءة عامة) ثم ندمج ملفاتهم العامة عبر Cloud Function
-        stream: _db
-            .collection('families')
-            .doc(family.id)
-            .collection('members')
-            .snapshots()
+        stream: _stableStream('members:${family.id}', () {
+          return _db
+              .collection('families')
+              .doc(family.id)
+              .collection('members')
+              .snapshots()
             .asyncMap((snap) async {
           final memberDocs = snap.docs;
           final uids = memberDocs
@@ -1959,6 +1990,7 @@ class _FamilyPageState extends State<FamilyPage>
               'familyRole': m['role'] ?? m['familyRole'],
             };
           }).toList();
+          });
         }),
         builder: (context, snap) {
           if (!snap.hasData) {
@@ -2309,8 +2341,10 @@ class _FamilyPageState extends State<FamilyPage>
                 const SizedBox(height: 20)
               ]))));
 
-  Widget _buildSearchList(bool hasFam) => StreamBuilder<List<FamilyModel>>(
-      stream: _familyService.searchFamilies(_searchQuery),
+  Widget _buildSearchList(bool hasFam) => StableStreamBuilder<List<FamilyModel>>(
+      stream: _stableStream(
+          'searchFamilies:$_searchQuery',
+          () => _familyService.searchFamilies(_searchQuery)),
       builder: (c, snapshot) {
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
@@ -2448,12 +2482,14 @@ class _FamilyPageState extends State<FamilyPage>
   }
 
   Widget _buildFamilyInventoryItems(String familyId, String type) {
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('families')
-          .doc(familyId)
-          .collection('purchased_items')
-          .snapshots(),
+    return StableStreamBuilder<QuerySnapshot>(
+      stream: _stableStream(
+          'purchasedItems:$familyId:$type',
+          () => FirebaseFirestore.instance
+              .collection('families')
+              .doc(familyId)
+              .collection('purchased_items')
+              .snapshots()),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
@@ -2671,7 +2707,7 @@ class _FamilyPageState extends State<FamilyPage>
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: Image.network(
+      child: SmartNetworkImage(
         imageUrl,
         width: 36,
         height: 36,

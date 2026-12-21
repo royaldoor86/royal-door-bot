@@ -154,11 +154,11 @@ class AppTheme {
       bool effectiveRoyal =
           isRoyal ?? (Theme.of(context).primaryColor == royalPink);
 
+      // BackdropFilter (blur) removed for scroll performance — it forces a
+      // full-screen re-blur every frame and causes heavy jank in lists.
       return ClipRRect(
         borderRadius: borderRadius ?? BorderRadius.circular(20),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-          child: Container(
+        child: Container(
             width: width,
             height: height,
             margin: margin,
@@ -195,7 +195,6 @@ class AppTheme {
               child: child,
             ),
           ),
-        ),
       );
     });
   }

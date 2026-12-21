@@ -88,7 +88,7 @@ class AdManager {
       debugPrint("AdManager: SDK Initialized successfully");
       
       loadRewardedAd();
-      loadAppOpenAd();
+      // تم تعطيل تحميل App Open أثناء بدء التطبيق لتقليل الثقل ومنع فقدان الشاشة.
     } catch (e) {
       debugPrint("AdManager: Initialization error: $e");
       // Even if consent fails, try to set sdkReady so we can attempt loading ads
@@ -324,7 +324,14 @@ class AdManager {
           _loadAttempts++;
           _adStatusController.add(false);
 
-          // Retry with capped backoff
+          // Retry with capped backoff, stop auto-retrying after too many
+          // consecutive failures to avoid background overload. Explicit
+          // calls to loadRewardedAd()/showRewardedAd() still retry.
+          if (_loadAttempts >= 10) {
+            debugPrint(
+                "AdManager: Too many failed attempts, pausing auto-retry");
+            return;
+          }
           int retrySeconds = (_loadAttempts * 10).clamp(5, 60);
           Future.delayed(
               Duration(seconds: retrySeconds), () => loadRewardedAd());

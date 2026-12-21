@@ -4,6 +4,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../app_theme.dart';
 import '../../theme/design_tokens.dart';
 import '../../theme/reusable_widgets.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminRoomsPage extends StatefulWidget {
   const AdminRoomsPage({super.key});
@@ -465,7 +467,7 @@ class _AdminRoomsPageState extends State<AdminRoomsPage> {
             ),
           ),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
+            child: StableStreamBuilder<QuerySnapshot>(
               stream:
                   FirebaseFirestore.instance.collection('rooms').snapshots(),
               builder: (context, snapshot) {
@@ -491,8 +493,11 @@ class _AdminRoomsPageState extends State<AdminRoomsPage> {
                       .toList();
                 }
 
-                return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.0, spacing: 10),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 8),
                   itemCount: docs.length,
                   itemBuilder: (context, index) {
                     final data = docs[index].data() as Map<String, dynamic>;
@@ -502,81 +507,112 @@ class _AdminRoomsPageState extends State<AdminRoomsPage> {
                     final String? rank = data['vipRank'];
 
                     return Container(
-                      margin:
-                          const EdgeInsets.only(bottom: DesignTokens.spacingSm),
                       decoration: BoxDecoration(
-                        color: DesignTokens.neutralWhite
-                            .withValues(alpha: DesignTokens.opacityGlass),
-                        borderRadius:
-                            BorderRadius.circular(DesignTokens.borderRadiusLg),
+                        color: DesignTokens.neutralWhite.withValues(
+                            alpha: DesignTokens.opacityGlass),
+                        borderRadius: BorderRadius.circular(
+                            DesignTokens.borderRadiusLg),
                         border: rank != null
                             ? Border.all(
                                 color: DesignTokens.primaryGold
                                     .withValues(alpha: 0.3),
                                 width: 1)
-                            : null,
+                            : Border.all(
+                                color: Colors.white.withValues(alpha: 0.06)),
                       ),
                       child: Column(
                         children: [
-                          ListTile(
-                            leading: Icon(
-                                rank != null ? Icons.stars : Icons.mic,
-                                color: DesignTokens.primaryGold),
-                            title: Text(data['name'] ?? "غرفة",
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold)),
-                            subtitle: Text(
-                                rank != null
-                                    ? "رتبة: $rank | مايكات: $mics"
-                                    : "ID: $id | المايكات: $mics",
-                                style: const TextStyle(
-                                    color: Colors.white54, fontSize: 11)),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 10, 4, 0),
+                            child: Row(
                               children: [
+                                Icon(rank != null ? Icons.stars : Icons.mic,
+                                    color: DesignTokens.primaryGold,
+                                    size: 22),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(data['name'] ?? "غرفة",
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12)),
+                                      Text(
+                                          rank != null
+                                              ? "رتبة: $rank | مايكات: $mics"
+                                              : "ID: $id | مايكات: $mics",
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              color: Colors.white54,
+                                              fontSize: 9)),
+                                    ],
+                                  ),
+                                ),
                                 IconButton(
+                                    visualDensity: VisualDensity.compact,
                                     icon: Icon(
-                                        isClosed ? Icons.lock : Icons.lock_open,
+                                        isClosed
+                                            ? Icons.lock
+                                            : Icons.lock_open,
                                         color: isClosed
                                             ? Colors.red
-                                            : Colors.green),
-                                    onPressed: () => FirebaseFirestore.instance
-                                        .collection('rooms')
-                                        .doc(id)
-                                        .update({'isClosed': !isClosed})),
+                                            : Colors.green,
+                                        size: 18),
+                                    onPressed: () =>
+                                        FirebaseFirestore.instance
+                                            .collection('rooms')
+                                            .doc(id)
+                                            .update(
+                                                {'isClosed': !isClosed})),
                                 IconButton(
+                                    visualDensity: VisualDensity.compact,
                                     icon: const Icon(Icons.delete,
-                                        color: Colors.redAccent),
+                                        color: Colors.redAccent, size: 18),
                                     onPressed: () =>
                                         _deleteRoom(id, data['name'])),
                               ],
                             ),
                           ),
+                          const Spacer(),
                           Padding(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 8),
+                                horizontal: 8, vertical: 6),
                             child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceAround,
+                              mainAxisAlignment:
+                                  MainAxisAlignment.spaceAround,
                               children: [
                                 TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 4)),
                                     icon: const Icon(Icons.password,
-                                        size: 16,
+                                        size: 14,
                                         color: DesignTokens.primaryGold),
                                     label: const Text("رقم سري",
                                         style: TextStyle(
-                                            fontSize: 12,
+                                            fontSize: 10,
                                             color: Colors.white70)),
-                                    onPressed: () => _setRoomPassword(id)),
+                                    onPressed: () =>
+                                        _setRoomPassword(id)),
                                 TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 4)),
                                     icon: const Icon(Icons.add_task,
-                                        size: 16,
+                                        size: 14,
                                         color: DesignTokens.primaryGold),
                                     label: const Text("المايكات",
                                         style: TextStyle(
-                                            fontSize: 12,
+                                            fontSize: 10,
                                             color: Colors.white70)),
-                                    onPressed: () => _manageMics(id, mics)),
+                                    onPressed: () =>
+                                        _manageMics(id, mics)),
                               ],
                             ),
                           )

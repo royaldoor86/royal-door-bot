@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../services/firestore_service.dart';
 import '../models/user_model.dart';
 import '../widgets/feature_lock_wrapper.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class PointsPage extends StatefulWidget {
   const PointsPage({super.key});
@@ -43,7 +44,7 @@ class _PointsPageState extends State<PointsPage> {
       textDirection: TextDirection.rtl,
       child: FeatureLockWrapper(
         lockField: 'isLeaderboardLocked',
-        child: StreamBuilder<UserModel>(
+        child: StableStreamBuilder<UserModel>(
           stream: userAuth != null
               ? _firestoreService.streamUserData(userAuth.uid)
               : null,
@@ -190,7 +191,7 @@ class _PointsPageState extends State<PointsPage> {
   }
 
   Widget _buildFriendlyLeaderboard() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('users')
           .orderBy('agentData.friendlyCoins', descending: true)
@@ -372,7 +373,7 @@ class _PointsPageState extends State<PointsPage> {
   }
 
   Widget _buildFriendlyHistory(String uid) {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('users')
           .doc(uid)

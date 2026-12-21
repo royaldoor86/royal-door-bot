@@ -7,6 +7,8 @@ import '../../services/firestore_service.dart';
 import '../../services/storage_service.dart';
 import '../../models/post_model.dart';
 import '../../app_theme.dart';
+import '../../widgets/social_autocomplete_field.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class EditPostPage extends StatefulWidget {
   final PostModel post;
@@ -18,6 +20,7 @@ class EditPostPage extends StatefulWidget {
 
 class _EditPostPageState extends State<EditPostPage> {
   late TextEditingController _textController;
+  final FocusNode _textFocusNode = FocusNode();
   final List<dynamic> _mediaList =
       []; // Can contain String (URLs) or File (Local)
   bool _isLoading = false;
@@ -45,6 +48,7 @@ class _EditPostPageState extends State<EditPostPage> {
   @override
   void dispose() {
     _textController.dispose();
+    _textFocusNode.dispose();
     super.dispose();
   }
 
@@ -177,8 +181,9 @@ class _EditPostPageState extends State<EditPostPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(
                   children: [
-                    TextField(
+                    SocialAutocompleteField(
                         controller: _textController,
+                        focusNode: _textFocusNode,
                         maxLines: null,
                         keyboardType: TextInputType.multiline,
                         decoration: const InputDecoration(
@@ -249,7 +254,7 @@ class _EditPostPageState extends State<EditPostPage> {
               borderRadius: BorderRadius.circular(10),
               child: item is File
                   ? Image.file(item, fit: BoxFit.cover)
-                  : CachedNetworkImage(
+                  : SmartCachedImage(
                       imageUrl: item,
                       fit: BoxFit.cover,
                       placeholder: (c, u) => Container(color: Colors.white10))),
@@ -281,9 +286,11 @@ class _EditPostPageState extends State<EditPostPage> {
           _toolItem(Icons.image_rounded, 'صور', Colors.green, _pickImages),
           _toolItem(Icons.videocam_rounded, 'فيديو', Colors.blue, _pickVideo),
           _toolItem(Icons.tag_rounded, 'هاشتاج', Colors.purple, () {
-            _textController.text += ' #';
-            _textController.selection = TextSelection.fromPosition(
-                TextPosition(offset: _textController.text.length));
+            insertHashtagTrigger(_textController, _textFocusNode);
+          }),
+          _toolItem(Icons.alternate_email_rounded, 'منشن',
+              const Color(0xFFFF5C8A), () {
+            insertMentionTrigger(_textController, _textFocusNode);
           }),
         ],
       ),

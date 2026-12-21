@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -411,13 +412,55 @@ class FirestoreService {
     return doc.data();
   }
 
+  /// حقول تتحدث كل ~دقيقة (presence/watch_minutes/session) ولا تؤثر
+  /// على واجهة المستخدم — استبعادها من المقارنة يمنع rebuild كامل للصفحة
+  /// (وومضة إعادة اشتراك الـ streams) دون أن نخفي أي تغيير حقيقي.
+  static const Set<String> _volatileUserFields = {
+    'lastSeen',
+    'lastActive',
+    'last_active_at',
+    'watch_minutes',
+    'isOnline',
+  };
+
+  static Object? _canonUserValue(Object? v) {
+    if (v is Timestamp) return v.toDate().millisecondsSinceEpoch;
+    if (v is DateTime) return v.millisecondsSinceEpoch;
+    if (v is GeoPoint) return '${v.latitude},${v.longitude}';
+    if (v is DocumentReference) return v.path;
+    if (v is Map) {
+      final entries = v.entries
+          .map((e) => MapEntry(e.key.toString(), _canonUserValue(e.value)))
+          .toList()
+        ..sort((a, b) => a.key.compareTo(b.key));
+      return Map.fromEntries(entries);
+    }
+    if (v is Iterable) return v.map(_canonUserValue).toList();
+    return v;
+  }
+
+  static bool _userRawEquals(
+      Map<String, dynamic>? a, Map<String, dynamic>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    String canon(Map<String, dynamic> m) {
+      final copy = Map<String, dynamic>.from(m)
+        ..removeWhere((k, _) => _volatileUserFields.contains(k));
+      return jsonEncode(_canonUserValue(copy));
+    }
+
+    return canon(a) == canon(b);
+  }
+
   Stream<UserModel> streamUserData(String uid) {
     if (!_isValidId(uid)) return const Stream.empty();
     return _db
         .collection('users')
         .doc(uid)
         .snapshots()
-        .map((snap) => UserModel.fromMap(snap.data() ?? {}, snap.id));
+        .map((snap) => snap.data() ?? <String, dynamic>{})
+        .distinct(_userRawEquals)
+        .map((data) => UserModel.fromMap(data, uid));
   }
 
   /// بث ملف عام لمستخدم آخر عبر Cloud Function (للقوائم والعروض).
@@ -797,6 +840,141 @@ class FirestoreService {
     }
   }
 
+  // --- إدارة المجموعات (Group Management) ---
+
+  /// إنشاء مجموعة جديدة مع الأعضاء الاختياريين — يعيد معرف الغرفة
+  Future<String> createGroupChat({
+    required String name,
+    String? description,
+    String? imageUrl,
+    required List<String> memberIds,
+  }) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || name.trim().isEmpty) {
+      throw StateError('بيانات المجموعة غير مكتملة');
+    }
+    final allMembers = {uid, ...memberIds}.toList();
+    final ref = _db.collection('chatRooms').doc();
+
+    await ref.set({
+      'groupName': name.trim(),
+      'groupDescription': description?.trim() ?? '',
+      'groupImage': imageUrl,
+      'isGroup': true,
+      'participants': allMembers,
+      'admins': [uid],
+      'createdBy': uid,
+      'createdAt': FieldValue.serverTimestamp(),
+      'lastMessage': 'تم إنشاء المجموعة 👥',
+      'lastMessageTime': FieldValue.serverTimestamp(),
+      'unreadCounts': {for (final id in allMembers) id: 0},
+      'mutedBy': <String, bool>{},
+      'typingStatus': <String, bool>{},
+    });
+
+    await addGroupSystemMessage(ref.id, 'أنشأ المجموعة', uid);
+    return ref.id;
+  }
+
+  /// رسالة نظام داخل المجموعة (انضم/غادر/ترقية...)
+  Future<void> addGroupSystemMessage(
+      String roomId, String text, String actorId) async {
+    if (!_isValidId(roomId)) return;
+    final message = MessageModel(
+      id: '',
+      senderId: actorId,
+      text: text,
+      timestamp: DateTime.now(),
+      type: MessageType.text,
+      isSystem: true,
+    );
+    await _db
+        .collection('chatRooms')
+        .doc(roomId)
+        .collection('messages')
+        .add(message.toMap());
+  }
+
+  /// تحديث اسم/وصف/صورة المجموعة (للأدمن فقط من الواجهة)
+  Future<void> updateGroupInfo(String roomId,
+      {String? name, String? description, String? imageUrl}) async {
+    if (!_isValidId(roomId)) return;
+    final data = <String, dynamic>{};
+    if (name != null) data['groupName'] = name.trim();
+    if (description != null) data['groupDescription'] = description.trim();
+    if (imageUrl != null) data['groupImage'] = imageUrl;
+    if (data.isEmpty) return;
+    await _db.collection('chatRooms').doc(roomId).update(data);
+  }
+
+  /// ترقية عضو لأدمن أو تخفيضه لعضو
+  Future<void> setGroupAdmin(
+      String roomId, String userId, bool promote) async {
+    if (!_isValidId(roomId) || !_isValidId(userId)) return;
+    await _db.collection('chatRooms').doc(roomId).update({
+      'admins': promote
+          ? FieldValue.arrayUnion([userId])
+          : FieldValue.arrayRemove([userId]),
+    });
+  }
+
+  /// كتم/إلغاء كتم إشعارات المجموعة لهذا المستخدم فقط
+  Future<void> setGroupMuted(
+      String roomId, String userId, bool muted) async {
+    if (!_isValidId(roomId) || !_isValidId(userId)) return;
+    await _db.collection('chatRooms').doc(roomId).update({
+      'mutedBy.$userId': muted,
+    });
+  }
+
+  /// حذف المجموعة نهائياً — يحذف الرسائل ثم وثيقة الغرفة
+  Future<void> deleteGroupChat(String roomId) async {
+    if (!_isValidId(roomId)) return;
+    final roomRef = _db.collection('chatRooms').doc(roomId);
+    try {
+      final messages = await roomRef.collection('messages').get();
+      for (var batch = _db.batch(), i = 0; i < messages.docs.length; i++) {
+        batch.delete(messages.docs[i].reference);
+        if (i % 400 == 399 || i == messages.docs.length - 1) {
+          await batch.commit();
+          batch = _db.batch();
+        }
+      }
+    } catch (_) {
+      // بعض الرسائل قد تُرفض قواعدها — حذف وثيقة الغرفة يكفي
+      // لإخفائها عن الجميع (الرسائل اليتيمة غير قابلة للقراءة)
+    }
+    await roomRef.delete();
+  }
+
+  /// إرسال هدية داخل مجموعة — المستلم عضو محدد تستلمه الرصيد فعلياً
+  Future<void> sendGroupGift({
+    required String roomId,
+    required String senderId,
+    required String receiverId,
+    required String receiverName,
+    required Map<String, dynamic> gift,
+    String? currency,
+    int? price,
+  }) async {
+    await sendMessage(
+        roomId,
+        MessageModel(
+          id: '',
+          senderId: senderId,
+          text: currency == 'stars' ? '⭐ هدية' : '🍎 هدية',
+          type: MessageType.gift,
+          giftId: gift['id']?.toString(),
+          giftName: gift['name']?.toString(),
+          giftImage: gift['imageUrl']?.toString(),
+          giftPrice: price,
+          giftType: gift['giftType']?.toString() ?? gift['type']?.toString(),
+          giftReceiverId: receiverId,
+          giftReceiverName: receiverName,
+          timestamp: DateTime.now(),
+        ));
+  }
+
   // --- الأصدقاء والمتابعة ---
   Stream<List<Map<String, dynamic>>> streamFriendRequests(String userId) {
     return _db
@@ -1099,7 +1277,8 @@ class FirestoreService {
             .toList());
   }
 
-  Stream<List<PostModel>> streamPostsFromAuthors(List<String> uids) {
+  Stream<List<PostModel>> streamPostsFromAuthors(List<String> uids,
+      {int perBatchLimit = 50, int maxResults = 200}) {
     if (uids.isEmpty) return Stream.value([]);
 
     final batches = <List<String>>[];
@@ -1113,11 +1292,13 @@ class FirestoreService {
           .where('authorId', whereIn: batches.first)
           .where('privacy', isEqualTo: 'public')
           .orderBy('createdAt', descending: true)
+          .limit(perBatchLimit)
           .snapshots()
           .handleError((error) {
         debugPrint('Error in streamPostsFromAuthors: $error');
       }).map((snap) => snap.docs
               .map((doc) => PostModel.fromMap(doc.data(), doc.id))
+              .take(maxResults)
               .toList());
     }
 
@@ -1132,12 +1313,13 @@ class FirestoreService {
 
     for (var batchIndex = 0; batchIndex < batches.length; batchIndex++) {
       final batch = batches[batchIndex];
-      final sub = _db
+      Query<Map<String, dynamic>> batchQuery = _db
           .collection('posts')
           .where('authorId', whereIn: batch)
           .where('privacy', isEqualTo: 'public')
           .orderBy('createdAt', descending: true)
-          .snapshots()
+          .limit(perBatchLimit);
+      final sub = batchQuery.snapshots()
           .handleError((error) {
             debugPrint('Error in streamPostsFromAuthors batch: $error');
           })
@@ -1149,7 +1331,7 @@ class FirestoreService {
             final merged = latestBatchResults.expand((list) => list).toList()
               ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
             if (!controller.isClosed) {
-              controller.add(merged);
+              controller.add(merged.take(maxResults).toList());
             }
           }, onError: (error) {
             if (!controller.isClosed) controller.addError(error);
@@ -1185,106 +1367,9 @@ class FirestoreService {
 
     final map = post.toMap();
     map['hashtags'] = extractHashtags(post.content);
-    final docRef = await _db.collection('posts').add(map);
+    await _db.collection('posts').add(map);
 
-    // إشعارات المنشن — بدون انتظار المستخدمين
-    unawaited(_notifyMentions(
-      text: post.content,
-      senderId: post.authorId,
-      senderName: post.authorName,
-      type: 'post',
-      targetId: docRef.id,
-      postId: docRef.id,
-      targetType: 'post',
-      excerpt: post.content,
-    ));
-
-    // إشعار نشر اليوميات سيتم عبر Cloud Function بعد حفظ المنشور
-  }
-
-  /// إرسال إشعارات المنشن (@) للمستخدمين المُشار إليهم — بدون انتظار
-  Future<void> _notifyMentions({
-    required String text,
-    required String senderId,
-    required String senderName,
-    required String type,
-    required String targetId,
-    required String excerpt,
-    String? targetType,
-    String? postId,
-    String? reelId,
-    String? storyId,
-    String? commentId,
-  }) async {
-    try {
-      final tokens = extractMentions(text);
-      if (tokens.isEmpty) return;
-
-      // حل الرموز عبر Cloud Function — مجموعة users غير مقروءة للعموم
-      final resolved = <String, String>{}; // uid -> display token
-      try {
-        final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
-            .httpsCallable('resolveSocialMentions')
-            .call({'tokens': tokens});
-        final data = result.data;
-        if (data is Map && data['resolved'] is Map) {
-          for (final entry in (data['resolved'] as Map).entries) {
-            final info = entry.value;
-            if (info is Map && info['uid'] != null) {
-              final uid = info['uid'].toString();
-              if (uid != senderId) resolved[uid] = entry.key.toString();
-            }
-          }
-        }
-      } catch (e) {
-        debugPrint('resolveSocialMentions error: $e');
-        return;
-      }
-      if (resolved.isEmpty) return;
-
-      String senderPic = '';
-      try {
-        final u = await getPublicUserProfile(senderId);
-        senderPic = u?.profilePic ?? '';
-      } catch (_) {}
-
-      final short = excerpt.length > 60 ? '${excerpt.substring(0, 60)}…' : excerpt;
-      final contextLabel = switch (type) {
-        'post' => 'منشور',
-        'reel' => 'ريلز',
-        'reel_comment' => 'تعليق على ريلز',
-        'comment' => 'تعليق على منشور',
-        'story' => 'قصة',
-        'story_reply' => 'رد على قصة',
-        _ => 'محتوى',
-      };
-
-      final batch = _db.batch();
-      for (final entry in resolved.entries) {
-        final itemRef =
-            _db.collection('notifications').doc(entry.key).collection('items').doc();
-        batch.set(itemRef, {
-          'type': 'mention',
-          'title': 'تم الإشارة إليك 👑',
-          'body': '$senderName أشار إليك في $contextLabel: "$short"',
-          'message': '$senderName أشار إليك في $contextLabel',
-          'senderId': senderId,
-          'senderName': senderName,
-          'senderPic': senderPic,
-          'targetType': targetType,
-          'targetId': targetId,
-          if (postId != null) 'postId': postId,
-          if (reelId != null) 'reelId': reelId,
-          if (storyId != null) 'storyId': storyId,
-          if (commentId != null) 'commentId': commentId,
-          'read': false,
-          'timestamp': FieldValue.serverTimestamp(),
-        });
-      }
-      await batch.commit();
-    } catch (e) {
-      debugPrint('Mention notify error: $e');
-    }
+    // إشعار نشر اليوميات وإشعارات المنشن/الهاشتاق ستُرسَل من Cloud Functions
   }
 
   Future<void> toggleLike(String postId, String userId) async {
@@ -1335,7 +1420,7 @@ class FirestoreService {
   Future<void> addPostComment(
       String postId, String userId, String name, String pic, String text,
       {String? parentId, String? replyToName}) async {
-    final commentRef = await _db
+    await _db
         .collection('posts')
         .doc(postId)
         .collection('comments')
@@ -1357,18 +1442,7 @@ class FirestoreService {
         .doc(postId)
         .update({'commentCount': FieldValue.increment(1)});
 
-    // إشعار منشن على التعليق — بدون انتظار
-    unawaited(_notifyMentions(
-      text: text,
-      senderId: userId,
-      senderName: name,
-      type: 'comment',
-      targetId: postId,
-      postId: postId,
-      targetType: 'post',
-      commentId: commentRef.id,
-      excerpt: text,
-    ));
+    // إشعارات المنشن/الهاشتاق ستُرسَل من Cloud Functions
   }
 
   Future<void> editPostComment(String postId, String commentId, String text) =>
@@ -1508,19 +1582,7 @@ class FirestoreService {
       final docRef = await _db.collection('stories').add(storyData);
       debugPrint('✅ Story added successfully with ID: ${docRef.id}');
 
-      // إشعارات المنشن على نص القصة — بدون انتظار
-      unawaited(_notifyMentions(
-        text: '${storyText ?? ''} ${postContent ?? ''}',
-        senderId: userId,
-        senderName: userName,
-        type: 'story',
-        targetId: docRef.id,
-        storyId: docRef.id,
-        targetType: 'story',
-        excerpt: storyText ?? postContent ?? '',
-      ));
-
-      // إشعار نشر القصة سيتم عبر Cloud Function بعد حفظ المستند
+      // إشعار نشر القصة وإشعارات المنشن/الهاشتاق ستُرسَل من Cloud Functions
     } catch (e) {
       debugPrint('❌ Error adding story: $e');
       rethrow;
@@ -1583,16 +1645,7 @@ class FirestoreService {
       'createdAt': FieldValue.serverTimestamp()
     });
 
-    unawaited(_notifyMentions(
-      text: text,
-      senderId: userId,
-      senderName: name,
-      type: 'story_reply',
-      targetId: storyId,
-      storyId: storyId,
-      targetType: 'story',
-      excerpt: text,
-    ));
+    // إشعارات المنشن/الهاشتاق ستُرسَل من Cloud Functions
   }
 
   Future<void> deleteStory(String storyId) async {
@@ -1821,6 +1874,9 @@ class FirestoreService {
     Query<Map<String, dynamic>> query = _db.collection('reels');
     if (authorId != null && authorId.isNotEmpty) {
       query = query.where('authorId', isEqualTo: authorId);
+    } else {
+      // العرض العام: أحدث الريلز فقط — بدون حد كان يُسحب كامل كولكشن الريلز
+      query = query.orderBy('createdAt', descending: true).limit(80);
     }
 
     return query.snapshots().handleError((error) {
@@ -1845,6 +1901,7 @@ class FirestoreService {
         .collection('reels')
         .where('authorId', isEqualTo: userId)
         .orderBy('createdAt', descending: true)
+        .limit(60)
         .snapshots()
         .map((snapshot) => snapshot.docs.map((doc) {
               final reel = ReelModel.fromMap(doc.data(), doc.id);
@@ -1858,17 +1915,7 @@ class FirestoreService {
     map['hashtags'] = extractHashtags(reel.caption);
     final ref = await _db.collection('reels').add(map);
 
-    // إشعارات المنشن على كابشن الريلز — بدون انتظار
-    unawaited(_notifyMentions(
-      text: reel.caption,
-      senderId: reel.authorId,
-      senderName: reel.authorName,
-      type: 'reel',
-      targetId: ref.id,
-      reelId: ref.id,
-      targetType: 'reel',
-      excerpt: reel.caption,
-    ));
+    // إشعارات المنشن/الهاشتاق ستُرسَل من Cloud Functions
     return ref.id;
   }
 
@@ -1946,7 +1993,7 @@ class FirestoreService {
     if (reelId.isEmpty || userId.isEmpty || text.trim().isEmpty) return;
 
     // الإشعار يُرسَل من Cloud Function (sendReelCommentNotification)
-    final commentRef = await _db
+    await _db
         .collection('reels')
         .doc(reelId)
         .collection('comments')
@@ -1965,18 +2012,7 @@ class FirestoreService {
       'commentCount': FieldValue.increment(1),
     });
 
-    // إشعارات المنشن على تعليق الريلز — بدون انتظار
-    unawaited(_notifyMentions(
-      text: text,
-      senderId: userId,
-      senderName: name,
-      type: 'reel_comment',
-      targetId: reelId,
-      reelId: reelId,
-      targetType: 'reel',
-      commentId: commentRef.id,
-      excerpt: text,
-    ));
+    // إشعارات المنشن/الهاشتاق ستُرسَل من Cloud Functions
   }
 
   Future<void> toggleReelCommentLike(

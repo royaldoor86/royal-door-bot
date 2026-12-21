@@ -9,6 +9,9 @@ import '../../../../services/storage_service.dart';
 import '../../../../services/account_linking_service.dart';
 import '../../../../services/anti_fake_account_service.dart';
 import '../../../../services/notifications_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminUsersPage extends StatefulWidget {
   const AdminUsersPage({super.key});
@@ -545,7 +548,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
           children: [
             if (currentImage != null)
               ClipOval(
-                child: Image.network(currentImage,
+                child: SmartNetworkImage(currentImage,
                     width: 100, height: 100, fit: BoxFit.cover),
               )
             else
@@ -1327,7 +1330,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
         ),
         content: SizedBox(
           width: 420,
-          child: StreamBuilder<QuerySnapshot>(
+          child: StableStreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance
                 .collection('users')
                 .limit(500)
@@ -1358,54 +1361,78 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                 );
               }
 
-              return ListView.separated(
+              return GridView.builder(
                 shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
+                  childAspectRatio: 1.5,
+                ),
                 itemCount: admins.length,
-                separatorBuilder: (_, index) =>
-                    const Divider(color: Colors.white10),
                 itemBuilder: (context, index) {
                   final doc = admins[index];
                   final data = doc.data() as Map<String, dynamic>;
                   final isOwner =
                       data['role'] == 'owner' || data['isOwner'] == true;
                   return Material(
-                    color: Colors.transparent,
+                    color: Colors.white.withValues(alpha: 0.04),
                     borderRadius: BorderRadius.circular(12),
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: accentGold.withValues(alpha: 0.14),
-                        backgroundImage:
-                            (data['profilePic'] ?? '').toString().isNotEmpty
-                                ? NetworkImage(data['profilePic'].toString())
-                                : null,
-                        child: (data['profilePic'] ?? '').toString().isEmpty
-                            ? Icon(Icons.person, color: accentGold)
-                            : null,
-                      ),
-                      title: Text(data['name']?.toString() ?? 'مسؤول',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white)),
-                      subtitle: Text(
-                        '${data['email'] ?? 'بدون بريد'}\nUID: ${doc.id}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: Colors.white54, fontSize: 10),
-                      ),
-                      trailing: isOwner
-                          ? const Icon(Icons.verified, color: Colors.amber)
-                          : IconButton(
-                              tooltip: 'حذف المسؤول',
-                              icon: const Icon(Icons.person_remove,
-                                  color: Colors.redAccent),
-                              onPressed: () {
-                                Navigator.pop(dialogContext);
-                                _removeAdmin(doc.id,
-                                    data['name']?.toString() ?? 'المسؤول');
-                              },
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: isOwner
+                          ? null
+                          : () {
+                              Navigator.pop(dialogContext);
+                              _removeAdmin(doc.id,
+                                  data['name']?.toString() ?? 'المسؤول');
+                            },
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Column(
+                          children: [
+                            CircleAvatar(
+                              radius: 18,
+                              backgroundColor:
+                                  accentGold.withValues(alpha: 0.14),
+                              backgroundImage:
+                                  (data['profilePic'] ?? '')
+                                          .toString()
+                                          .isNotEmpty
+                                      ? NetworkImage(
+                                          data['profilePic'].toString())
+                                      : null,
+                              child:
+                                  (data['profilePic'] ?? '')
+                                          .toString()
+                                          .isEmpty
+                                      ? Icon(Icons.person,
+                                          color: accentGold, size: 18)
+                                      : null,
                             ),
+                            const SizedBox(height: 6),
+                            Text(data['name']?.toString() ?? 'مسؤول',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: 11)),
+                            Text(
+                              '${data['email'] ?? 'بدون بريد'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white54, fontSize: 9),
+                            ),
+                            const Spacer(),
+                            isOwner
+                                ? const Icon(Icons.verified,
+                                    color: Colors.amber, size: 18)
+                                : const Icon(Icons.person_remove,
+                                    color: Colors.redAccent, size: 18),
+                          ],
+                        ),
+                      ),
                     ),
                   );
                 },
@@ -1624,7 +1651,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
               ),
             ),
           // قسم الإحصائيات
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance
                 .collection('users')
                 .limit(1000)
@@ -1728,7 +1755,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
             },
           ),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
+            child: StableStreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('users')
                   .limit(500) // إزالة orderBy لعرض جميع المستخدمين حتى بدون createdAt
@@ -1781,135 +1808,158 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                   final data = doc.data() as Map<String, dynamic>;
                   return _applyFilters(data);
                 }).toList();
-                return ListView.builder(
+                return GridView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.9, spacing: 10),
                   itemCount: docs.length,
                   itemBuilder: (context, index) {
                     final data = docs[index].data() as Map<String, dynamic>;
                     final uid = docs[index].id;
 
                     return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: 0.03),
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(18),
                           border: Border.all(
                               color: Colors.white.withValues(alpha: 0.05))),
                       child: Material(
                         color: Colors.transparent,
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(18),
                         clipBehavior: Clip.antiAlias,
-                        child: ListTile(
+                        child: InkWell(
                           onTap: () => _showUserActions(uid, data),
-                          leading: CircleAvatar(
-                              radius: 24,
-                              backgroundImage:
-                                  (data['profilePic'] ?? '').isNotEmpty
-                                      ? NetworkImage(data['profilePic'])
-                                      : null,
-                              child: (data['profilePic'] ?? '').isEmpty
-                                  ? Icon(Icons.person, color: accentGold)
-                                  : null),
-                          title: Text(data['name'] ?? 'مستخدم',
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14)),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 4,
-                                children: [
-                                  _buildAuthProviderIcon(data),
-                                  Text(_getAuthProviderDisplay(data),
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    CircleAvatar(
+                                        radius: 18,
+                                        backgroundImage:
+                                            (data['profilePic'] ?? '')
+                                                    .isNotEmpty
+                                                ? NetworkImage(
+                                                    data['profilePic'])
+                                                : null,
+                                        child:
+                                            (data['profilePic'] ?? '')
+                                                    .isEmpty
+                                                ? Icon(Icons.person,
+                                                    color: accentGold,
+                                                    size: 18)
+                                                : null),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                          data['name'] ?? 'مستخدم',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12)),
+                                    ),
+                                    const Icon(Icons.more_vert,
+                                        color: Colors.white24, size: 16),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    _buildAuthProviderIcon(data),
+                                    Text(_getAuthProviderDisplay(data),
+                                        style: const TextStyle(
+                                            color: Colors.white38,
+                                            fontSize: 9)),
+                                    Text("ID: ${data['royalId']}",
+                                        style: const TextStyle(
+                                            color: Colors.white38,
+                                            fontSize: 9)),
+                                  ],
+                                ),
+                                if (data['email'] != null &&
+                                    data['email']
+                                        .toString()
+                                        .isNotEmpty)
+                                  Text(data['email'],
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                          color: Colors.white38, fontSize: 10)),
-                                  Text("ID: ${data['royalId']}",
-                                      style: const TextStyle(
-                                          color: Colors.white38, fontSize: 10)),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              if (data['email'] != null &&
-                                  data['email'].toString().isNotEmpty)
-                                Text(data['email'],
-                                    style: const TextStyle(
-                                        color: Colors.white30, fontSize: 9)),
-                              Text(_getAuthProviderDetails(data),
-                                  style: const TextStyle(
-                                      color: Colors.white24, fontSize: 9)),
-                              const SizedBox(height: 4),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: [
-                                  _miniStat(
-                                      Icons.stars,
-                                      "${data['stars'] ?? data['stars'] ?? 0}",
-                                      Colors.amber),
-                                  _miniStat(Icons.circle,
-                                      "${data['points'] ?? 0}", Colors.blue),
-                                  _miniStat(
-                                      Icons.account_balance_wallet,
-                                      "${data['harvest_wallet'] ?? 0}",
-                                      Colors.green),
-                                  _miniStat(
-                                      (data['isActive'] ?? true) == true
-                                          ? Icons.check_circle
-                                          : Icons.cancel,
-                                      (data['isActive'] ?? true) == true ? 'نشط' : 'معطل',
-                                      (data['isActive'] ?? true) == true
-                                          ? Colors.green
-                                          : Colors.red),
-                                  // زر عرض معلومات الاتصال
-                                  GestureDetector(
-                                    onTap: () =>
-                                        _showUserContactInfo(uid, data),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color:
-                                            accentGold.withValues(alpha: 0.1),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(
-                                          color:
-                                              accentGold.withValues(alpha: 0.3),
+                                          color: Colors.white30,
+                                          fontSize: 8)),
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    _miniStat(
+                                        Icons.stars,
+                                        "${data['stars'] ?? data['stars'] ?? 0}",
+                                        Colors.amber),
+                                    _miniStat(Icons.circle,
+                                        "${data['points'] ?? 0}",
+                                        Colors.blue),
+                                    _miniStat(
+                                        Icons.account_balance_wallet,
+                                        "${data['harvest_wallet'] ?? 0}",
+                                        Colors.green),
+                                    _miniStat(
+                                        (data['isActive'] ?? true) == true
+                                            ? Icons.check_circle
+                                            : Icons.cancel,
+                                        (data['isActive'] ?? true) == true
+                                            ? 'نشط'
+                                            : 'معطل',
+                                        (data['isActive'] ?? true) == true
+                                            ? Colors.green
+                                            : Colors.red),
+                                    GestureDetector(
+                                      onTap: () =>
+                                          _showUserContactInfo(uid, data),
+                                      child: Container(
+                                        padding:
+                                            const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                                vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: accentGold.withValues(
+                                              alpha: 0.1),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: accentGold.withValues(
+                                                alpha: 0.3),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.contact_page,
+                                                color: accentGold,
+                                                size: 11),
+                                            const SizedBox(width: 3),
+                                            Text(
+                                              'اتصال',
+                                              style: TextStyle(
+                                                color: accentGold,
+                                                fontSize: 8,
+                                                fontWeight:
+                                                    FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.contact_page,
-                                            color: accentGold,
-                                            size: 12,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            'معلومات الاتصال',
-                                            style: TextStyle(
-                                              color: accentGold,
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          trailing: const Icon(
-                            Icons.more_vert,
-                            color: Colors.white24,
-                            size: 18,
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),

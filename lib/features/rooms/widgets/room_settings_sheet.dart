@@ -6,6 +6,7 @@ import 'mic_modes_sheet.dart';
 import 'room_theme_shop_sheet.dart';
 import '../../../services/firestore_service.dart';
 import '../../../models/user_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class RoomSettingsSheet extends StatefulWidget {
   final String roomId;
@@ -702,7 +703,7 @@ class _RemoveMembersScreenState extends State<_RemoveMembersScreen> {
                     const Icon(Icons.list, color: Colors.white)
                   ])),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
+            child: StableStreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('rooms')
                   .doc(widget.roomId)
@@ -951,7 +952,7 @@ class _BanListScreenState extends State<_BanListScreen> {
                                     horizontal: 15, vertical: 10)))))
               ])),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
+            child: StableStreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('rooms')
                   .doc(widget.roomId)
@@ -1878,7 +1879,7 @@ class _PenaltyLogsScreenState extends State<_PenaltyLogsScreen>
   }
 
   Widget _buildLogList(String type) {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('rooms')
           .doc(widget.roomId)
@@ -2032,7 +2033,7 @@ class _ModeratorPermissionsScreenState
             ),
           ),
           Expanded(
-            child: StreamBuilder<DocumentSnapshot>(
+            child: StableStreamBuilder<DocumentSnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('rooms')
                   .doc(widget.roomId)

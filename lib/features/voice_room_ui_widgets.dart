@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class VoiceRoomUIWidgets {
   static Widget buildModernMenuItem(
@@ -85,7 +86,7 @@ class VoiceRoomUIWidgets {
           ),
         // 3. Top Layer: Dynamic Theme Image
         if (hasValidBg)
-          CachedNetworkImage(
+          SmartCachedImage(
             imageUrl: dynamicBgImage,
             fit: BoxFit.cover,
             width: double.infinity,

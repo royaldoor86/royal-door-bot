@@ -5,6 +5,9 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:lottie/lottie.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminEntryEffectsPage extends StatefulWidget {
   const AdminEntryEffectsPage({super.key});
@@ -35,7 +38,7 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
           children: [
             _buildAddHeader(),
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
+              child: StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('entry_effects')
                     .orderBy('createdAt', descending: true)
@@ -50,13 +53,8 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
 
                   return GridView.builder(
                     padding: const EdgeInsets.all(16),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      childAspectRatio: 0.8,
-                      crossAxisSpacing: 15,
-                      mainAxisSpacing: 15,
-                    ),
+                    gridDelegate: adminGridDelegate(context,
+                        childAspectRatio: 0.75, spacing: 15),
                     itemCount: docs.length,
                     itemBuilder: (context, index) {
                       final data = docs[index].data() as Map<String, dynamic>;
@@ -117,7 +115,7 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
                     borderRadius: BorderRadius.circular(15),
                     child: isLottie
                         ? Lottie.network(url, fit: BoxFit.contain)
-                        : CachedNetworkImage(
+                        : SmartCachedImage(
                             imageUrl: url,
                             fit: BoxFit.contain,
                             placeholder: (c, u) =>

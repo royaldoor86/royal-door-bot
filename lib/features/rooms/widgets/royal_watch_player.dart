@@ -4,6 +4,8 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../../models/royal_watch_model.dart';
 import '../../../services/royal_watch_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class RoyalWatchSurface extends StatefulWidget {
   final RoyalWatchService service;
@@ -158,7 +160,7 @@ class _RoyalWatchSurfaceState extends State<RoyalWatchSurface> {
         fit: StackFit.expand,
         children: [
           if (state?.thumbnailUrl.isNotEmpty == true)
-            Image.network(
+            SmartNetworkImage(
               state!.thumbnailUrl,
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
@@ -289,7 +291,7 @@ class _RoyalWatchSurfaceState extends State<RoyalWatchSurface> {
   }
 
   Widget _buildViewerCount(String roomId) {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('rooms')
           .doc(roomId)
@@ -400,7 +402,7 @@ class _RoyalWatchSurfaceState extends State<RoyalWatchSurface> {
     return YoutubeValueBuilder(
       controller: controller,
       builder: (context, value) {
-        return StreamBuilder<YoutubeVideoState>(
+        return StableStreamBuilder<YoutubeVideoState>(
           stream: controller.videoStateStream,
           builder: (context, snapshot) {
             final position = snapshot.data?.position ?? Duration.zero;
@@ -882,7 +884,7 @@ class _RoyalWatchSurfaceState extends State<RoyalWatchSurface> {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(14),
-            child: Image.network(
+            child: SmartNetworkImage(
               info.thumbnailUrl,
               width: 110,
               height: 64,
@@ -1012,7 +1014,7 @@ class _RoyalWatchSurfaceState extends State<RoyalWatchSurface> {
               ),
             ),
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
+              child: StableStreamBuilder<QuerySnapshot>(
                 stream: FirebaseFirestore.instance
                     .collection('rooms')
                     .doc(service.roomId)

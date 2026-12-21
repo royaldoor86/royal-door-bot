@@ -43,6 +43,8 @@ import 'sub_pages/admin_room_pinning_page.dart';
 import 'sub_pages/admin_voice_items_page.dart';
 import 'sub_pages/admin_privileges_page.dart';
 import 'sub_pages/admin_profile_gifs_page.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class RoyalAdminPanelPage extends StatefulWidget {
   const RoyalAdminPanelPage({super.key});
@@ -61,7 +63,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
   @override
   void initState() {
     super.initState();
-    _statsRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+    _statsRefreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
       if (mounted) setState(() {});
     });
   }
@@ -442,26 +444,26 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
     final giftCutoff = now.subtract(const Duration(hours: 24));
 
     return SliverToBoxAdapter(
-      child: StreamBuilder<QuerySnapshot>(
+      child: StableStreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance.collection('users').snapshots(),
         builder: (context, userSnap) {
-          return StreamBuilder<QuerySnapshot>(
+          return StableStreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance
                 .collection('rooms')
                 .where('isClosed', isEqualTo: false)
                 .snapshots(),
             builder: (context, roomSnap) {
-              return StreamBuilder<QuerySnapshot>(
+              return StableStreamBuilder<QuerySnapshot>(
                 stream: FirebaseFirestore.instance
                     .collectionGroup('online_users')
                     .snapshots(),
                 builder: (context, onlineRoomUsersSnap) {
-                  return StreamBuilder<QuerySnapshot>(
+                  return StableStreamBuilder<QuerySnapshot>(
                     stream: FirebaseFirestore.instance
                         .collectionGroup('mic_seats')
                         .snapshots(),
                     builder: (context, micSeatsSnap) {
-                      return StreamBuilder<QuerySnapshot>(
+                      return StableStreamBuilder<QuerySnapshot>(
                         stream: FirebaseFirestore.instance
                           .collection('gift_logs')
                           .where('timestamp',
@@ -524,7 +526,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
 
                       int giftsToday = giftSnap.data?.docs.length ?? 0;
 
-                      return StreamBuilder<QuerySnapshot>(
+                      return StableStreamBuilder<QuerySnapshot>(
                         stream: FirebaseFirestore.instance
                             .collectionGroup('active_investments')
                             .where('type', isEqualTo: 'harvest')
@@ -545,7 +547,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
                           }
                           final harvestSubscribers = harvestSubscriberIds.length;
 
-                          return StreamBuilder<QuerySnapshot>(
+                          return StableStreamBuilder<QuerySnapshot>(
                             stream: FirebaseFirestore.instance
                                 .collection('users')
                                 .where('isBanned', isEqualTo: true)
@@ -633,7 +635,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
     final newUsersCutoff = now.subtract(const Duration(days: 7));
 
     return SliverToBoxAdapter(
-      child: StreamBuilder<QuerySnapshot>(
+      child: StableStreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance.collection('users').snapshots(),
         builder: (context, userSnap) {
           final users = userSnap.data?.docs ?? [];
@@ -646,7 +648,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
                   doc.data() as Map<String, dynamic>, newUsersCutoff, now))
               .length;
 
-          return StreamBuilder<int>(
+          return StableStreamBuilder<int>(
             stream: _presenceService.getOnlineUsersCount(),
             builder: (context, onlineSnap) {
               final onlineCount = onlineSnap.data ?? 0;
@@ -940,45 +942,86 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
         final usersData = snapshot.data ?? {};
         return SizedBox(
           height: 320,
-          child: ListView.builder(
-            itemCount: documents.length,
-            itemBuilder: (context, index) {
-              final document = documents[index];
-              final userData = usersData[document.id] ??
-                  document.data() as Map<String, dynamic>;
-              final name = _userDisplayName(userData, document.id);
-              final shortId = _userShortId(userData, document.id);
-              final createdAt = _userCreatedDate(userData);
-              final photo = userData['profilePic'] ??
-                  userData['photoURL'] ??
-                  userData['avatarUrl'];
-              final subtitleParts = <String>['ID: $shortId'];
-              final email = userData['email']?.toString().trim();
-              if (email != null && email.isNotEmpty) subtitleParts.add(email);
-              if (includeCreatedAt) {
-                subtitleParts.add(createdAt == null
-                    ? 'الانضمام غير متوفر'
-                    : 'انضم: ${DateFormat('yyyy-MM-dd').format(createdAt)}');
-              }
-              return ListTile(
-                onTap: () => _showUserDetails(document.id, userData),
-                leading: CircleAvatar(
-                  backgroundColor: Colors.white12,
-                  backgroundImage: photo is String && photo.isNotEmpty
-                      ? NetworkImage(photo)
-                      : null,
-                  child: photo is! String || photo.isEmpty
-                      ? const Icon(Icons.person, color: Colors.white54)
-                      : null,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth > 460 ? 3 : 2;
+              return GridView.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
+                  childAspectRatio: 0.95,
                 ),
-                title: Text(name,
-                    style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.bold)),
-                subtitle: Text(subtitleParts.join(' • '),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white70)),
-                trailing: const Icon(Icons.chevron_left, color: Colors.white38),
+                itemCount: documents.length,
+                itemBuilder: (context, index) {
+                  final document = documents[index];
+                  final userData = usersData[document.id] ??
+                      document.data() as Map<String, dynamic>;
+                  final name = _userDisplayName(userData, document.id);
+                  final shortId = _userShortId(userData, document.id);
+                  final createdAt = _userCreatedDate(userData);
+                  final photo = userData['profilePic'] ??
+                      userData['photoURL'] ??
+                      userData['avatarUrl'];
+                  final email = userData['email']?.toString().trim();
+                  return InkWell(
+                    onTap: () => _showUserDetails(document.id, userData),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.04),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white10),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CircleAvatar(
+                            radius: 20,
+                            backgroundColor: Colors.white12,
+                            backgroundImage: photo is String &&
+                                    photo.isNotEmpty
+                                ? NetworkImage(photo)
+                                : null,
+                            child: photo is! String || photo.isEmpty
+                                ? const Icon(Icons.person,
+                                    color: Colors.white54, size: 20)
+                                : null,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold)),
+                          Text('ID: $shortId',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white38, fontSize: 9)),
+                          if (includeCreatedAt)
+                            Text(
+                                createdAt == null
+                                    ? 'انضم: غير متوفر'
+                                    : 'انضم: ${DateFormat('yyyy-MM-dd').format(createdAt)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.white24, fontSize: 8)),
+                          if (email != null && email.isNotEmpty)
+                            Text(email,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.white24, fontSize: 8)),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -996,7 +1039,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
           title: Text('المتصلون الآن', style: TextStyle(color: royalGold)),
           content: SizedBox(
             width: double.maxFinite,
-            child: StreamBuilder<List<Map<String, dynamic>>>(
+            child: StableStreamBuilder<List<Map<String, dynamic>>>(
               stream: _presenceService.getOnlineUsers(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {
@@ -1032,59 +1075,103 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
 
                     return SizedBox(
                       height: 300,
-                      child: ListView.builder(
-                        itemCount: onlineUsers.length,
-                        itemBuilder: (context, index) {
-                          final presenceData = onlineUsers[index];
-                          final userId = presenceData['user_id'] as String;
-                          final userData = usersData[userId];
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final columns =
+                              constraints.maxWidth > 460 ? 3 : 2;
+                          return GridView.builder(
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: columns,
+                              crossAxisSpacing: 8,
+                              mainAxisSpacing: 8,
+                              childAspectRatio: 0.95,
+                            ),
+                            itemCount: onlineUsers.length,
+                            itemBuilder: (context, index) {
+                              final presenceData = onlineUsers[index];
+                              final userId =
+                                  presenceData['user_id'] as String;
+                              final userData = usersData[userId];
+                              final pic = userData?['profilePic']
+                                  ?.toString();
+                              final hasPic = pic != null &&
+                                  pic.isNotEmpty &&
+                                  Uri.tryParse(pic)?.hasAbsolutePath ==
+                                      true;
 
-                          return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                                vertical: 4, horizontal: 0),
-                            leading: CircleAvatar(
-                              backgroundColor: Colors.white12,
-                              backgroundImage:
-                                  userData?['profilePic'] != null &&
-                                          userData!['profilePic']
-                                              .toString()
-                                              .isNotEmpty &&
-                                          Uri.tryParse(userData['profilePic']
-                                                      .toString())
-                                                  ?.hasAbsolutePath ==
-                                              true
-                                      ? NetworkImage(userData['profilePic'])
-                                          as ImageProvider
-                                      : null,
-                              child: userData?['profilePic'] == null ||
-                                      userData!['profilePic']
-                                          .toString()
-                                          .isEmpty ||
-                                      Uri.tryParse(userData['profilePic']
-                                                  .toString())
-                                              ?.hasAbsolutePath !=
-                                          true
-                                  ? const Icon(Icons.person,
-                                      color: Colors.white54)
-                                  : null,
-                            ),
-                            title: Text(
-                              _userDisplayName(userData, userId),
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold),
-                            ),
-                            subtitle: Text(
-                              'الآيدي: ${_userShortId(userData, userId)}'
-                              '${userData?['email'] == null ? '' : ' • ${userData!['email']}'}',
-                              style: const TextStyle(color: Colors.white70),
-                            ),
-                            onTap: () => _showUserDetails(userId, userData),
-                            trailing: presenceData['online'] == true
-                                ? const Icon(Icons.circle,
-                                    color: Colors.green, size: 12)
-                                : const Icon(Icons.circle,
-                                    color: Colors.orange, size: 12),
+                              return InkWell(
+                                onTap: () =>
+                                    _showUserDetails(userId, userData),
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        Colors.white.withValues(alpha: 0.04),
+                                    borderRadius:
+                                        BorderRadius.circular(12),
+                                    border:
+                                        Border.all(color: Colors.white10),
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.center,
+                                    children: [
+                                      Stack(
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 20,
+                                            backgroundColor:
+                                                Colors.white12,
+                                            backgroundImage: hasPic
+                                                ? NetworkImage(pic)
+                                                : null,
+                                            child: !hasPic
+                                                ? const Icon(Icons.person,
+                                                    color: Colors.white54,
+                                                    size: 20)
+                                                : null,
+                                          ),
+                                          Positioned(
+                                            right: 0,
+                                            bottom: 0,
+                                            child: Icon(
+                                              Icons.circle,
+                                              color:
+                                                  presenceData['online'] ==
+                                                          true
+                                                      ? Colors.green
+                                                      : Colors.orange,
+                                              size: 10,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        _userDisplayName(userData, userId),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight:
+                                                FontWeight.bold),
+                                      ),
+                                      Text(
+                                        'ID: ${_userShortId(userData, userId)}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: Colors.white38,
+                                            fontSize: 9),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
                           );
                         },
                       ),
@@ -1120,7 +1207,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
           title: Text(title, style: TextStyle(color: royalGold)),
           content: SizedBox(
             width: double.maxFinite,
-            child: StreamBuilder<QuerySnapshot>(
+            child: StableStreamBuilder<QuerySnapshot>(
               stream: stream,
               builder: builder,
             ),
@@ -1226,7 +1313,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
             .whereType<String>()
             .toSet();
 
-        return StreamBuilder<QuerySnapshot>(
+        return StableStreamBuilder<QuerySnapshot>(
           stream: FirebaseFirestore.instance
               .collection('rooms')
               .where('isClosed', isEqualTo: false)
@@ -1254,23 +1341,56 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
 
             return SizedBox(
               height: 300,
-              child: ListView.builder(
-                itemCount: rooms.length,
-                itemBuilder: (context, index) {
-                  final room = rooms[index];
-                  final data = room.data() as Map<String, dynamic>;
-                  final title = data['title'] ?? data['name'] ?? 'غرفة صوتية';
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                    leading: const CircleAvatar(
-                      backgroundColor: Colors.white12,
-                      child: Icon(Icons.mic, color: Colors.white54),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = constraints.maxWidth > 460 ? 3 : 2;
+                  return GridView.builder(
+                    gridDelegate:
+                        SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                      childAspectRatio: 0.9,
                     ),
-                    title: Text(title.toString(),
-                        style: const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.bold)),
-                    subtitle: Text('UID الغرفة: ${room.id}',
-                        style: const TextStyle(color: Colors.white70)),
+                    itemCount: rooms.length,
+                    itemBuilder: (context, index) {
+                      final room = rooms[index];
+                      final data = room.data() as Map<String, dynamic>;
+                      final title =
+                          data['title'] ?? data['name'] ?? 'غرفة صوتية';
+                      return Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.04),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white10),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const CircleAvatar(
+                              radius: 20,
+                              backgroundColor: Colors.white12,
+                              child: Icon(Icons.mic,
+                                  color: Colors.white54, size: 20),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(title.toString(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold)),
+                            Text('UID: ${room.id}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.white38, fontSize: 9)),
+                          ],
+                        ),
+                      );
+                    },
                   );
                 },
               ),
@@ -1386,34 +1506,63 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
 
         return SizedBox(
           height: 300,
-          child: ListView.builder(
-            itemCount: activeRooms.length,
-            itemBuilder: (context, index) {
-              final data = activeRooms[index].data() as Map<String, dynamic>;
-              final roomTitle = data['title'] ?? 'غرفة صوتية';
-              final mics = data['activeMics'];
-              final micCount = mics is List
-                  ? mics.length
-                  : mics is Map
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth > 460 ? 3 : 2;
+              return GridView.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
+                  childAspectRatio: 0.9,
+                ),
+                itemCount: activeRooms.length,
+                itemBuilder: (context, index) {
+                  final data =
+                      activeRooms[index].data() as Map<String, dynamic>;
+                  final roomTitle = data['title'] ?? 'غرفة صوتية';
+                  final mics = data['activeMics'];
+                  final micCount = mics is List
                       ? mics.length
-                      : 0;
+                      : mics is Map
+                          ? mics.length
+                          : 0;
 
-              return ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(vertical: 4, horizontal: 0),
-                leading: const CircleAvatar(
-                  backgroundColor: Colors.white12,
-                  child: Icon(Icons.mic_none, color: Colors.white54),
-                ),
-                title: Text(
-                  roomTitle,
-                  style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  'على المايك: $micCount',
-                  style: const TextStyle(color: Colors.white70),
-                ),
+                  return Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.04),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.white10),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const CircleAvatar(
+                          radius: 20,
+                          backgroundColor: Colors.white12,
+                          child: Icon(Icons.mic_none,
+                              color: Colors.white54, size: 20),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          roomTitle.toString(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          'على المايك: $micCount',
+                          style: const TextStyle(
+                              color: Colors.white70, fontSize: 10),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -1461,7 +1610,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
           );
         }
 
-        return StreamBuilder<QuerySnapshot>(
+        return StableStreamBuilder<QuerySnapshot>(
           stream: FirebaseFirestore.instance.collection('users').snapshots(),
           builder: (context, usersSnapshot) {
             if (!usersSnapshot.hasData) {
@@ -1492,33 +1641,66 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
 
             return SizedBox(
               height: 300,
-              child: ListView.builder(
-                itemCount: users.length,
-                itemBuilder: (context, index) {
-                  final userId = users[index].key;
-                  final data = users[index].value!;
-                  final profilePic = data['profilePic']?.toString() ?? '';
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = constraints.maxWidth > 460 ? 3 : 2;
+                  return GridView.builder(
+                    gridDelegate:
+                        SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                      childAspectRatio: 0.95,
+                    ),
+                    itemCount: users.length,
+                    itemBuilder: (context, index) {
+                      final userId = users[index].key;
+                      final data = users[index].value!;
+                      final profilePic =
+                          data['profilePic']?.toString() ?? '';
 
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                    leading: CircleAvatar(
-                      backgroundColor: Colors.white12,
-                      backgroundImage: profilePic.isNotEmpty
-                          ? NetworkImage(profilePic)
-                          : null,
-                      child: profilePic.isEmpty
-                          ? const Icon(Icons.person, color: Colors.white54)
-                          : null,
-                    ),
-                    title: Text(
-                      data['name']?.toString() ?? 'مستخدم',
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      'الآيدي: ${data['royalId'] ?? data['shortId'] ?? userId}',
-                      style: const TextStyle(color: Colors.white70),
-                    ),
+                      return Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.04),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white10),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            CircleAvatar(
+                              radius: 20,
+                              backgroundColor: Colors.white12,
+                              backgroundImage: profilePic.isNotEmpty
+                                  ? NetworkImage(profilePic)
+                                  : null,
+                              child: profilePic.isEmpty
+                                  ? const Icon(Icons.person,
+                                      color: Colors.white54, size: 20)
+                                  : null,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              data['name']?.toString() ?? 'مستخدم',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold),
+                            ),
+                            Text(
+                              'ID: ${data['royalId'] ?? data['shortId'] ?? userId}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white38, fontSize: 9),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   );
                 },
               ),
@@ -1557,40 +1739,95 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
 
         return SizedBox(
           height: 300,
-          child: ListView.builder(
-            itemCount: bannedUsers.length,
-            itemBuilder: (context, index) {
-              final data = bannedUsers[index].data() as Map<String, dynamic>;
-              final name = data['name'] ?? 'مستخدم';
-              final royalId = data['royalId'] ?? bannedUsers[index].id;
-              final email = data['email'] ?? 'غير متوفر';
-              final createdAt = data['createdAt'];
-              final createdText = createdAt is Timestamp
-                  ? DateFormat('yyyy-MM-dd').format(createdAt.toDate())
-                  : 'غير متوفر';
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth > 460 ? 3 : 2;
+              return GridView.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
+                  childAspectRatio: 0.95,
+                ),
+                itemCount: bannedUsers.length,
+                itemBuilder: (context, index) {
+                  final data =
+                      bannedUsers[index].data() as Map<String, dynamic>;
+                  final name = data['name'] ?? 'مستخدم';
+                  final royalId = data['royalId'] ?? bannedUsers[index].id;
+                  final email = data['email'] ?? 'غير متوفر';
+                  final createdAt = data['createdAt'];
+                  final createdText = createdAt is Timestamp
+                      ? DateFormat('yyyy-MM-dd').format(createdAt.toDate())
+                      : 'غير متوفر';
 
-              return ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(vertical: 4, horizontal: 0),
-                leading: const CircleAvatar(
-                  backgroundColor: Colors.white12,
-                  child: Icon(Icons.block, color: Colors.redAccent),
-                ),
-                title: Text(
-                  name,
-                  style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  'الآيدي: $royalId • البريد: $email • انضم: $createdText',
-                  style: const TextStyle(color: Colors.white70),
-                ),
-                trailing: IconButton(
-                  icon: const Icon(Icons.lock_open, color: Colors.green),
-                  onPressed: () =>
-                      _unbanUserFromDialog(bannedUsers[index].id, name),
-                  tooltip: 'فك الحظر',
-                ),
+                  return Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.04),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.redAccent
+                          .withValues(alpha: 0.3)),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const CircleAvatar(
+                          radius: 20,
+                          backgroundColor: Colors.white12,
+                          child: Icon(Icons.block,
+                              color: Colors.redAccent, size: 20),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          name.toString(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          'ID: $royalId',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white38, fontSize: 9),
+                        ),
+                        Text(
+                          'انضم: $createdText',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white24, fontSize: 8),
+                        ),
+                        const SizedBox(height: 4),
+                        InkWell(
+                          onTap: () => _unbanUserFromDialog(
+                              bannedUsers[index].id, name.toString()),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.green.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                  color: Colors.green
+                                      .withValues(alpha: 0.3)),
+                            ),
+                            child: const Text('فك الحظر',
+                                style: TextStyle(
+                                    color: Colors.green,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -1689,16 +1926,27 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
   }
 
   Widget _buildGridSection(List<Widget> children) {
-    return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      sliver: SliverGrid(
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: 15,
-          crossAxisSpacing: 15,
-          childAspectRatio: 1.5,
-        ),
-        delegate: SliverChildListDelegate(children),
+    return SliverToBoxAdapter(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth < 420 ? 2 : 3;
+          final tileWidth = (constraints.maxWidth - 32 - (15 * (columns - 1))) / columns;
+          final tileHeight = tileWidth / 1.35;
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 15,
+              runSpacing: 15,
+              children: children
+                  .map((child) => SizedBox(
+                        width: tileWidth,
+                        height: tileHeight,
+                        child: child,
+                      ))
+                  .toList(),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1711,54 +1959,51 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
               Navigator.push(context, MaterialPageRoute(builder: (_) => page)),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.03),
-              border: Border.all(color: Colors.white10),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [color.withValues(alpha: 0.15), Colors.transparent],
-              ),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF071A18),
+            border: Border.all(color: Colors.white10),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [color.withValues(alpha: 0.15), Colors.transparent],
             ),
-            child: Stack(
-              children: [
-                Positioned(
-                    right: -15,
-                    bottom: -15,
-                    child: Icon(icon,
-                        size: 80, color: color.withValues(alpha: 0.05))),
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.1),
-                            shape: BoxShape.circle),
-                        child: Icon(icon, color: color, size: 20),
-                      ),
-                      const SizedBox(height: 4),
-                      Expanded(
-                        child: Text(title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                height: 1.1,
-                                fontWeight: FontWeight.bold)),
-                      ),
-                    ],
-                  ),
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                  right: -15,
+                  bottom: -15,
+                  child: Icon(icon,
+                      size: 80, color: color.withValues(alpha: 0.05))),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.1),
+                          shape: BoxShape.circle),
+                      child: Icon(icon, color: color, size: 20),
+                    ),
+                    const SizedBox(height: 4),
+                    Expanded(
+                      child: Text(title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              height: 1.1,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

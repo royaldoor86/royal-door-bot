@@ -8,6 +8,9 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lottie/lottie.dart';
 import 'package:video_player/video_player.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminVehiclesMgmtPage extends StatefulWidget {
   const AdminVehiclesMgmtPage({super.key});
@@ -295,7 +298,7 @@ class _AdminVehiclesMgmtPageState extends State<AdminVehiclesMgmtPage> {
       body: AppTheme.background(
         child: _isUploading
             ? const RoyalLoadingIndicator(message: "جاري الرفع...")
-            : StreamBuilder<QuerySnapshot>(
+            : StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('vehicles')
                     .orderBy('createdAt', descending: true)
@@ -318,12 +321,9 @@ class _AdminVehiclesMgmtPageState extends State<AdminVehiclesMgmtPage> {
 
                   return GridView.builder(
                     padding: const EdgeInsets.all(DesignTokens.spacingMd),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            childAspectRatio: 0.75,
-                            crossAxisSpacing: DesignTokens.spacingMd,
-                            mainAxisSpacing: DesignTokens.spacingMd),
+                    gridDelegate: adminGridDelegate(context,
+                        childAspectRatio: 0.7,
+                        spacing: DesignTokens.spacingMd),
                     itemCount: docs.length,
                     itemBuilder: (context, index) {
                       final data = docs[index].data() as Map<String, dynamic>;
@@ -466,7 +466,7 @@ class _AnimatedVehiclePreviewState extends State<AnimatedVehiclePreview> {
       );
     }
     if (widget.type == "gif") {
-      return Image.network(
+      return SmartNetworkImage(
         widget.url,
         fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) =>

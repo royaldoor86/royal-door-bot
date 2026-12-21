@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyActivityLogPage extends StatefulWidget {
   final String familyId;
@@ -101,7 +102,7 @@ class _FamilyActivityLogPageState extends State<FamilyActivityLogPage> {
       query = query.where('type', isEqualTo: _selectedFilter);
     }
 
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: query.limit(100).snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {

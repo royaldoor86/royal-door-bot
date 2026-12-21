@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyRequestsPage extends StatefulWidget {
   final String familyId;
@@ -78,7 +79,7 @@ class _FamilyRequestsPageState extends State<FamilyRequestsPage>
       children: [
         _buildStatisticsSection(),
         Expanded(
-          child: StreamBuilder<QuerySnapshot>(
+          child: StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .doc(widget.familyId)
@@ -124,7 +125,7 @@ class _FamilyRequestsPageState extends State<FamilyRequestsPage>
   }
 
   Widget _buildStatisticsSection() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('families')
           .doc(widget.familyId)

@@ -77,6 +77,11 @@
     "system_notifications": {
       ".read": "auth != null",
       ".write": "auth != null && root.child('users').child(auth.uid).child('isAdmin').val() === true"
+    },
+
+    "effects_manifest": {
+      ".read": "auth != null",
+      ".write": false
     }
   }
 }

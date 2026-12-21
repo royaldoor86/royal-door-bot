@@ -218,9 +218,8 @@ class GlassCard extends StatelessWidget {
           borderRadius: br,
           child: ClipRRect(
             borderRadius: br,
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-              child: Container(
+            // BackdropFilter removed for scroll performance (per-frame blur)
+            child: Container(
                 padding: padding ?? const EdgeInsets.all(DesignTokens.spacingLg),
                 decoration: BoxDecoration(
                   borderRadius: br,
@@ -234,16 +233,19 @@ class GlassCard extends StatelessWidget {
                       : null,
                   boxShadow: shadows ?? DesignTokens.shadowMd,
                 ),
-                child: scrollable
-                    ? ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
-                        ),
-                        child: SingleChildScrollView(child: child),
-                      )
-                    : child,
+                child: Material(
+                  color: Colors.transparent,
+                  child: scrollable
+                      ? ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight:
+                                MediaQuery.sizeOf(context).height * 0.78,
+                          ),
+                          child: SingleChildScrollView(child: child),
+                        )
+                      : child,
+                ),
               ),
-            ),
           ),
         ),
       ),

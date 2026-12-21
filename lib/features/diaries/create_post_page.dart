@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:video_compress/video_compress.dart';
 import '../../services/firestore_service.dart';
 import '../../services/storage_service.dart';
 import '../../services/ad_manager.dart';
@@ -16,6 +17,7 @@ import '../../widgets/privacy_selector.dart';
 import '../../app_theme.dart';
 import '../../widgets/feature_lock_wrapper.dart';
 import '../../widgets/web_banner_ad.dart';
+import '../../widgets/social_autocomplete_field.dart';
 
 class CreatePostPage extends StatefulWidget {
   final bool startWithVideoPicker;
@@ -28,6 +30,7 @@ class CreatePostPage extends StatefulWidget {
 
 class _CreatePostPageState extends State<CreatePostPage> {
   final TextEditingController _textController = TextEditingController();
+  final FocusNode _textFocusNode = FocusNode();
   final List<dynamic> _selectedImages = []; // File on mobile, XFile on web
   dynamic _selectedVideo; // File on mobile, XFile on web
   final ImagePicker _picker = ImagePicker();
@@ -55,6 +58,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
   @override
   void dispose() {
     _textController.dispose();
+    _textFocusNode.dispose();
     _audioRecorder.dispose();
     _timer?.cancel();
     super.dispose();
@@ -178,8 +182,23 @@ class _CreatePostPageState extends State<CreatePostPage> {
       }
 
       String? videoUrl;
+      String? videoThumbnailUrl;
       if (_selectedVideo != null) {
         videoUrl = await StorageService.uploadDailyPostVideo(_selectedVideo!);
+        // توليد صورة مصغرة للفيديو لعرضها فوراً أثناء التحميل
+        if (!kIsWeb) {
+          try {
+            final vPath = _selectedVideo is File
+                ? (_selectedVideo as File).path
+                : (_selectedVideo as XFile).path;
+            final thumb =
+                await VideoCompress.getFileThumbnail(vPath, quality: 50);
+            if (thumb != null) {
+              videoThumbnailUrl = await StorageService.uploadDailyPostImage(
+                  File(thumb.path));
+            }
+          } catch (_) {}
+        }
       }
 
       String? audioUrl;
@@ -196,7 +215,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
         authorName: userSnap.name,
         authorPic: userSnap.profilePic,
         content: _textController.text.trim(),
-        imageUrl: firstImageUrl,
+        imageUrl: firstImageUrl ?? videoThumbnailUrl,
         imageUrls: imageUrls,
         videoUrl: videoUrl,
         audioUrl: audioUrl,
@@ -277,8 +296,9 @@ class _CreatePostPageState extends State<CreatePostPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(
                   children: [
-                    TextField(
+                    SocialAutocompleteField(
                         controller: _textController,
+                        focusNode: _textFocusNode,
                         maxLines: null,
                         keyboardType: TextInputType.multiline,
                         decoration: const InputDecoration(
@@ -366,9 +386,11 @@ class _CreatePostPageState extends State<CreatePostPage> {
               _toolItem(Icons.mic_rounded, 'صوت', Colors.orange,
                   _isRecording ? _stopRecording : _startRecording),
               _toolItem(Icons.tag_rounded, 'هاشتاج', Colors.purple, () {
-                _textController.text += ' #';
-                _textController.selection = TextSelection.fromPosition(
-                    TextPosition(offset: _textController.text.length));
+                insertHashtagTrigger(_textController, _textFocusNode);
+              }),
+              _toolItem(Icons.alternate_email_rounded, 'منشن',
+                  const Color(0xFFFF5C8A), () {
+                insertMentionTrigger(_textController, _textFocusNode);
               }),
             ],
           ),

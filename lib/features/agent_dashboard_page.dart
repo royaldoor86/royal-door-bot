@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../widgets/feature_lock_wrapper.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 /// صفحة طلب تأسيس بيت تفعيل ملكي
 class AgentDashboardPage extends StatefulWidget {
@@ -107,7 +108,7 @@ class _AgentDashboardPageState extends State<AgentDashboardPage> {
   }
 
   Widget _buildTrustStats() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db.collection('users').where('isAgent', isEqualTo: true).snapshots(),
       builder: (context, snapshot) {
         int agentCount = snapshot.hasData ? snapshot.data!.docs.length : 0;

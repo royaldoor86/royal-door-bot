@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyTasksPage extends StatefulWidget {
   final String familyId;
@@ -99,7 +100,7 @@ class _FamilyTasksPageState extends State<FamilyTasksPage>
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 15),
-          StreamBuilder<DocumentSnapshot>(
+          StableStreamBuilder<DocumentSnapshot>(
             stream: _db.collection('families').doc(widget.familyId).snapshots(),
             builder: (context, snapshot) {
               if (!snapshot.hasData) {
@@ -176,7 +177,7 @@ class _FamilyTasksPageState extends State<FamilyTasksPage>
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 15),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .doc(widget.familyId)
@@ -247,7 +248,7 @@ class _FamilyTasksPageState extends State<FamilyTasksPage>
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: StreamBuilder<DocumentSnapshot>(
+            child: StableStreamBuilder<DocumentSnapshot>(
               stream: _db.collection('users').doc(member['uid']).snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {
@@ -270,7 +271,7 @@ class _FamilyTasksPageState extends State<FamilyTasksPage>
   }
 
   Widget _buildTasksSection() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _familyService.streamFamilyTasks(widget.familyId),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
@@ -328,7 +329,7 @@ class _FamilyTasksPageState extends State<FamilyTasksPage>
     double progress = task['progress'] ?? 0.0;
     double targetProgress = task['targetProgress'] ?? 1.0;
 
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: FirebaseFirestore.instance
           .collection('families')
           .doc(widget.familyId)
@@ -535,7 +536,7 @@ class _FamilyTasksPageState extends State<FamilyTasksPage>
             ],
           ),
           const SizedBox(height: 20),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('seasonal_tasks')
                 .where('familyId', isEqualTo: widget.familyId)

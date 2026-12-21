@@ -1,6 +1,8 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminRoomPinningPage extends StatefulWidget {
   const AdminRoomPinningPage({super.key});
@@ -77,7 +79,7 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
   }
 
   Widget _buildOffersList() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db.collection('pin_offers').orderBy('createdAt', descending: true).snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
@@ -93,7 +95,9 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
           );
         }
 
-        return ListView.builder(
+        return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.2, spacing: 10),
           padding: const EdgeInsets.all(16),
           itemCount: offers.length,
           itemBuilder: (context, index) {
@@ -102,44 +106,68 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
             final isActive = offer['isActive'] ?? true;
 
             return Card(
-              margin: const EdgeInsets.symmetric(vertical: 8),
               color: const Color(0xFF1A1A2E),
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: isActive ? goldColor.withValues(alpha: 0.2) : Colors.grey.withValues(alpha: 0.2),
-                  child: Icon(
-                    Icons.push_pin_rounded,
-                    color: isActive ? goldColor : Colors.grey,
-                  ),
-                ),
-                title: Text(
-                  offer['title'] ?? 'عرض تثبيت',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-                subtitle: Column(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 16,
+                          backgroundColor: isActive
+                              ? goldColor.withValues(alpha: 0.2)
+                              : Colors.grey.withValues(alpha: 0.2),
+                          child: Icon(
+                            Icons.push_pin_rounded,
+                            color: isActive ? goldColor : Colors.grey,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            offer['title'] ?? 'عرض تثبيت',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Switch(
+                          value: isActive,
+                          onChanged: (value) =>
+                              _toggleOffer(offerDoc.id, value),
+                          activeColor: goldColor,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
                     Text('المدة: ${offer['durationDays'] ?? offer['duration']} يوم',
-                        style: const TextStyle(color: Colors.white38, fontSize: 12)),
+                        style:
+                            const TextStyle(color: Colors.white38, fontSize: 11)),
                     if (offer['priceGems'] != null && offer['priceGems'] > 0)
                       Text('السعر: ${offer['priceGems']} نقاط 🍎',
-                          style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                    if (offer['priceCoins'] != null && offer['priceCoins'] > 0)
+                          style: const TextStyle(
+                              color: Colors.white38, fontSize: 11)),
+                    if (offer['priceCoins'] != null &&
+                        offer['priceCoins'] > 0)
                       Text('السعر: ${offer['priceCoins']} نجوم 🪙',
-                          style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                  ],
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Switch(
-                      value: isActive,
-                      onChanged: (value) => _toggleOffer(offerDoc.id, value),
-                      activeColor: goldColor,
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete, color: Colors.red),
-                      onPressed: () => _deleteOffer(offerDoc.id),
+                          style: const TextStyle(
+                              color: Colors.white38, fontSize: 11)),
+                    const Spacer(),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.delete,
+                            color: Colors.red, size: 18),
+                        onPressed: () => _deleteOffer(offerDoc.id),
+                      ),
                     ),
                   ],
                 ),

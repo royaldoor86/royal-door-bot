@@ -5,6 +5,7 @@ import '../app_theme.dart';
 import '../widgets/animated_vehicle_preview.dart';
 import '../services/custom_car_service.dart';
 import '../services/privilege_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class UserVehiclesPage extends StatefulWidget {
   final String userId;
@@ -82,7 +83,7 @@ class _UserVehiclesPageState extends State<UserVehiclesPage> {
             if (_purchasedCars.isNotEmpty) _buildPurchasedCarsSection(),
             // قسم المركبات من المخزون
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
+              child: StableStreamBuilder<QuerySnapshot>(
                 stream: _db
                     .collection('users')
                     .doc(widget.userId)

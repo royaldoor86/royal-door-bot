@@ -23,6 +23,15 @@
         {"fieldPath": "hashtags", "arrayConfig": "CONTAINS"},
         {"fieldPath": "privacy", "order": "ASCENDING"}
       ]
+    },
+    {
+      "collectionGroup": "family_invitations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "inviterId", "order": "ASCENDING"},
+        {"fieldPath": "isActive", "order": "ASCENDING"},
+        {"fieldPath": "deactivatedAt", "order": "ASCENDING"}
+      ]
     }
   ],
   "fieldOverrides": []

@@ -8,6 +8,9 @@ import '../models/chat_model.dart';
 import '../app_theme.dart';
 import '../services/content_moderation_service.dart';
 import 'diaries/single_post_page.dart';
+import '../widgets/social_autocomplete_field.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class FamilyChatPage extends StatefulWidget {
   final String familyId;
@@ -175,7 +178,7 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
     final userAuth = FirebaseAuth.instance.currentUser;
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: StreamBuilder<UserModel>(
+      child: StableStreamBuilder<UserModel>(
           stream: userAuth != null
               ? _firestoreService.streamUserData(userAuth.uid)
               : null,
@@ -219,7 +222,7 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
     return AppBar(
       backgroundColor: Colors.transparent,
       elevation: 0,
-      title: StreamBuilder<DocumentSnapshot>(
+      title: StableStreamBuilder<DocumentSnapshot>(
         stream: _db.collection('families').doc(widget.familyId).snapshots(),
         builder: (context, snap) {
           if (!snap.hasData) return const Text('دردشة العائلة');
@@ -280,7 +283,7 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
   }
 
   Widget _buildMessagesList(String myUid) {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('families')
           .doc(widget.familyId)
@@ -472,7 +475,7 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (imageUrl.isNotEmpty)
-              CachedNetworkImage(
+              SmartCachedImage(
                 imageUrl: imageUrl,
                 height: 130,
                 width: double.infinity,
@@ -641,7 +644,7 @@ class _FamilyChatPageState extends State<FamilyChatPage> {
                   setState(() => _showEmojiPicker = !_showEmojiPicker),
             ),
             Expanded(
-              child: TextField(
+              child: SocialAutocompleteField(
                 controller: _messageController,
                 maxLines: null,
                 style: const TextStyle(color: Colors.white),

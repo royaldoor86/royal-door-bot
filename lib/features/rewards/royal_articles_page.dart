@@ -7,6 +7,7 @@ import '../../services/ad_manager.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../../services/task_tracking_service.dart';
 import '../../services/global_news_service.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class RoyalArticlesPage extends StatefulWidget {
   final String taskType;
@@ -117,7 +118,7 @@ class _RoyalArticlesPageState extends State<RoyalArticlesPage> {
             ClipRRect(
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(20)),
-              child: Image.network(
+              child: SmartNetworkImage(
                 article['image']!,
                 height: 150,
                 width: double.infinity,
@@ -262,7 +263,7 @@ class _ArticleDetailPageState extends State<ArticleDetailPage> {
               backgroundColor: const Color(0xFF0D0D14),
               flexibleSpace: FlexibleSpaceBar(
                 background:
-                    Image.network(widget.article['image']!, fit: BoxFit.cover),
+                    SmartNetworkImage(widget.article['image']!, fit: BoxFit.cover),
               ),
             ),
             SliverToBoxAdapter(

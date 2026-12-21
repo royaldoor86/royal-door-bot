@@ -6,6 +6,9 @@ import 'package:firebase_storage/firebase_storage.dart';
 import '../../../../services/media_uploader.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:path/path.dart' as path;
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminBadgesMgmtPage extends StatefulWidget {
   const AdminBadgesMgmtPage({super.key});
@@ -324,7 +327,7 @@ class _AdminBadgesMgmtPageState extends State<AdminBadgesMgmtPage> {
                               child: Image.file(selectedImage!, fit: BoxFit.cover),
                             )
                           : badge['isImage'] == true
-                              ? CachedNetworkImage(imageUrl: badge['icon'] ?? '')
+                              ? SmartCachedImage(imageUrl: badge['icon'] ?? '')
                               : const Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
@@ -412,55 +415,91 @@ class _AdminBadgesMgmtPageState extends State<AdminBadgesMgmtPage> {
             onPressed: _showAddDialog,
             backgroundColor: Colors.amber,
             child: const Icon(Icons.add, color: Colors.black)),
-        body: StreamBuilder<QuerySnapshot>(
+        body: StableStreamBuilder<QuerySnapshot>(
           stream: _db.collection('badges_templates').snapshots(),
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
             final badges = snapshot.data!.docs;
-            return ListView.builder(
+            return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.95, spacing: 10),
+              padding: const EdgeInsets.all(12),
               itemCount: badges.length,
               itemBuilder: (context, index) {
                 final badge = badges[index].data() as Map<String, dynamic>;
                 final bool isImage = badge['isImage'] ?? false;
                 final String iconData = badge['icon'] ?? '';
 
-                return ListTile(
-                  leading: isImage
-                      ? CachedNetworkImage(
-                          imageUrl: iconData,
-                          width: 45,
-                          height: 45,
-                          placeholder: (context, url) =>
-                              const CircularProgressIndicator(strokeWidth: 2),
-                          errorWidget: (context, url, error) =>
-                              const Icon(Icons.error, color: Colors.red),
-                        )
-                      : Text(iconData, style: const TextStyle(fontSize: 30)),
-                  title: Text(badge['name'],
-                      style: const TextStyle(color: Colors.white)),
-                  subtitle: Text(
-                      'السعر: ${badge['price']} | القسم: ${badge['category']}',
-                      style: const TextStyle(color: Colors.white54)),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.edit, color: Colors.amber),
-                        tooltip: 'تعديل الشارة',
-                        onPressed: () =>
-                            _showEditDialog(badges[index].id, badge),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete, color: Colors.redAccent),
-                        tooltip: 'حذف الشارة',
-                        onPressed: () => _db
-                            .collection('badges_templates')
-                            .doc(badges[index].id)
-                            .delete(),
-                      ),
-                    ],
+                return Card(
+                  margin: EdgeInsets.zero,
+                  color: Colors.white.withValues(alpha: 0.04),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: const BorderSide(color: Colors.white10)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Column(
+                      children: [
+                        SizedBox(
+                          height: 52,
+                          child: isImage
+                              ? SmartCachedImage(
+                                  imageUrl: iconData,
+                                  fit: BoxFit.contain,
+                                  placeholder: (context, url) =>
+                                      const CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                  errorWidget: (context, url, error) =>
+                                      const Icon(Icons.error,
+                                          color: Colors.red),
+                                )
+                              : Center(
+                                  child: Text(iconData,
+                                      style: const TextStyle(fontSize: 30)),
+                                ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(badge['name'] ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold)),
+                        Text(
+                            'السعر: ${badge['price']} | ${badge['category'] ?? ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white54, fontSize: 10)),
+                        const Spacer(),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.edit,
+                                  color: Colors.amber, size: 18),
+                              tooltip: 'تعديل الشارة',
+                              onPressed: () => _showEditDialog(
+                                  badges[index].id, badge),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.delete,
+                                  color: Colors.redAccent, size: 18),
+                              tooltip: 'حذف الشارة',
+                              onPressed: () => _db
+                                  .collection('badges_templates')
+                                  .doc(badges[index].id)
+                                  .delete(),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 );
               },

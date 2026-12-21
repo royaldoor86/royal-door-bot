@@ -3,6 +3,7 @@ import '../services/family_service.dart';
 import '../models/family_war_model.dart';
 import '../app_theme.dart';
 import 'dart:ui' as ui;
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class GlobalActiveWarsPage extends StatefulWidget {
   const GlobalActiveWarsPage({super.key});
@@ -35,7 +36,7 @@ class _GlobalActiveWarsPageState extends State<GlobalActiveWarsPage> {
             onPressed: () => Navigator.pop(context),
           ),
         ),
-        body: StreamBuilder<List<FamilyWarModel>>(
+        body: StableStreamBuilder<List<FamilyWarModel>>(
           stream: _familyService.getActiveWars(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {

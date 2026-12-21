@@ -4,15 +4,21 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../features/chat/individual_chat_page.dart';
+import '../features/chat/group_chat_page.dart';
+import '../features/family_chat_page.dart';
 import '../features/profile/friends_lists_page.dart';
 import '../features/profile/game_invites_page.dart';
 import '../features/voice_room_page.dart';
 import '../features/diaries/story_viewer.dart';
 import '../features/diaries/single_post_page.dart';
+import '../features/diaries/reels_feed_page.dart';
+import '../features/diaries/hashtag_feed_page.dart';
+import '../models/chat_model.dart';
 import '../features/games/royal_xo/royal_xo_game.dart';
 import '../features/games/royal_xo/royal_xo_provider.dart';
 import '../models/story_model.dart';
 import '../models/user_model.dart';
+import 'content_visibility_service.dart';
 import 'firestore_service.dart';
 
 /// Enhanced notification types with action support
@@ -281,6 +287,10 @@ class NotificationRouterService {
         break;
       case 'post':
         await _navigateToPost(enhancedData, navigator);
+        break;
+      case 'mention':
+      case 'hashtag':
+        await _navigateToSocialContent(data, navigator);
         break;
       case 'reward':
         await _navigateToReward(enhancedData, navigator);
@@ -630,6 +640,136 @@ class NotificationRouterService {
     }
   }
 
+  /// Navigate to content containing a mention or hashtag (push notification tap)
+  static Future<void> _navigateToSocialContent(
+    Map<String, dynamic> data,
+    NavigatorState navigator,
+  ) async {
+    String? str(String key) => data[key]?.toString();
+    final targetType = str('targetType');
+    final targetId = str('targetId');
+    final postId = str('postId');
+    final reelId = str('reelId');
+    final storyId = str('storyId');
+    final roomId = str('roomId');
+    final familyId = str('familyId');
+    final commentId = str('commentId');
+
+    switch (targetType) {
+      case 'post':
+        final id = postId ?? targetId;
+        if (id != null && id.isNotEmpty) {
+          navigator.push(
+            MaterialPageRoute(
+              builder: (_) => SinglePostPage(
+                postId: id,
+                focusCommentId: commentId,
+              ),
+            ),
+          );
+        }
+        break;
+      case 'reel':
+        final id = reelId ?? targetId;
+        if (id != null && id.isNotEmpty) {
+          String? authorId;
+          try {
+            final doc = await _firestore.collection('reels').doc(id).get();
+            authorId = doc.data()?['authorId'] as String?;
+          } catch (_) {}
+          navigator.push(
+            MaterialPageRoute(
+              builder: (_) => ReelsFeedPage(
+                reelId: id,
+                authorId: authorId,
+                focusCommentId: commentId,
+              ),
+            ),
+          );
+        }
+        break;
+      case 'story':
+        final id = storyId ?? targetId;
+        if (id != null && id.isNotEmpty) {
+          await _openStoryById(id);
+        }
+        break;
+      case 'chat':
+        final id = roomId ?? targetId;
+        if (id != null && id.isNotEmpty) {
+          await _openChatRoomById(id, navigator);
+        }
+        break;
+      case 'family_chat':
+        final id = familyId ?? targetId;
+        if (id != null && id.isNotEmpty) {
+          navigator.push(
+            MaterialPageRoute(
+              builder: (_) => FamilyChatPage(familyId: id),
+            ),
+          );
+        }
+        break;
+      default:
+        final tags = str('tags');
+        if (tags != null && tags.isNotEmpty) {
+          navigator.push(
+            MaterialPageRoute(
+              builder: (_) => HashtagFeedPage(tag: tags.split(',').first),
+            ),
+          );
+        }
+    }
+  }
+
+  /// Open a chat room (individual or group) from a notification
+  static Future<void> _openChatRoomById(
+    String roomId,
+    NavigatorState navigator,
+  ) async {
+    final currentUser = _auth.currentUser;
+    if (currentUser == null) return;
+    try {
+      final roomDoc = await _firestore
+          .collection('chatRooms')
+          .doc(roomId)
+          .get();
+      if (!roomDoc.exists) return;
+      final room = ChatRoomModel.fromMap(
+        roomDoc.data() as Map<String, dynamic>,
+        roomDoc.id,
+      );
+      if (room.isGroup || room.participants.length > 2) {
+        navigator.push(
+          MaterialPageRoute(builder: (_) => GroupChatPage(room: room)),
+        );
+        return;
+      }
+      final otherUserId = room.participants.firstWhere(
+        (id) => id != currentUser.uid,
+        orElse: () => '',
+      );
+      if (otherUserId.isEmpty) return;
+      final otherUserDoc = await _firestore
+          .collection('users')
+          .doc(otherUserId)
+          .get();
+      if (!otherUserDoc.exists) return;
+      final otherUser = UserModel.fromMap(
+        otherUserDoc.data() as Map<String, dynamic>,
+        otherUserId,
+      );
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) =>
+              IndividualChatPage(otherUser: otherUser, roomId: roomId),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Error opening chat room from notification: $e');
+    }
+  }
+
   /// Navigate to rewards
   static Future<void> _navigateToReward(
     EnhancedNotificationData data,
@@ -650,6 +790,14 @@ class NotificationRouterService {
 
       final authorId = storyData['userId'] as String?;
       if (authorId == null || authorId.isEmpty) return;
+
+      // لا نفتح قصص الحسابات الخاصة لغير المتابعين/الأصدقاء
+      final storyPrivacy = storyData['privacy']?.toString() ?? 'public';
+      final canView = await ContentVisibilityService.instance.canView(
+        authorId,
+        isPublicContent: storyPrivacy == 'public',
+      );
+      if (!canView) return;
 
       final storiesSnap = await _firestore
           .collection('stories')

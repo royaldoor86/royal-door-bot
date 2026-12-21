@@ -11,11 +11,17 @@ import '../../app_theme.dart';
 import '../../models/reel_model.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
+import '../../services/blocked_users_service.dart';
+import '../../services/content_visibility_service.dart';
+import '../../models/privacy_model.dart';
 import '../profile/user_details_view_page.dart';
 import '../../widgets/royal_frame_widget.dart';
 import 'create_reel_page.dart';
 import 'diaries_utils.dart';
 import 'widgets/mention_text.dart';
+import '../../widgets/social_autocomplete_field.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class ReelsFeedPage extends StatefulWidget {
   final int initialIndex;
@@ -95,8 +101,13 @@ class _ReelsFeedPageState extends State<ReelsFeedPage> {
             ),
           ],
         ),
-        body: StreamBuilder<List<ReelModel>>(
-          stream: _firestore.streamReels(authorId: widget.authorId),
+        body: StableStreamBuilder<List<ReelModel>>(
+          stream: ContentVisibilityService.instance.filterStream(
+            BlockedUsersService.instance
+                .filterReels(_firestore.streamReels(authorId: widget.authorId)),
+            authorIdOf: (r) => r.authorId,
+            isPublicContentOf: (r) => r.privacy == PrivacyLevel.public,
+          ),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
               return const Center(child: CircularProgressIndicator(color: AppTheme.royalGold));
@@ -290,6 +301,17 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
     _prepareVideo(index);
     if (index + 1 < widget.reels.length) _prepareVideo(index + 1);
     if (index - 1 >= 0) _prepareVideo(index - 1);
+
+    // تحرير ذاكرة الفيديوهات البعيدة — إبقاء الحالي والجارتين فقط
+    for (var i = 0; i < widget.reels.length; i++) {
+      if ((i - index).abs() > 1) {
+        final evicted = _videos.remove(widget.reels[i].id);
+        if (evicted != null) {
+          _ready.remove(widget.reels[i].id);
+          evicted.dispose();
+        }
+      }
+    }
 
     final reel = widget.reels[index];
     if (_uid.isNotEmpty) widget.firestore.incrementReelView(reel.id, _uid);
@@ -642,7 +664,7 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
               // Thumbnail Layer (shown before video loads)
               if (reel.thumbnailUrl != null && reel.thumbnailUrl!.isNotEmpty)
                 Positioned.fill(
-                  child: CachedNetworkImage(
+                  child: SmartCachedImage(
                     imageUrl: reel.thumbnailUrl!,
                     fit: BoxFit.cover,
                     placeholder: (context, url) => Container(
@@ -768,7 +790,7 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                               if (frame != null && frame.isNotEmpty) {
                                 return RoyalFrameWidget(
                                   frameUrl: frame,
-                                  size: 44,
+                                  size: 48,
                                   child: avatar,
                                 );
                               }
@@ -998,7 +1020,7 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                     ),
                     const Divider(color: Colors.white10, height: 1),
                     Expanded(
-                      child: StreamBuilder<List<Map<String, dynamic>>>(
+                      child: StableStreamBuilder<List<Map<String, dynamic>>>(
                         stream: widget.firestore.streamReelComments(reel.id),
                         builder: (context, snapshot) {
                           if (!snapshot.hasData) {
@@ -1107,7 +1129,7 @@ class _ReelsVerticalViewerState extends State<ReelsVerticalViewer> with TickerPr
                           Row(
                             children: [
                               Expanded(
-                                child: TextField(
+                                child: SocialAutocompleteField(
                                   controller: controller,
                                   maxLines: null,
                                   style: const TextStyle(color: Colors.white),

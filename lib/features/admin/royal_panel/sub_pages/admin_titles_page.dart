@@ -7,6 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as path;
 import '../../../../services/media_uploader.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminTitlesPage extends StatefulWidget {
   const AdminTitlesPage({super.key});
@@ -252,7 +255,7 @@ class _AdminTitlesPageState extends State<AdminTitlesPage> {
                         child: selectedImage != null
                             ? Image.file(selectedImage!, fit: BoxFit.contain)
                             : initialImageUrl.isNotEmpty
-                                ? CachedNetworkImage(
+                                ? SmartCachedImage(
                                     imageUrl: initialImageUrl,
                                     fit: BoxFit.contain,
                                     errorWidget: (context, url, error) =>
@@ -358,7 +361,7 @@ class _AdminTitlesPageState extends State<AdminTitlesPage> {
   }
 
   Widget _buildGrantTitleTab() {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    return StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _db
           .collection('titles')
           .where('isActive', isEqualTo: true)
@@ -468,7 +471,7 @@ class _AdminTitlesPageState extends State<AdminTitlesPage> {
   }
 
   Widget _buildTitlesList() {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    return StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _db.collection('titles').snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -513,41 +516,74 @@ class _AdminTitlesPageState extends State<AdminTitlesPage> {
               child: Text('لا توجد ألقاب',
                   style: TextStyle(color: Colors.white54)));
         }
-        return ListView.builder(
+        return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.0, spacing: 10),
+          padding: const EdgeInsets.all(12),
           itemCount: titles.length,
           itemBuilder: (context, index) {
             final title = titles[index].data();
             final imageUrl = title['imageUrl']?.toString() ?? '';
-            return ListTile(
-              leading: imageUrl.isEmpty
-                  ? const Icon(Icons.military_tech, color: Colors.amber)
-                  : CachedNetworkImage(
-                      imageUrl: imageUrl,
-                      width: 46,
-                      height: 46,
-                      fit: BoxFit.contain,
-                      errorWidget: (context, url, error) =>
-                          const Icon(Icons.broken_image),
+            return Card(
+              margin: EdgeInsets.zero,
+              color: Colors.white.withValues(alpha: 0.04),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: Colors.white10)),
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 56,
+                      child: Center(
+                        child: imageUrl.isEmpty
+                            ? const Icon(Icons.military_tech,
+                                color: Colors.amber, size: 40)
+                            : SmartCachedImage(
+                                imageUrl: imageUrl,
+                                width: 52,
+                                height: 52,
+                                fit: BoxFit.contain,
+                                errorWidget: (context, url, error) =>
+                                    const Icon(Icons.broken_image),
+                              ),
+                      ),
                     ),
-              title: Text(title['name']?.toString() ?? '',
-                  style: const TextStyle(color: Colors.white)),
-              subtitle: Text('${title['price'] ?? 0} نقطة',
-                  style: const TextStyle(color: Colors.amber)),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'تعديل اللقب',
-                    onPressed: () => _showEditDialog(titles[index].id, title),
-                    icon: const Icon(Icons.edit_outlined, color: Colors.amber),
-                  ),
-                  IconButton(
-                    tooltip: 'حذف اللقب',
-                    onPressed: () => _deleteTitle(titles[index].id),
-                    icon: const Icon(Icons.delete_outline,
-                        color: Colors.redAccent),
-                  ),
-                ],
+                    const SizedBox(height: 4),
+                    Text(title['name']?.toString() ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold)),
+                    Text('${title['price'] ?? 0} نقطة',
+                        style: const TextStyle(
+                            color: Colors.amber, fontSize: 10)),
+                    const Spacer(),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'تعديل اللقب',
+                          onPressed: () =>
+                              _showEditDialog(titles[index].id, title),
+                          icon: const Icon(Icons.edit_outlined,
+                              color: Colors.amber, size: 18),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'حذف اللقب',
+                          onPressed: () => _deleteTitle(titles[index].id),
+                          icon: const Icon(Icons.delete_outline,
+                              color: Colors.redAccent, size: 18),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             );
           },

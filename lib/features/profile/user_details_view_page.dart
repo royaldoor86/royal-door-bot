@@ -13,6 +13,7 @@ import '../../models/user_model.dart';
 import '../../models/post_model.dart';
 import '../../models/family_model.dart';
 import '../../services/firestore_service.dart';
+import '../../services/blocked_users_service.dart';
 import '../../services/friends_service.dart';
 import '../../services/user_settings_service.dart';
 import '../edit_profile_page.dart';
@@ -36,6 +37,8 @@ import '../user_vehicles_page.dart';
 import '../diaries/diaries_utils.dart' show openCommentsSheet;
 import '../diaries/widgets/mention_text.dart';
 import 'widgets/verified_id_badge.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class UserDetailsViewPage extends StatefulWidget {
   final UserModel user;
@@ -61,6 +64,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   double _sheetPosition = 0.4;
   bool _profileAccessChecked = false;
   bool _profileAccessDenied = false;
+  bool _blockedByMe = false;
 
   FamilyModel? _userFamily;
   List<UserModel> _partners = [];
@@ -215,15 +219,19 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
           .collection('blockedUsers')
           .doc(_liveUser.uid)
           .get();
-      final isBlocked = currentBlocked.contains(_liveUser.uid) ||
-          blockedSubcollection.exists ||
+      final blockedByMe = currentBlocked.contains(_liveUser.uid) ||
+          blockedSubcollection.exists;
+      final isBlocked = blockedByMe ||
           _liveUser.blockedUsers.contains(_currentUserId);
       final isFriend = _liveUser.friends.contains(_currentUserId);
+      // الحساب الخاص مرئي للمتابعين والأصدقاء — مثل تيك توك/إنستغرام
+      final isFollower = _liveUser.followers.contains(_currentUserId);
 
       if (mounted) {
         setState(() {
-          _profileAccessDenied =
-              isBlocked || (_liveUser.isPrivate && !isFriend);
+          _blockedByMe = blockedByMe;
+          _profileAccessDenied = isBlocked ||
+              (_liveUser.isPrivate && !isFriend && !isFollower);
           _profileAccessChecked = true;
         });
       }
@@ -848,14 +856,33 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                     borderRadius: BorderRadius.circular(2))),
             const SizedBox(height: 8),
             ListTile(
-                leading: const Icon(Icons.block, color: Colors.redAccent),
-                title: const Text('حظر المستخدم',
-                    style: TextStyle(color: Colors.white)),
-                onTap: () {
+                leading: Icon(
+                    _blockedByMe ? Icons.lock_open : Icons.block,
+                    color: Colors.redAccent),
+                title: Text(
+                    _blockedByMe ? 'إلغاء حظر المستخدم' : 'حظر المستخدم',
+                    style: const TextStyle(color: Colors.white)),
+                onTap: () async {
                   Navigator.pop(context);
-                  _firestoreService.blockUser(_currentUserId, widget.user.uid);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('تم حظر المستخدم')));
+                  try {
+                    if (_blockedByMe) {
+                      await _firestoreService.unblockUser(
+                          _currentUserId, widget.user.uid);
+                    } else {
+                      await _firestoreService.blockUser(
+                          _currentUserId, widget.user.uid);
+                    }
+                    await BlockedUsersService.instance.refresh();
+                    if (mounted) {
+                      setState(() => _blockedByMe = !_blockedByMe);
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(_blockedByMe
+                              ? 'تم حظر المستخدم — لن يظهر محتواه لك بعد الآن 🚫'
+                              : 'تم إلغاء حظر المستخدم')));
+                    }
+                  } catch (e) {
+                    debugPrint('Block toggle error: $e');
+                  }
                 }),
             ListTile(
                 leading: const Icon(Icons.report_problem,
@@ -1150,9 +1177,9 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     final screenH = MediaQuery.of(context).size.height;
     final screenW = MediaQuery.of(context).size.width;
     final hasDeco = (_liveUser.profileDecoGif ?? '').isNotEmpty;
-    // الزخرفة أسفل الصورة الدائرية مباشرة (الدائرة تنتهي عند h*0.18 + 152)
-    final decoTop = screenH * 0.18 + 158;
-    final decoBottom = decoTop + screenW * 0.16;
+    // الزخرفة أسفل الصورة الدائرية مباشرة (تقريبها من الصورة)
+    final decoTop = screenH * 0.18 + 140;
+    final decoBottom = decoTop + screenW * 0.13;
     // صف الشارات ينزل تلقائياً أسفل الزخرفة إن وُجدت
     final badgesTop = (hasDeco && decoBottom + 14 > screenH * 0.44)
         ? decoBottom + 14
@@ -1197,15 +1224,15 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         // الزخرفة المتحركة — مصغّرة ومتمركزة فوق الصورة الدائرية/إطار النخبة
         if ((_liveUser.animatedProfileGif ?? '').isNotEmpty)
           Positioned(
-            // نزل درجتين إضافيتين (−26 → −21)
-            top: MediaQuery.of(context).size.height * 0.18 - 21,
+            // تقريب الزخرفة العلوية من الصورة
+            top: MediaQuery.of(context).size.height * 0.18 - 14,
             right: 22,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: CachedNetworkImage(
+              child: SmartCachedImage(
                 imageUrl: _liveUser.animatedProfileGif!,
-                width: MediaQuery.of(context).size.width * 0.32,
-                height: MediaQuery.of(context).size.width * 0.16,
+                width: MediaQuery.of(context).size.width * 0.26,
+                height: MediaQuery.of(context).size.width * 0.13,
                 fit: BoxFit.contain,
                 errorWidget: (_, __, ___) => const SizedBox.shrink(),
               ),
@@ -1242,7 +1269,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                       : (_liveUser.militaryFrameGif?.isNotEmpty == true
                           ? _liveUser.militaryFrameGif!
                           : _liveUser.currentFrame!)),
-                  size: 122,
+                  size: 107,
                   child: CircleAvatar(
                       radius: 40,
                       backgroundImage: _liveUser.profilePic.isNotEmpty
@@ -1271,13 +1298,13 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         if (hasDeco)
           Positioned(
             top: decoTop,
-            right: 20,
+            right: 22,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: CachedNetworkImage(
+              child: SmartCachedImage(
                 imageUrl: _liveUser.profileDecoGif!,
-                width: screenW * 0.32,
-                height: screenW * 0.16,
+                width: screenW * 0.26,
+                height: screenW * 0.13,
                 fit: BoxFit.contain,
                 errorWidget: (_, __, ___) => const SizedBox.shrink(),
               ),
@@ -1726,7 +1753,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
   Widget _buildActiveBadgeDisplay(String activeBadge) {
     if (activeBadge.startsWith('http')) {
-      return CachedNetworkImage(
+      return SmartCachedImage(
           imageUrl: activeBadge, width: 22, height: 22, fit: BoxFit.contain);
     }
     return Text(activeBadge, style: const TextStyle(fontSize: 18));
@@ -2257,7 +2284,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                                           height: 80,
                                           fit: BoxFit.cover,
                                         )
-                                      : Image.network(
+                                      : SmartNetworkImage(
                                           vehicle['imageUrl'],
                                           fit: BoxFit.cover,
                                           errorBuilder: (context, error,
@@ -2343,7 +2370,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   }
 
   Widget _buildMomentsTab() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _momentsStream(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -2376,7 +2403,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   }
 
   Widget _buildRecentVisitors() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('users')
           .doc(widget.user.uid)
@@ -2527,7 +2554,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               if (imageUrl.isNotEmpty)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(20),
-                  child: CachedNetworkImage(
+                  child: SmartCachedImage(
                     imageUrl: imageUrl,
                     width: 120,
                     height: 120,
@@ -2647,7 +2674,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               ),
               child: Center(
                 child: isImage && icon.isNotEmpty
-                    ? CachedNetworkImage(
+                    ? SmartCachedImage(
                         imageUrl: icon,
                         width: size * 0.55,
                         height: size * 0.55,
@@ -2718,7 +2745,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               if (isImage && icon.isNotEmpty)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(20),
-                  child: CachedNetworkImage(
+                  child: SmartCachedImage(
                     imageUrl: icon,
                     width: 100,
                     height: 100,
@@ -2817,7 +2844,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               padding: const EdgeInsets.all(12),
               child: ClipRRect(
                   borderRadius: BorderRadius.circular(15),
-                  child: Image.network(post.imageUrl!,
+                  child: SmartNetworkImage(post.imageUrl!,
                       width: double.infinity, fit: BoxFit.cover))),
         Padding(
             padding: const EdgeInsets.all(12),

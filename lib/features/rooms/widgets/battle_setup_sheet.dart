@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class BattleSetupSheet extends StatefulWidget {
   final String roomId;
@@ -141,7 +142,7 @@ class _BattleSetupSheetState extends State<BattleSetupSheet> {
   }
 
   Widget _buildRivalSelection() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('rooms')
           .doc(widget.roomId)

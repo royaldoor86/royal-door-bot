@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class RoyalAnimatedFrame extends StatefulWidget {
   final Widget child; // الصورة الشخصية
   final String frameUrl;
   final double size;
+  final bool fillChild;
 
   const RoyalAnimatedFrame({
     super.key,
     required this.child,
     required this.frameUrl,
     this.size = 100,
+    this.fillChild = true,
   });
 
   @override
@@ -53,7 +56,11 @@ class _RoyalAnimatedFrameState extends State<RoyalAnimatedFrame>
           SizedBox(
             width: widget.size * 0.75,
             height: widget.size * 0.75,
-            child: widget.child,
+            child: ClipOval(
+              child: widget.fillChild
+                  ? FittedBox(fit: BoxFit.cover, child: widget.child)
+                  : widget.child,
+            ),
           ),
 
           // 2. طبقة التوهج الملكي (نستخدم IgnorePointer لكي لا تمنع النقر)
@@ -95,7 +102,7 @@ class _RoyalAnimatedFrameState extends State<RoyalAnimatedFrame>
 
                 return Transform.scale(
                   scale: scale,
-                  child: Image.network(
+                  child: SmartNetworkImage(
                     widget.frameUrl,
                     width: widget.size,
                     height: widget.size,

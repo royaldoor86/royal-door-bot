@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../services/family_service.dart';
 import '../app_theme.dart';
 import '../models/family_vote_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyVotingPage extends StatefulWidget {
   final String familyId;
@@ -302,7 +303,7 @@ class _FamilyVotingPageState extends State<FamilyVotingPage> {
                 const SizedBox(height: 20),
 
                 // Votes List
-                StreamBuilder<QuerySnapshot>(
+                StableStreamBuilder<QuerySnapshot>(
                   stream: _db
                       .collection('family_votes')
                       .where('familyId', isEqualTo: widget.familyId)

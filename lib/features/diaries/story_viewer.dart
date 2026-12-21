@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../../models/story_model.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
+import '../../services/blocked_users_service.dart';
 import '../../services/privacy_service.dart';
 import '../../models/chat_model.dart';
 import '../../app_theme.dart';
@@ -15,6 +16,8 @@ import '../../widgets/feature_lock_wrapper.dart';
 import '../../widgets/royal_frame_widget.dart';
 import 'widgets/mention_text.dart';
 import 'diaries_utils.dart';
+import '../../widgets/social_autocomplete_field.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class StoryViewer extends StatefulWidget {
   final List<StoryModel> stories;
@@ -287,6 +290,22 @@ class _StoryViewerState extends State<StoryViewer> {
     Navigator.of(context).pop();
   }
 
+  Future<void> _blockStoryAuthor() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final authorId = _currentStory.userId;
+    if (uid.isEmpty || authorId.isEmpty || authorId == uid) return;
+    try {
+      await FirestoreService().blockUser(uid, authorId);
+      await BlockedUsersService.instance.refresh();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('تم حظر صاحب القصة — لن يظهر محتواه لك بعد الآن 🚫')));
+      _closeViewer();
+    } catch (e) {
+      debugPrint('Block story author error: $e');
+    }
+  }
+
   @override
   void dispose() {
     _isClosing = true;
@@ -418,7 +437,7 @@ class _StoryViewerState extends State<StoryViewer> {
                     if (frameUrl != null && frameUrl.isNotEmpty) {
                       return RoyalFrameWidget(
                         frameUrl: frameUrl,
-                        size: 44,
+                        size: 48,
                         child: avatar,
                       );
                     }
@@ -535,6 +554,19 @@ class _StoryViewerState extends State<StoryViewer> {
                             ],
                           ),
                         ),
+                        if (_currentStory.userId != uid)
+                          const PopupMenuItem<String>(
+                            value: 'block',
+                            child: Row(
+                              children: [
+                                Icon(Icons.block_outlined,
+                                    color: Colors.redAccent, size: 20),
+                                SizedBox(width: 12),
+                                Text('حظر صاحب القصة',
+                                    style: TextStyle(color: Colors.redAccent)),
+                              ],
+                            ),
+                          ),
                         const PopupMenuItem<String>(
                           value: 'close',
                           child: Row(
@@ -567,6 +599,8 @@ class _StoryViewerState extends State<StoryViewer> {
                           _toggleArchive();
                         } else if (value == 'report') {
                           _showReportStory();
+                        } else if (value == 'block') {
+                          _blockStoryAuthor();
                         } else if (value == 'close') {
                           _closeViewer();
                         } else if (value == 'download') {
@@ -594,7 +628,7 @@ class _StoryViewerState extends State<StoryViewer> {
                         borderRadius: BorderRadius.circular(25),
                         border: Border.all(color: Colors.white30),
                       ),
-                      child: TextField(
+                      child: SocialAutocompleteField(
                         controller: _messageController,
                         onTap: _pause,
                         onSubmitted: (val) {
@@ -725,7 +759,7 @@ class _StoryViewerState extends State<StoryViewer> {
       return Stack(
         fit: StackFit.expand,
         children: [
-          CachedNetworkImage(
+          SmartCachedImage(
             imageUrl: story.imageUrl!,
             fit: BoxFit.contain,
             fadeOutDuration: Duration.zero,

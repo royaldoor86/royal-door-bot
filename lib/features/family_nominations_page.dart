@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../app_theme.dart';
 import '../services/family_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyNominationsPage extends StatefulWidget {
   final String familyId;
@@ -93,7 +94,7 @@ class _FamilyNominationsPageState extends State<FamilyNominationsPage> {
   }
 
   Widget _buildActiveNominations() {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _familyService.streamFamilyNominations(widget.familyId),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {

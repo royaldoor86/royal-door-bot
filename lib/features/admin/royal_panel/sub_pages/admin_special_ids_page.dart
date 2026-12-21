@@ -4,7 +4,10 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'dart:io';
-import '../../../../../core/royal_id_key.dart';
+import '../../../../core/royal_id_key.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminSpecialIdsPage extends StatefulWidget {
   const AdminSpecialIdsPage({super.key});
@@ -108,7 +111,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
           ),
         ),
         Expanded(
-          child: StreamBuilder<QuerySnapshot>(
+          child: StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('special_ids')
                 .orderBy('createdAt', descending: true)
@@ -143,7 +146,9 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                 );
               }
 
-              return ListView.builder(
+              return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.0, spacing: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 itemCount: docs.length,
                 itemBuilder: (context, index) {
@@ -168,46 +173,57 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
     final royalId = data['royalId'] ?? data['value'] ?? '---';
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(15),
         border: Border.all(color: goldColor.withValues(alpha: 0.2)),
       ),
-      child: ListTile(
-        leading: Icon(Icons.tag, color: goldColor, size: 30),
-        title: Text(royalId,
-            style: const TextStyle(
-                color: Colors.white,
-                fontSize: 22,
-                fontWeight: FontWeight.bold)),
-        subtitle: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        children: [
+          const Icon(Icons.tag, color: Colors.amber, size: 26),
+          const SizedBox(height: 6),
+          Expanded(
+            child: Center(
+              child: Text(royalId,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold)),
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text('السعر: ${data['price']}',
-                  style: const TextStyle(color: Colors.white54)),
+                  style: const TextStyle(color: Colors.white54, fontSize: 11)),
               const SizedBox(width: 4),
-              Icon(currencyIcon, size: 14, color: currencyColor),
-              const Text(' | ', style: TextStyle(color: Colors.white24)),
-              Text('الفئة: ${data['category']}',
-                  style: const TextStyle(color: Colors.white54)),
+              Icon(currencyIcon, size: 13, color: currencyColor),
             ],
           ),
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              icon: const Icon(Icons.edit, color: Colors.blueAccent),
-              onPressed: () => _editSpecialId(id, data),
-            ),
-            IconButton(
-              icon: const Icon(Icons.delete_forever, color: Colors.redAccent),
-              onPressed: () => _db.collection('special_ids').doc(id).delete(),
-            ),
-          ],
-        ),
+          Text('الفئة: ${data['category']}',
+              style: const TextStyle(color: Colors.white54, fontSize: 10)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.edit,
+                    color: Colors.blueAccent, size: 18),
+                onPressed: () => _editSpecialId(id, data),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.delete_forever,
+                    color: Colors.redAccent, size: 18),
+                onPressed: () =>
+                    _db.collection('special_ids').doc(id).delete(),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -244,7 +260,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                   child: imageUrl.isNotEmpty
                       ? ClipRRect(
                           borderRadius: BorderRadius.circular(12),
-                          child: Image.network(imageUrl, fit: BoxFit.contain),
+                          child: SmartNetworkImage(imageUrl, fit: BoxFit.contain),
                         )
                       : Center(
                           child: Column(
@@ -307,7 +323,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                   ],
                 ),
                 const SizedBox(height: 15),
-                _buildLabel('السعر المطللوب'),
+                _buildLabel('السعر المطلوب'),
                 TextField(
                     controller: priceController,
                     keyboardType: TextInputType.number,
@@ -415,7 +431,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                   child: imageUrl != null
                       ? ClipRRect(
                           borderRadius: BorderRadius.circular(12),
-                          child: Image.network(imageUrl!, fit: BoxFit.contain),
+                          child: SmartNetworkImage(imageUrl!, fit: BoxFit.contain),
                         )
                       : Center(
                           child: Column(
@@ -484,7 +500,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                   ],
                 ),
                 const SizedBox(height: 15),
-                _buildLabel('السعر المطللوب'),
+                _buildLabel('السعر المطلوب'),
                 TextField(
                     controller: priceController,
                     keyboardType: TextInputType.number,
@@ -917,7 +933,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
           ),
         ),
         Expanded(
-          child: StreamBuilder<QuerySnapshot>(
+          child: StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('users')
                 .where('royalIdAssignmentSource', isGreaterThanOrEqualTo: 'special_ids/')
@@ -939,7 +955,10 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                 );
               }
 
-              return ListView.builder(
+              return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.3, spacing: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 itemCount: users.length,
                 itemBuilder: (context, index) {
                   final userDoc = users[index];
@@ -951,49 +970,82 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                   final verificationResult = _verificationResults[userId];
 
                   return Card(
-                    margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    margin: EdgeInsets.zero,
                     color: const Color(0xFF1A1A2E),
-                    child: ListTile(
-                      tileColor: Colors.transparent,
-                      leading: CircleAvatar(
-                        backgroundColor: goldColor.withValues(alpha: 0.2),
-                        child: Text(
-                          royalId.substring(0, 1),
-                          style: TextStyle(color: goldColor, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      title: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
                         children: [
-                          Text('ID: $royalId', style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                          if (verificationResult != null)
-                            Text(
-                              verificationResult['status'] == 'ok'
-                                  ? '✅ سليم'
-                                  : '❌ ${verificationResult['issue'] ?? 'مشكلة'}',
+                          CircleAvatar(
+                            radius: 20,
+                            backgroundColor:
+                                goldColor.withValues(alpha: 0.2),
+                            child: Text(
+                              royalId.substring(0, 1),
                               style: TextStyle(
-                                color: verificationResult['status'] == 'ok' ? Colors.green : Colors.red,
-                                fontSize: 11,
-                              ),
+                                  color: goldColor,
+                                  fontWeight: FontWeight.bold),
                             ),
+                          ),
+                          const SizedBox(height: 6),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12)),
+                                Text('ID: $royalId',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white38,
+                                        fontSize: 10)),
+                                if (verificationResult != null)
+                                  Text(
+                                    verificationResult['status'] == 'ok'
+                                        ? '✅ سليم'
+                                        : '❌ ${verificationResult['issue'] ?? 'مشكلة'}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: verificationResult['status'] ==
+                                              'ok'
+                                          ? Colors.green
+                                          : Colors.red,
+                                      fontSize: 9,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          isVerifying
+                              ? SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: goldColor),
+                                )
+                              : ElevatedButton(
+                                  onPressed: () => _verifyUser(userId),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: goldColor,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 6),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text('افحص',
+                                      style: TextStyle(
+                                          color: Colors.black, fontSize: 11)),
+                                ),
                         ],
                       ),
-                      trailing: isVerifying
-                          ? SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: goldColor),
-                            )
-                          : ElevatedButton(
-                              onPressed: () => _verifyUser(userId),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: goldColor,
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              ),
-                              child: const Text('افحص',
-                                  style: TextStyle(color: Colors.black, fontSize: 12)),
-                            ),
                     ),
                   );
                 },

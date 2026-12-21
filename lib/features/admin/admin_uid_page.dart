@@ -5,6 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminUidPage extends StatefulWidget {
   const AdminUidPage({super.key});
@@ -235,7 +237,7 @@ class _AdminUidPageState extends State<AdminUidPage> {
             ),
             // قائمة المستخدمين
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
+              child: StableStreamBuilder<QuerySnapshot>(
                 stream: FirebaseFirestore.instance.collection('users').snapshots(),
                 builder: (context, snapshot) {
                   if (!snapshot.hasData) {
@@ -269,7 +271,11 @@ class _AdminUidPageState extends State<AdminUidPage> {
                     );
                   }
 
-                  return ListView.builder(
+                  return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 0.95, spacing: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 8),
                     itemCount: filteredUsers.length,
                     itemBuilder: (context, index) {
                       final doc = filteredUsers[index];
@@ -280,14 +286,14 @@ class _AdminUidPageState extends State<AdminUidPage> {
                       final royalId = data['royalId'] ?? 'غير متوفر';
                       final createdAt = data['createdAt'];
                       final createdText = createdAt is Timestamp
-                          ? DateFormat('yyyy-MM-dd HH:mm').format(createdAt.toDate())
+                          ? DateFormat('yyyy-MM-dd').format(createdAt.toDate())
                           : 'غير متوفر';
                       final isBanned = data['isBanned'] ?? false;
                       final isOnline = data['isOnline'] ?? false;
 
                       return Card(
-                        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                         color: Colors.white.withValues(alpha: 0.03),
+                        margin: EdgeInsets.zero,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                           side: BorderSide(
@@ -296,75 +302,128 @@ class _AdminUidPageState extends State<AdminUidPage> {
                                 : Colors.white.withValues(alpha: 0.1),
                           ),
                         ),
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.all(12),
-                          tileColor: Colors.transparent,
-                          splashColor: accentGold.withValues(alpha: 0.1),
-                          leading: CircleAvatar(
-                            backgroundColor: Colors.white12,
-                            backgroundImage: data['profilePic'] != null &&
-                                    data['profilePic'].toString().isNotEmpty
-                                ? NetworkImage(data['profilePic']) as ImageProvider
-                                : null,
-                            child: data['profilePic'] == null ||
-                                    data['profilePic'].toString().isEmpty
-                                ? const Icon(Icons.person, color: Colors.white54)
-                                : null,
-                          ),
-                          title: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  name,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                              if (isOnline)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Colors.green.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: Colors.green.withValues(alpha: 0.5)),
-                                  ),
-                                  child: const Text(
-                                    'متصل',
-                                    style: TextStyle(color: Colors.green, fontSize: 10),
-                                  ),
-                                ),
-                              if (isBanned)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Colors.red.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: Colors.red.withValues(alpha: 0.5)),
-                                  ),
-                                  child: const Text(
-                                    'محظور',
-                                    style: TextStyle(color: Colors.red, fontSize: 10),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          subtitle: Column(
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const SizedBox(height: 4),
-                                _buildInfoRow('UID:', uid, Icons.fingerprint,
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 18,
+                                    backgroundColor: Colors.white12,
+                                    backgroundImage:
+                                        data['profilePic'] != null &&
+                                                data['profilePic']
+                                                    .toString()
+                                                    .isNotEmpty
+                                            ? NetworkImage(
+                                                data['profilePic'])
+                                                as ImageProvider
+                                            : null,
+                                    child:
+                                        data['profilePic'] == null ||
+                                                data['profilePic']
+                                                    .toString()
+                                                    .isEmpty
+                                            ? const Icon(Icons.person,
+                                                color: Colors.white54,
+                                                size: 18)
+                                            : null,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          name.toString(),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        Row(
+                                          children: [
+                                            if (isOnline)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 1),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.green
+                                                      .withValues(
+                                                          alpha: 0.2),
+                                                  borderRadius:
+                                                      BorderRadius
+                                                          .circular(8),
+                                                ),
+                                                child: const Text(
+                                                  'متصل',
+                                                  style: TextStyle(
+                                                      color: Colors.green,
+                                                      fontSize: 8),
+                                                ),
+                                              ),
+                                            if (isBanned)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 1),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.red
+                                                      .withValues(
+                                                          alpha: 0.2),
+                                                  borderRadius:
+                                                      BorderRadius
+                                                          .circular(8),
+                                                ),
+                                                child: const Text(
+                                                  'محظور',
+                                                  style: TextStyle(
+                                                      color: Colors.red,
+                                                      fontSize: 8),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    visualDensity:
+                                        VisualDensity.compact,
+                                    icon: const Icon(
+                                        Icons.delete_forever,
+                                        color: Colors.red,
+                                        size: 20),
+                                    onPressed: () =>
+                                        _deleteUserCompletely(
+                                            uid,
+                                            name.toString(),
+                                            email.toString()),
+                                    tooltip: 'حذف نهائي',
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              _buildInfoRow('UID:', uid, Icons.fingerprint,
                                   onCopy: () => _copyUid(uid)),
-                              _buildInfoRow('الآيدي:', royalId, Icons.badge),
-                              _buildInfoRow('البريد:', email, Icons.email),
-                              _buildInfoRow('انضم:', createdText, Icons.calendar_today),
+                              _buildInfoRow('الآيدي:', royalId.toString(),
+                                  Icons.badge),
+                              _buildInfoRow('البريد:', email.toString(),
+                                  Icons.email),
+                              _buildInfoRow('انضم:', createdText,
+                                  Icons.calendar_today),
                             ],
-                          ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_forever, color: Colors.red),
-                            onPressed: () => _deleteUserCompletely(uid, name, email),
-                            tooltip: 'حذف نهائي',
                           ),
                         ),
                       );

@@ -4,13 +4,14 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../main.dart';
 import 'auth_page.dart';
 import 'age_gate_page.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
+    return StableStreamBuilder<User?>(
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -44,7 +45,7 @@ class _AgeVerifiedContent extends StatelessWidget {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return const AuthPage();
 
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+    return StableStreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)

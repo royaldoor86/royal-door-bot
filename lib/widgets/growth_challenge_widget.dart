@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 /// ويدجت لعرض تحديات النمو النشطة في الألعاب
 class GrowthChallengeWidget extends StatefulWidget {
@@ -15,7 +17,7 @@ class _GrowthChallengeWidgetState extends State<GrowthChallengeWidget> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
       stream: _db
           .collection('guild_challenges')
           .where('status', isEqualTo: 'active')
@@ -92,7 +94,7 @@ class _GrowthChallengeWidgetState extends State<GrowthChallengeWidget> {
           ClipRRect(
             borderRadius: BorderRadius.circular(15),
             child: imageUrl.isNotEmpty
-                ? Image.network(
+                ? SmartNetworkImage(
                     imageUrl,
                     width: 80,
                     height: 80,

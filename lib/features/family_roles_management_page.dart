@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyRolesManagementPage extends StatefulWidget {
   final String familyId;
@@ -187,7 +188,7 @@ class _FamilyRolesManagementPageState extends State<FamilyRolesManagementPage> {
             ],
           ),
           const SizedBox(height: 15),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .doc(widget.familyId)
@@ -513,7 +514,7 @@ class _FamilyRolesManagementPageState extends State<FamilyRolesManagementPage> {
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 15),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .doc(widget.familyId)
@@ -573,7 +574,7 @@ class _FamilyRolesManagementPageState extends State<FamilyRolesManagementPage> {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: StreamBuilder<DocumentSnapshot>(
+            child: StableStreamBuilder<DocumentSnapshot>(
               stream: _db.collection('users').doc(member['uid']).snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../app_theme.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class UserGiftsPage extends StatefulWidget {
   final String userId;
@@ -37,7 +39,7 @@ class _UserGiftsPageState extends State<UserGiftsPage> {
           ),
           centerTitle: true,
         ),
-        body: StreamBuilder<QuerySnapshot>(
+        body: StableStreamBuilder<QuerySnapshot>(
           stream: _db
               .collection('sent_gifts')
               .where('receiverId', isEqualTo: widget.userId)
@@ -142,7 +144,7 @@ class _UserGiftsPageState extends State<UserGiftsPage> {
                     top: Radius.circular(20),
                   ),
                   child: gift['imageUrl'] != null && gift['imageUrl'].isNotEmpty
-                      ? CachedNetworkImage(
+                      ? SmartCachedImage(
                           imageUrl: gift['imageUrl'],
                           width: double.infinity,
                           fit: BoxFit.cover,

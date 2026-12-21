@@ -1802,15 +1802,20 @@ class FamilyService {
     });
   }
 
-  Future<void> cleanupExpiredInvitations() async {
+  Future<void> cleanupExpiredInvitations({String? userId}) async {
     // حذف الدعوات المنتهية تلقائياً بعد 30 يوم
     final thirtyDaysAgo = DateTime.now().subtract(const Duration(days: 30));
 
-    final expiredInvitations = await _db
+    var query = _db
         .collection('family_invitations')
         .where('isActive', isEqualTo: false)
-        .where('deactivatedAt', isLessThan: Timestamp.fromDate(thirtyDaysAgo))
-        .get();
+        .where('deactivatedAt', isLessThan: Timestamp.fromDate(thirtyDaysAgo));
+
+    if (userId != null) {
+      query = query.where('inviterId', isEqualTo: userId);
+    }
+
+    final expiredInvitations = await query.get();
 
     for (final doc in expiredInvitations.docs) {
       await doc.reference.delete();

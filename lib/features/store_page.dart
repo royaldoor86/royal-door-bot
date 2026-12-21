@@ -5,7 +5,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:lottie/lottie.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:math' as math;
 import '../theme/design_tokens.dart';
 import '../theme/reusable_widgets.dart';
@@ -14,9 +13,12 @@ import '../models/user_model.dart';
 import '../models/frame_model.dart';
 import '../widgets/royal_frame_widget.dart';
 import '../widgets/animated_vehicle_preview.dart';
+import '../widgets/effects_store_media.dart';
 import '../widgets/feature_lock_wrapper.dart';
 import '../widgets/purchase_feedback.dart';
 import 'store/royal_voice_store_tab.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class StorePage extends StatefulWidget {
   const StorePage({super.key});
@@ -42,8 +44,32 @@ class _StorePageState extends State<StorePage>
     'ملكي'
   ];
 
+  /// كاش للـ Firestore streams — StreamBuilder يعيد الاشتراك بالكامل
+  /// كلما تغيّرت نسخة الـ stream، فأنشئها داخل build() كان يسبب
+  /// resubscribe + وميض + رجوع لحالة التحميل عند كل rebuild للصفحة
+  /// (وتتحدث وثيقة المستخدم كل ~دقيقة عبر lastSeen/watch_minutes).
+  final Map<String, Stream<dynamic>> _streamCache = {};
+
+  Stream<T> _stableStream<T>(String key, Stream<T> Function() create) {
+    final cached = _streamCache[key];
+    if (cached != null) return cached as Stream<T>;
+    final stream = create();
+    _streamCache[key] = stream;
+    return stream;
+  }
+
+  Stream<QuerySnapshot> _inventoryStream(String uid) => _stableStream(
+      'inv:$uid',
+      () => _db
+          .collection('users')
+          .doc(uid)
+          .collection('inventory')
+          .snapshots());
+
   @override
   bool get wantKeepAlive => true;
+
+  int _lastIdCategoryIndex = 0;
 
   @override
   void initState() {
@@ -52,8 +78,14 @@ class _StorePageState extends State<StorePage>
     _idCategoryTabController =
         TabController(length: _idCategories.length, vsync: this);
     _profileGifTabController = TabController(length: 4, vsync: this);
+    // شبكة الأرقام المميزة تعتمد على index التبويب — بدون setState
+    // هنا لا تتحدث القائمة عند التنقل بين الفئات
     _idCategoryTabController.addListener(() {
-      if (mounted) setState(() {});
+      if (_idCategoryTabController.index != _lastIdCategoryIndex &&
+          mounted) {
+        _lastIdCategoryIndex = _idCategoryTabController.index;
+        setState(() {});
+      }
     });
   }
 
@@ -67,6 +99,7 @@ class _StorePageState extends State<StorePage>
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final user = FirebaseAuth.instance.currentUser;
     return FeatureLockWrapper(
       lockField: 'isStoreLocked',
@@ -74,9 +107,10 @@ class _StorePageState extends State<StorePage>
         textDirection: TextDirection.rtl,
         child: Scaffold(
           backgroundColor: DesignTokens.backgroundDarkDeep,
-          body: StreamBuilder<UserModel>(
+          body: StableStreamBuilder<UserModel>(
               stream: user != null
-                  ? _firestoreService.streamUserData(user.uid)
+                  ? _stableStream('userData:${user.uid}',
+                      () => _firestoreService.streamUserData(user.uid))
                   : null,
               builder: (context, snapshot) {
                 final userData = snapshot.data;
@@ -118,6 +152,7 @@ class _StorePageState extends State<StorePage>
                     ),
                     SliverFillRemaining(
                       child: TabBarView(
+                        key: const PageStorageKey<String>('store_main_tabs'),
                         controller: _tabController,
                         children: [
                           Padding(
@@ -176,11 +211,13 @@ class _StorePageState extends State<StorePage>
   }
 
   Widget _buildDynamicVehiclesGrid(UserModel? userData) {
-    return StreamBuilder<QuerySnapshot>(
-        stream: _db
-            .collection('vehicles')
-            .where('isActive', isEqualTo: true)
-            .snapshots(),
+    return StableStreamBuilder<QuerySnapshot>(
+        stream: _stableStream(
+            'vehicles',
+            () => _db
+                .collection('vehicles')
+                .where('isActive', isEqualTo: true)
+                .snapshots()),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const RoyalLoadingIndicator();
@@ -192,41 +229,44 @@ class _StorePageState extends State<StorePage>
           if (docs.isEmpty) {
             return _buildEmptyState('لا توجد مركبات متاحة حالياً');
           }
-          return GridView.builder(
-            padding: const EdgeInsets.all(8),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                childAspectRatio: 0.8,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8),
-            itemCount: docs.length,
-            itemBuilder: (context, index) {
-              final data = docs[index].data() as Map<String, dynamic>;
-              return _buildVehicleStoreCard(docs[index].id, data, userData);
+          return StableStreamBuilder<QuerySnapshot>(
+            stream: userData == null ? null : _inventoryStream(userData.uid),
+            builder: (context, invSnapshot) {
+              final ownedUrls = <String>{};
+              for (final d in invSnapshot.data?.docs ?? []) {
+                final u =
+                    (d.data() as Map<String, dynamic>)['imageUrl'];
+                if (u is String && u.isNotEmpty) ownedUrls.add(u);
+              }
+              return GridView.builder(
+                padding: const EdgeInsets.all(8),
+                gridDelegate:
+                    const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 4,
+                        childAspectRatio: 0.8,
+                        crossAxisSpacing: 8,
+                        mainAxisSpacing: 8),
+                itemCount: docs.length,
+                itemBuilder: (context, index) {
+                  final data =
+                      docs[index].data() as Map<String, dynamic>;
+                  return _buildVehicleStoreCard(
+                      docs[index].id, data, userData,
+                      ownedUrls.contains(data['url'] ?? ''));
+                },
+              );
             },
           );
         });
   }
 
   Widget _buildVehicleStoreCard(
-      String id, Map<String, dynamic> data, UserModel? userData) {
+      String id, Map<String, dynamic> data, UserModel? userData, bool isOwned) {
     String url = data['url'] ?? '';
     String type = data['type'] ?? 'gif';
     int price = (data['price'] ?? 0).toInt();
 
-    return StreamBuilder<QuerySnapshot>(
-        stream: userData != null
-            ? _db
-                .collection('users')
-                .doc(userData.uid)
-                .collection('inventory')
-                .where('imageUrl', isEqualTo: url)
-                .snapshots()
-            : null,
-        builder: (context, snapshot) {
-          bool isOwned = snapshot.hasData && snapshot.data!.docs.isNotEmpty;
-
-          return Container(
+    return Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.03),
@@ -254,10 +294,21 @@ class _StorePageState extends State<StorePage>
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: AnimatedVehiclePreview(
-                        type: type,
-                        url: url,
+                      child: EffectsStoreMedia(
+                        effectId: data['effectId']?.toString() ?? id,
+                        effectVersion:
+                            (data['effectVersion'] as num?)?.toInt(),
+                        kind: 'vehicle',
+                        mediaType: type,
+                        fallbackImageUrl: type == 'video' ? '' : url,
+                        fallbackVideoUrl: type == 'video' ? url : '',
+                        lottieUrl: type == 'lottie' ? url : '',
                         fit: BoxFit.contain,
+                        waitForDownload: type != 'video',
+                        placeholder: const Center(
+                            child: CircularProgressIndicator(strokeWidth: 2)),
+                        errorWidget: const Icon(Icons.broken_image,
+                            color: Colors.white10, size: 40),
                       ),
                     ),
                   ),
@@ -305,7 +356,6 @@ class _StorePageState extends State<StorePage>
               ],
             ),
           );
-        });
   }
 
   void _showVehiclePreviewDialog(
@@ -325,7 +375,7 @@ class _StorePageState extends State<StorePage>
                 color: DesignTokens.primaryGold.withValues(alpha: 0.3))),
         title: Center(
           child: Text(name,
-              style: TextStyle(
+              style: const TextStyle(
                   color: DesignTokens.primaryGold,
                   fontWeight: FontWeight.bold,
                   fontSize: 18)),
@@ -362,7 +412,7 @@ class _StorePageState extends State<StorePage>
               Navigator.pop(ctx);
               _purchaseVehicle(id, data, userData);
             },
-            gradient: [
+            gradient: const [
               DesignTokens.primaryGold,
               DesignTokens.primarySapphireLight
             ],
@@ -410,11 +460,13 @@ class _StorePageState extends State<StorePage>
   }
 
   Widget _buildDynamicFramesGrid(UserModel? userData) {
-    return StreamBuilder<QuerySnapshot>(
-        stream: _db
-            .collection('frames')
-            .where('isActive', isEqualTo: true)
-            .snapshots(),
+    return StableStreamBuilder<QuerySnapshot>(
+        stream: _stableStream(
+            'frames',
+            () => _db
+                .collection('frames')
+                .where('isActive', isEqualTo: true)
+                .snapshots()),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const RoyalLoadingIndicator();
@@ -426,39 +478,45 @@ class _StorePageState extends State<StorePage>
           if (docs.isEmpty) {
             return _buildEmptyState('لا توجد إطارات متاحة حالياً');
           }
-          return GridView.builder(
-            padding: const EdgeInsets.all(8),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                childAspectRatio: 0.8,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8),
-            itemCount: docs.length,
-            itemBuilder: (context, index) {
-              final docSnap =
-                  docs[index] as DocumentSnapshot<Map<String, dynamic>>;
-              final dataMap = docSnap.data() ?? <String, dynamic>{};
-              final frame = FrameModel.fromFirestore(docSnap);
-              return _buildFrameStoreCard(frame, userData);
+          return StableStreamBuilder<QuerySnapshot>(
+            stream: userData == null ? null : _inventoryStream(userData.uid),
+            builder: (context, invSnapshot) {
+              final ownedUrls = <String>{};
+              for (final d in invSnapshot.data?.docs ?? []) {
+                final u =
+                    (d.data() as Map<String, dynamic>)['imageUrl'];
+                if (u is String && u.isNotEmpty) ownedUrls.add(u);
+              }
+              return GridView.builder(
+                padding: const EdgeInsets.all(8),
+                gridDelegate:
+                    const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 4,
+                        childAspectRatio: 0.8,
+                        crossAxisSpacing: 8,
+                        mainAxisSpacing: 8),
+                itemCount: docs.length,
+                itemBuilder: (context, index) {
+                  final docSnap = docs[index]
+                      as DocumentSnapshot<Map<String, dynamic>>;
+                  final frame = FrameModel.fromFirestore(docSnap);
+                  return _buildFrameStoreCard(
+                      frame,
+                      userData,
+                      ownedUrls.contains(frame.imageUrl) ||
+                          userData?.currentFrame == frame.imageUrl,
+                      effectId: docSnap.id);
+                },
+              );
             },
           );
         });
   }
 
-  Widget _buildFrameStoreCard(FrameModel frame, UserModel? userData) {
-    return StreamBuilder<QuerySnapshot>(
-        stream: userData != null
-            ? _db
-                .collection('users')
-                .doc(userData.uid)
-                .collection('inventory')
-                .where('imageUrl', isEqualTo: frame.imageUrl)
-                .snapshots()
-            : null,
-        builder: (context, snapshot) {
-          bool isOwned = (snapshot.hasData && snapshot.data!.docs.isNotEmpty) ||
-              userData?.currentFrame == frame.imageUrl;
-          return RoyalCard(
+  Widget _buildFrameStoreCard(
+      FrameModel frame, UserModel? userData, bool isOwned,
+      {String? effectId}) {
+    return RoyalCard(
             padding: const EdgeInsets.all(6),
             margin: EdgeInsets.zero,
             backgroundColor:
@@ -474,6 +532,8 @@ class _StorePageState extends State<StorePage>
                       child: RoyalFrameWidget(
                           frameUrl: frame.imageUrl,
                           size: 60,
+                          effectId: effectId,
+                          effectKind: 'frame',
                           child: CircleAvatar(
                               radius: 20,
                               backgroundColor: DesignTokens.neutralWhite
@@ -507,7 +567,6 @@ class _StorePageState extends State<StorePage>
               ],
             ),
           );
-        });
   }
 
   void _showFramePreviewDialog(
@@ -643,55 +702,14 @@ class _StorePageState extends State<StorePage>
     }
   }
 
-  void _purchaseFrameDirect_old(FrameModel frame, UserModel? user) async {
-    if (user == null) return;
-    if (user.stars < frame.price) {
-      showInsufficientFundsSheet(context);
-      return;
-    }
-    showDialog(
-      context: context,
-      builder: (ctx) => RoyalConfirmDialog(
-        title: 'اقتناء إطار ملكي',
-        message: 'هل تريد شراء إطار (${frame.name}) مقابل ${frame.price} نجوم؟',
-        confirmLabel: 'شراء',
-        icon: Icons.portrait,
-        onConfirm: () async {
-          Navigator.pop(ctx);
-          try {
-            await _db.runTransaction((tx) async {
-              final userRef = _db.collection('users').doc(user.uid);
-              tx.update(userRef, {'stars': user.stars - frame.price});
-              final inventoryRef = userRef.collection('inventory').doc();
-              tx.set(inventoryRef, {
-                'type': 'frame',
-                'name': frame.name,
-                'imageUrl': frame.imageUrl,
-                'boughtAt': FieldValue.serverTimestamp()
-              });
-            });
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  content: Text('تم شراء الإطار بنجاح ✨'),
-                  backgroundColor: Colors.green));
-            }
-          } catch (e) {
-            if (mounted) {
-              showPurchaseError(context, e, fallback: 'حدث خطأ');
-            }
-          }
-        },
-      ),
-    );
-  }
-
   Widget _buildDynamicRoomThemesGrid(UserModel? userData) {
-    return StreamBuilder<QuerySnapshot>(
-        stream: _db
-            .collection('room_themes')
-            .where('isActive', isEqualTo: true)
-            .orderBy('createdAt', descending: true)
-            .snapshots(),
+    return StableStreamBuilder<QuerySnapshot>(
+        stream: _stableStream(
+            'roomThemes',
+            () => _db
+                .collection('room_themes')
+                .orderBy('createdAt', descending: true)
+                .snapshots()),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const RoyalLoadingIndicator();
@@ -699,7 +717,10 @@ class _StorePageState extends State<StorePage>
           if (snapshot.hasError) {
             return _buildErrorState();
           }
-          final docs = snapshot.data?.docs ?? [];
+          final docs = (snapshot.data?.docs ?? [])
+              .where((d) =>
+                  (d.data() as Map<String, dynamic>)['isActive'] != false)
+              .toList();
           if (docs.isEmpty) {
             return _buildEmptyState('لا توجد موضوعات غرف متاحة حالياً');
           }
@@ -726,26 +747,30 @@ class _StorePageState extends State<StorePage>
     final double price = (data['price'] ?? 0).toDouble();
     final String currencyType = data['currencyType'] ?? 'coins';
 
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
         stream: userData != null
-            ? _db
-                .collection('users')
-                .doc(userData.uid)
-                .collection('owned_themes')
-                .doc(id)
-                .snapshots()
+            ? _stableStream(
+                'ownedTheme:${userData.uid}:$id',
+                () => _db
+                    .collection('users')
+                    .doc(userData.uid)
+                    .collection('owned_themes')
+                    .doc(id)
+                    .snapshots())
             : null,
         builder: (context, snapshot) {
           bool isOwned = snapshot.hasData && snapshot.data!.exists;
 
-          return StreamBuilder<QuerySnapshot>(
+          return StableStreamBuilder<QuerySnapshot>(
               stream: (!isOwned && userData != null && imageUrl.isNotEmpty)
-                  ? _db
-                      .collection('users')
-                      .doc(userData.uid)
-                      .collection('owned_themes')
-                      .where('imageUrl', isEqualTo: imageUrl)
-                      .snapshots()
+                  ? _stableStream(
+                      'ownedThemeUrl:${userData.uid}:$imageUrl',
+                      () => _db
+                          .collection('users')
+                          .doc(userData.uid)
+                          .collection('owned_themes')
+                          .where('imageUrl', isEqualTo: imageUrl)
+                          .snapshots())
                   : null,
               builder: (context, urlSnap) {
                 if (urlSnap.hasData && urlSnap.data!.docs.isNotEmpty) {
@@ -782,15 +807,24 @@ class _StorePageState extends State<StorePage>
                             ),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(8),
-                              child: CachedNetworkImage(
-                                imageUrl: imageUrl,
+                              child: EffectsStoreMedia(
+                                effectId: data['effectId']?.toString() ?? id,
+                                effectVersion:
+                                    (data['effectVersion'] as num?)?.toInt(),
+                                kind: 'room_theme',
+                                fallbackImageUrl: imageUrl,
+                                fallbackVideoUrl:
+                                    data['videoUrl']?.toString() ?? '',
+                                mediaType: imageUrl.toLowerCase().endsWith('.gif')
+                                    ? 'gif'
+                                    : '',
                                 fit: BoxFit.cover,
-                                placeholder: (context, url) => const Center(
+                                waitForDownload: true,
+                                placeholder: const Center(
                                     child: CircularProgressIndicator(
                                         strokeWidth: 1.5)),
-                                errorWidget: (context, url, error) =>
-                                    const Icon(Icons.broken_image,
-                                        color: DesignTokens.neutralGray700),
+                                errorWidget: const Icon(Icons.broken_image,
+                                    color: DesignTokens.neutralGray700),
                               ),
                             ),
                           ),
@@ -872,7 +906,7 @@ class _StorePageState extends State<StorePage>
               child: Container(
                 color: Colors.black.withValues(alpha: 0.95),
                 child: Center(
-                  child: CachedNetworkImage(
+                  child: SmartCachedImage(
                     imageUrl: imageUrl,
                     fit: BoxFit.contain,
                   ),
@@ -1026,11 +1060,13 @@ class _StorePageState extends State<StorePage>
   }
 
   Widget _buildTitlesSection(UserModel? userData) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _db
-          .collection('titles')
-          .where('isActive', isEqualTo: true)
-          .snapshots(),
+    return StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _stableStream(
+          'titles',
+          () => _db
+              .collection('titles')
+              .where('isActive', isEqualTo: true)
+              .snapshots()),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
@@ -1040,39 +1076,43 @@ class _StorePageState extends State<StorePage>
         final docs = snapshot.data?.docs ?? [];
         if (docs.isEmpty) return _buildEmptyState('لا توجد ألقاب متاحة حالياً');
 
-        return GridView.builder(
-          padding: const EdgeInsets.all(8),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 4,
-              childAspectRatio: 0.8,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8),
-          itemCount: docs.length,
-          itemBuilder: (context, index) => _buildTitleStoreCard(
-              docs[index].id, docs[index].data(), userData),
+        return StableStreamBuilder<QuerySnapshot>(
+          stream: userData == null ? null : _inventoryStream(userData.uid),
+          builder: (context, invSnapshot) {
+            final ownedTitleIds = <String>{};
+            for (final d in invSnapshot.data?.docs ?? []) {
+              final m = d.data() as Map<String, dynamic>;
+              if (m['type'] == 'title') ownedTitleIds.add(d.id);
+            }
+            return GridView.builder(
+              padding: const EdgeInsets.all(8),
+              gridDelegate:
+                  const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 4,
+                      childAspectRatio: 0.8,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8),
+              itemCount: docs.length,
+              itemBuilder: (context, index) => _buildTitleStoreCard(
+                  docs[index].id,
+                  docs[index].data(),
+                  userData,
+                  ownedTitleIds.contains(docs[index].id)),
+            );
+          },
         );
       },
     );
   }
 
-  Widget _buildTitleStoreCard(
-      String titleId, Map<String, dynamic> data, UserModel? userData) {
+  Widget _buildTitleStoreCard(String titleId, Map<String, dynamic> data,
+      UserModel? userData, bool isOwned) {
     final title = _StoreTitle.fromMap(titleId, data);
     final titleName = data['name']?.toString() ?? 'لقب ملكي';
     final price = title.price;
 
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: userData == null
-          ? null
-          : _db
-              .collection('users')
-              .doc(userData.uid)
-              .collection('inventory')
-              .doc(titleId)
-              .snapshots(),
-      builder: (context, snapshot) {
-        final isOwned = snapshot.data?.data()?['type'] == 'title';
-        return RoyalCard(
+    {
+      return RoyalCard(
           padding: const EdgeInsets.all(6),
           margin: EdgeInsets.zero,
           backgroundColor:
@@ -1087,11 +1127,15 @@ class _StorePageState extends State<StorePage>
                     child: title.imageUrl.isEmpty
                         ? const Icon(Icons.military_tech,
                             color: Colors.amber, size: 42)
-                        : CachedNetworkImage(
-                            imageUrl: title.imageUrl,
+                        : EffectsStoreMedia(
+                            effectId: data['effectId']?.toString() ?? titleId,
+                            effectVersion:
+                                (data['effectVersion'] as num?)?.toInt(),
+                            kind: 'title',
+                            fallbackImageUrl: title.imageUrl,
                             fit: BoxFit.contain,
-                            errorWidget: (context, url, error) => const Icon(
-                                Icons.broken_image,
+                            placeholder: const SizedBox.shrink(),
+                            errorWidget: const Icon(Icons.broken_image,
                                 color: Colors.white38),
                           ),
                   ),
@@ -1122,8 +1166,7 @@ class _StorePageState extends State<StorePage>
             ],
           ),
         );
-      },
-    );
+    }
   }
 
   void _showTitlePreviewDialog(_StoreTitle title, bool isOwned) {
@@ -1147,7 +1190,7 @@ class _StorePageState extends State<StorePage>
                 width: 200,
                 height: 140,
                 child: title.imageUrl.isNotEmpty
-                    ? CachedNetworkImage(
+                    ? SmartCachedImage(
                         imageUrl: title.imageUrl,
                         fit: BoxFit.contain,
                         errorWidget: (context, url, error) => const Icon(
@@ -1171,8 +1214,10 @@ class _StorePageState extends State<StorePage>
                 children: [
                   TextButton(
                     onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('إغلاق',
-                        style: TextStyle(color: Colors.white)),
+                    child: const Text(
+                      'إغلاق',
+                      style: TextStyle(color: Colors.white),
+                    ),
                   ),
                   if (!isOwned)
                     ElevatedButton(
@@ -1226,8 +1271,9 @@ class _StorePageState extends State<StorePage>
       'profile_deco': 'زخارف البروفايل',
     };
     final uid = userData?.uid ?? FirebaseAuth.instance.currentUser?.uid ?? '';
-    return StreamBuilder<QuerySnapshot>(
-      stream: _db.collection('profile_gifs').snapshots(),
+    return StableStreamBuilder<QuerySnapshot>(
+      stream: _stableStream(
+          'profileGifs', () => _db.collection('profile_gifs').snapshots()),
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
           return const Center(
@@ -1241,13 +1287,18 @@ class _StorePageState extends State<StorePage>
           return _buildEmptyState('لا توجد زخارف متاحة حالياً');
         }
         // مفاتيح الملكية: type|itemKey أو type|imageUrl
-        return StreamBuilder<QuerySnapshot>(
-          stream: _db
-              .collection('users')
-              .doc(uid)
-              .collection('inventory')
-              .where('type', whereIn: kindLabels.keys.toList())
-              .snapshots(),
+        return StableStreamBuilder<QuerySnapshot>(
+          stream: uid.isEmpty
+              ? null
+              : _stableStream(
+                  'invGif:$uid',
+                  () => _db
+                      .collection('users')
+                      .doc(uid)
+                      .collection('inventory')
+                      .where('type',
+                          whereIn: kindLabels.keys.toList())
+                      .snapshots()),
           builder: (context, invSnap) {
             final owned = <String>{};
             for (final d in invSnap.data?.docs ?? []) {
@@ -1333,6 +1384,9 @@ class _StorePageState extends State<StorePage>
         (d['imageUrl'] ?? d['url'] ?? '').toString();
     final price = (d['price'] ?? d['coinsPrice'] ?? 0).toInt();
     final isOwned = owned.contains('$kind|$imageUrl');
+    // البروفايل المتحرك وزخارف البروفايل صور أفقية عريضة —
+    // تُعرض كمستطيل contain حتى لا تُقص جزء من الزخرفة
+    final isWide = kind == 'animated_profile' || kind == 'profile_deco';
 
     return InkWell(
       borderRadius: BorderRadius.circular(16),
@@ -1347,25 +1401,54 @@ class _StorePageState extends State<StorePage>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             if (imageUrl.isNotEmpty)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: CachedNetworkImage(
-                  imageUrl: imageUrl,
-                  width: 64,
-                  height: 64,
-                  fit: BoxFit.cover,
-                  placeholder: (_, __) => const SizedBox(
-                      width: 64,
-                      height: 64,
-                      child: Center(
-                          child: CircularProgressIndicator(
-                              color: Colors.amber, strokeWidth: 2))),
-                  errorWidget: (_, __, ___) => const Icon(
-                      Icons.broken_image_outlined,
-                      color: Colors.white24,
-                      size: 40),
-                ),
-              )
+              isWide
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        width: double.infinity,
+                        height: 58,
+                        color: Colors.black.withValues(alpha: 0.25),
+                        padding: const EdgeInsets.all(4),
+                        child: EffectsStoreMedia(
+                          effectId: d['effectId']?.toString() ?? doc.id,
+                          effectVersion:
+                              (d['effectVersion'] as num?)?.toInt(),
+                          kind: 'profile_gif',
+                          fallbackImageUrl: imageUrl,
+                          fit: BoxFit.contain,
+                          placeholder: const Center(
+                              child: CircularProgressIndicator(
+                                  color: Colors.amber, strokeWidth: 2)),
+                          errorWidget: const Icon(
+                              Icons.broken_image_outlined,
+                              color: Colors.white24,
+                              size: 32),
+                        ),
+                      ),
+                    )
+                  : ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: EffectsStoreMedia(
+                        effectId: d['effectId']?.toString() ?? doc.id,
+                        effectVersion:
+                            (d['effectVersion'] as num?)?.toInt(),
+                        kind: 'profile_gif',
+                        fallbackImageUrl: imageUrl,
+                        width: 64,
+                        height: 64,
+                        fit: BoxFit.cover,
+                        placeholder: const SizedBox(
+                            width: 64,
+                            height: 64,
+                            child: Center(
+                                child: CircularProgressIndicator(
+                                    color: Colors.amber, strokeWidth: 2))),
+                        errorWidget: const Icon(
+                            Icons.broken_image_outlined,
+                            color: Colors.white24,
+                            size: 40),
+                      ),
+                    )
             else
               const Icon(Icons.emoji_events_outlined,
                   color: Colors.white24, size: 40),
@@ -1454,39 +1537,77 @@ class _StorePageState extends State<StorePage>
                       fontSize: 14,
                       fontWeight: FontWeight.bold)),
               const SizedBox(height: 20),
-              // معاينة حية: GIF داخل إطار دائري كصورة البروفايل
-              Container(
-                width: 140,
-                height: 140,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                      color: DesignTokens.primaryGold.withValues(alpha: 0.6),
-                      width: 4),
-                  boxShadow: [
-                    BoxShadow(
-                        color: DesignTokens.primaryGold.withValues(alpha: 0.3),
-                        blurRadius: 20,
-                        spreadRadius: 2)
-                  ],
+              // معاينة حية: الإطارات دائرية كصورة البروفايل،
+              // بينما البروفايل المتحرك والزخارف تُعرض كمستطيل أفقي كامل
+              if (kind == 'animated_profile' || kind == 'profile_deco')
+                Container(
+                  width: 260,
+                  height: 120,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                        color: DesignTokens.primaryGold.withValues(alpha: 0.6),
+                        width: 3),
+                    boxShadow: [
+                      BoxShadow(
+                          color: DesignTokens.primaryGold.withValues(alpha: 0.3),
+                          blurRadius: 20,
+                          spreadRadius: 2)
+                    ],
+                  ),
+                  padding: const EdgeInsets.all(6),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: imageUrl.isNotEmpty
+                        ? SmartCachedImage(
+                            imageUrl: imageUrl,
+                            fit: BoxFit.contain,
+                            placeholder: (_, __) => const Center(
+                                child: CircularProgressIndicator(
+                                    color: Colors.amber)),
+                            errorWidget: (_, __, ___) => const Icon(
+                                Icons.broken_image_outlined,
+                                color: Colors.white24,
+                                size: 50),
+                          )
+                        : const Icon(Icons.person,
+                            color: Colors.white24, size: 50),
+                  ),
+                )
+              else
+                Container(
+                  width: 140,
+                  height: 140,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                        color: DesignTokens.primaryGold.withValues(alpha: 0.6),
+                        width: 4),
+                    boxShadow: [
+                      BoxShadow(
+                          color: DesignTokens.primaryGold.withValues(alpha: 0.3),
+                          blurRadius: 20,
+                          spreadRadius: 2)
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: imageUrl.isNotEmpty
+                        ? SmartCachedImage(
+                            imageUrl: imageUrl,
+                            fit: BoxFit.cover,
+                            placeholder: (_, __) => const Center(
+                                child: CircularProgressIndicator(
+                                    color: Colors.amber)),
+                            errorWidget: (_, __, ___) => const Icon(
+                                Icons.broken_image_outlined,
+                                color: Colors.white24,
+                                size: 50),
+                          )
+                        : const Icon(Icons.person,
+                            color: Colors.white24, size: 50),
+                  ),
                 ),
-                child: ClipOval(
-                  child: imageUrl.isNotEmpty
-                      ? CachedNetworkImage(
-                          imageUrl: imageUrl,
-                          fit: BoxFit.cover,
-                          placeholder: (_, __) => const Center(
-                              child: CircularProgressIndicator(
-                                  color: Colors.amber)),
-                          errorWidget: (_, __, ___) => const Icon(
-                              Icons.broken_image_outlined,
-                              color: Colors.white24,
-                              size: 50),
-                        )
-                      : const Icon(Icons.person,
-                          color: Colors.white24, size: 50),
-                ),
-              ),
               const SizedBox(height: 8),
               const Text('هكذا ستظهر على صورتك الشخصية',
                   style: TextStyle(color: Colors.white38, fontSize: 11)),
@@ -1533,11 +1654,13 @@ class _StorePageState extends State<StorePage>
   }
 
   Widget _buildBadgesSection(UserModel? userData) {
-    return StreamBuilder<QuerySnapshot>(
-        stream: _db
-            .collection('badges_templates')
-            .orderBy('createdAt', descending: true)
-            .snapshots(),
+    return StableStreamBuilder<QuerySnapshot>(
+        stream: _stableStream(
+            'badges',
+            () => _db
+                .collection('badges_templates')
+                .orderBy('createdAt', descending: true)
+                .snapshots()),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
@@ -1553,38 +1676,44 @@ class _StorePageState extends State<StorePage>
           final dynamicBadges = docs
               .map((d) => MapEntry(d.id, d.data() as Map<String, dynamic>))
               .toList();
-          return GridView.builder(
-            padding: const EdgeInsets.all(8),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                childAspectRatio: 0.8,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8),
-            itemCount: dynamicBadges.length,
-            itemBuilder: (context, index) => _buildBadgeStoreCard(
-                dynamicBadges[index].key, dynamicBadges[index].value, userData),
+          return StableStreamBuilder<QuerySnapshot>(
+            stream: userData == null ? null : _inventoryStream(userData.uid),
+            builder: (context, invSnapshot) {
+              final ownedIcons = <String>{};
+              for (final d in invSnapshot.data?.docs ?? []) {
+                final ic =
+                    (d.data() as Map<String, dynamic>)['icon'];
+                if (ic is String && ic.isNotEmpty) ownedIcons.add(ic);
+              }
+              return GridView.builder(
+                padding: const EdgeInsets.all(8),
+                gridDelegate:
+                    const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 4,
+                        childAspectRatio: 0.8,
+                        crossAxisSpacing: 8,
+                        mainAxisSpacing: 8),
+                itemCount: dynamicBadges.length,
+                itemBuilder: (context, index) => _buildBadgeStoreCard(
+                    dynamicBadges[index].key,
+                    dynamicBadges[index].value,
+                    userData,
+                    ownedIcons.contains(dynamicBadges[index].value['icon'] ??
+                        '')),
+              );
+            },
           );
         });
   }
 
-  Widget _buildBadgeStoreCard(
-      String docId, Map<String, dynamic> data, UserModel? userData) {
+  Widget _buildBadgeStoreCard(String docId, Map<String, dynamic> data,
+      UserModel? userData, bool isOwned) {
     int price = data['price'] ?? 0;
     final bool isImage = data['isImage'] ?? false;
     final String iconData = data['icon'] ?? '';
 
-    return StreamBuilder<QuerySnapshot>(
-      stream: userData != null
-          ? _db
-              .collection('users')
-              .doc(userData.uid)
-              .collection('inventory')
-              .where('icon', isEqualTo: iconData)
-              .snapshots()
-          : null,
-      builder: (context, snapshot) {
-        bool isOwned = snapshot.hasData && snapshot.data!.docs.isNotEmpty;
-        return Container(
+    {
+      return Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.03),
@@ -1601,17 +1730,19 @@ class _StorePageState extends State<StorePage>
                   child: isImage
                       ? (iconData.isNotEmpty &&
                               Uri.tryParse(iconData)?.host.isNotEmpty == true
-                          ? CachedNetworkImage(
-                              imageUrl: iconData,
+                          ? EffectsStoreMedia(
+                              effectId: data['effectId']?.toString() ?? docId,
+                              effectVersion:
+                                  (data['effectVersion'] as num?)?.toInt(),
+                              kind: 'badge',
+                              fallbackImageUrl: iconData,
                               width: 28,
                               height: 28,
-                              placeholder: (context, url) =>
-                                  const CircularProgressIndicator(
-                                      strokeWidth: 1.5),
-                              errorWidget: (context, url, error) => const Icon(
-                                  Icons.error,
-                                  color: Colors.red,
-                                  size: 20),
+                              fit: BoxFit.contain,
+                              placeholder: const CircularProgressIndicator(
+                                  strokeWidth: 1.5),
+                              errorWidget: const Icon(Icons.error,
+                                  color: Colors.red, size: 20),
                             )
                           : const Icon(Icons.broken_image,
                               color: Colors.white24, size: 20))
@@ -1653,8 +1784,7 @@ class _StorePageState extends State<StorePage>
             ],
           ),
         );
-      },
-    );
+    }
   }
 
   void _showBadgePreviewDialog(
@@ -1690,16 +1820,19 @@ class _StorePageState extends State<StorePage>
               child: isImage
                   ? (iconData.isNotEmpty &&
                           Uri.tryParse(iconData)?.host.isNotEmpty == true
-                      ? CachedNetworkImage(
-                          imageUrl: iconData,
+                      ? EffectsStoreMedia(
+                          effectId: data['effectId']?.toString() ?? docId,
+                          effectVersion:
+                              (data['effectVersion'] as num?)?.toInt(),
+                          kind: 'badge',
+                          fallbackImageUrl: iconData,
                           width: 80,
                           height: 80,
-                          placeholder: (context, url) =>
-                              const CircularProgressIndicator(strokeWidth: 1.5),
-                          errorWidget: (context, url, error) => const Icon(
-                              Icons.error,
-                              color: Colors.red,
-                              size: 40),
+                          fit: BoxFit.contain,
+                          placeholder: const CircularProgressIndicator(
+                              strokeWidth: 1.5),
+                          errorWidget: const Icon(Icons.error,
+                              color: Colors.red, size: 40),
                         )
                       : const Icon(Icons.broken_image,
                           color: Colors.white24, size: 40))
@@ -1774,11 +1907,13 @@ class _StorePageState extends State<StorePage>
   }
 
   Widget _buildDynamicEntryEffectsGrid(UserModel? userData) {
-    return StreamBuilder<QuerySnapshot>(
-        stream: _db
-            .collection('entry_effects')
-            .where('isActive', isEqualTo: true)
-            .snapshots(),
+    return StableStreamBuilder<QuerySnapshot>(
+        stream: _stableStream(
+            'entryEffects',
+            () => _db
+                .collection('entry_effects')
+                .where('isActive', isEqualTo: true)
+                .snapshots()),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
@@ -1831,22 +1966,22 @@ class _StorePageState extends State<StorePage>
               ),
               padding: const EdgeInsets.all(4),
               child: url.isNotEmpty
-                  ? (isLottie
-                      ? Lottie.network(url, fit: BoxFit.contain, animate: false)
-                      : (Uri.tryParse(url)?.host.isNotEmpty == true
-                          ? CachedNetworkImage(
-                              imageUrl: url,
-                              fit: BoxFit.contain,
-                              placeholder: (c, u) => const Center(
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 1.5, color: Colors.amber)),
-                              errorWidget: (context, url, error) => const Icon(
-                                  Icons.broken_image,
-                                  color: Colors.white24,
-                                  size: 24),
-                            )
-                          : const Icon(Icons.broken_image,
-                              color: Colors.white24, size: 24)))
+                  ? EffectsStoreMedia(
+                      effectId: data['effectId']?.toString() ?? docId,
+                      effectVersion:
+                          (data['effectVersion'] as num?)?.toInt(),
+                      kind: 'entry_effect',
+                      lottieUrl: isLottie ? url : '',
+                      fallbackImageUrl: url,
+                      fit: BoxFit.contain,
+                      animate: false,
+                      waitForDownload: true,
+                      placeholder: const Center(
+                          child: CircularProgressIndicator(
+                              strokeWidth: 1.5, color: Colors.amber)),
+                      errorWidget: const Icon(Icons.broken_image,
+                          color: Colors.white24, size: 24),
+                    )
                   : const Icon(Icons.rocket_launch_rounded,
                       color: Colors.purpleAccent, size: 30),
             ),
@@ -1921,7 +2056,7 @@ class _StorePageState extends State<StorePage>
                 ? (isLottie
                     ? Lottie.network(url, fit: BoxFit.contain)
                     : (Uri.tryParse(url)?.host.isNotEmpty == true
-                        ? CachedNetworkImage(
+                        ? SmartCachedImage(
                             imageUrl: url,
                             fit: BoxFit.contain,
                             placeholder: (c, u) => const Center(
@@ -1933,7 +2068,7 @@ class _StorePageState extends State<StorePage>
                                 size: 24),
                           )
                         : const Icon(Icons.broken_image,
-                            color: Colors.white24, size: 24)))
+                            color: Colors.white24, size: 30)))
                 : const Icon(Icons.rocket_launch_rounded,
                     color: Colors.purpleAccent, size: 30),
           ),
@@ -2002,8 +2137,9 @@ class _StorePageState extends State<StorePage>
   }
 
   Widget _buildDynamicVerificationGrid(UserModel? userData) {
-    return StreamBuilder<QuerySnapshot>(
-        stream: _db.collection('verifications').snapshots(),
+    return StableStreamBuilder<QuerySnapshot>(
+        stream: _stableStream(
+            'verifications', () => _db.collection('verifications').snapshots()),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
@@ -2127,15 +2263,17 @@ class _StorePageState extends State<StorePage>
               children: [
                 _buildUserAccountCard(userData),
                 _buildPremiumTabs(),
-                StreamBuilder<QuerySnapshot>(
-                    stream: _db
-                        .collection('special_ids')
-                        .where('showInStore', isEqualTo: true)
-                        .where('isSold', isEqualTo: false)
-                        .where('category',
-                            isEqualTo:
-                                _idCategories[_idCategoryTabController.index])
-                        .snapshots(),
+                StableStreamBuilder<QuerySnapshot>(
+                    stream: _stableStream(
+                        'specialIds:${_idCategories[_idCategoryTabController.index]}',
+                        () => _db
+                            .collection('special_ids')
+                            .where('showInStore', isEqualTo: true)
+                            .where('isSold', isEqualTo: false)
+                            .where('category',
+                                isEqualTo:
+                                    _idCategories[_idCategoryTabController.index])
+                            .snapshots()),
                     builder: (context, snapshot) {
                       if (snapshot.connectionState == ConnectionState.waiting) {
                         return const Center(
@@ -2223,11 +2361,11 @@ class _StorePageState extends State<StorePage>
                   spreadRadius: 0,
                 ),
               ],
-            ),
+                                  ),
             child: ClipOval(
               child: userData?.profilePic != null &&
                       userData!.profilePic.isNotEmpty
-                  ? CachedNetworkImage(
+                  ? SmartCachedImage(
                       imageUrl: userData.profilePic,
                       fit: BoxFit.cover,
                       placeholder: (context, url) => const Center(
@@ -2361,7 +2499,9 @@ class _StorePageState extends State<StorePage>
     final royalId = data['royalId'] ?? data['value'] ?? '---';
     final category = data['category'] ?? 'شائع';
     final price = data['price'] ?? 0;
-    final currency = data['currencyType'] ?? 'stars';
+    final currencyType = data['currencyType'] ?? 'stars';
+    final currency =
+        (currencyType == 'gems' || currencyType == 'points') ? 'points' : 'stars';
 
     final rarityColors = _getRarityColors(category);
 
@@ -2454,10 +2594,10 @@ class _StorePageState extends State<StorePage>
                       ),
                       const SizedBox(width: 4),
                       Icon(
-                        currency == 'gems'
+                        currency == 'points'
                             ? Icons.diamond
                             : Icons.stars_rounded,
-                        color: currency == 'gems'
+                        color: currency == 'points'
                             ? const Color(0xFF00E5FF)
                             : DesignTokens.primaryGold,
                         size: 12,
@@ -2573,14 +2713,18 @@ class _StorePageState extends State<StorePage>
       String docId, Map<String, dynamic> data, UserModel? userData) {
     final royalId = data['royalId'] ?? data['value'] ?? '---';
     final price = data['price'] ?? 0;
-    final currency = data['currencyType'] ?? 'stars';
+    final currencyType = data['currencyType'] ?? 'stars';
+    final currency =
+        (currencyType == 'gems' || currencyType == 'points') ? 'points' : 'stars';
     final category = data['category'] ?? 'شائع';
 
-    final currencyIcon =
-        currency == 'gems' ? Icons.diamond : Icons.stars_rounded;
-    final currencyName = currency == 'gems' ? 'جوهرة' : 'كوينز';
-    final userBalance =
-        currency == 'gems' ? (userData?.points ?? 0) : (userData?.stars ?? 0);
+    final currencyIcon = currency == 'points'
+        ? Icons.diamond
+        : Icons.stars_rounded;
+    final currencyName = currency == 'points' ? 'جوهرة' : 'كوينز';
+    final userBalance = currency == 'points'
+        ? (userData?.points ?? 0)
+        : (userData?.stars ?? 0);
 
     showDialog(
       context: context,
@@ -2761,12 +2905,14 @@ class _StorePageState extends State<StorePage>
         content: SizedBox(
           width: double.maxFinite,
           height: 400,
-          child: StreamBuilder<QuerySnapshot>(
-            stream: _db
-                .collection('special_ids')
-                .where('isSold', isEqualTo: true)
-                .orderBy('soldAt', descending: true)
-                .snapshots(),
+          child: StableStreamBuilder<QuerySnapshot>(
+            stream: _stableStream(
+                'specialIdsSold',
+                () => _db
+                    .collection('special_ids')
+                    .where('isSold', isEqualTo: true)
+                    .orderBy('soldAt', descending: true)
+                    .snapshots()),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(
@@ -2797,7 +2943,6 @@ class _StorePageState extends State<StorePage>
                   if (soldTo.trim().isEmpty) {
                     return const SizedBox.shrink();
                   }
-                  final soldAt = data['soldAt'];
                   final category = data['category'] ?? 'عام';
 
                   return FutureBuilder<DocumentSnapshot>(
@@ -3136,11 +3281,13 @@ class _StorePageState extends State<StorePage>
       },
     ];
 
-    return StreamBuilder<QuerySnapshot>(
-      stream: _db
-          .collection('rooms')
-          .where('ownerId', isEqualTo: userData.uid)
-          .snapshots(),
+    return StableStreamBuilder<QuerySnapshot>(
+      stream: _stableStream(
+          'rooms:${userData.uid}',
+          () => _db
+              .collection('rooms')
+              .where('ownerId', isEqualTo: userData.uid)
+              .snapshots()),
       builder: (context, snapshot) {
         final rooms = snapshot.data?.docs ?? [];
         return ListView(
@@ -3178,11 +3325,13 @@ class _StorePageState extends State<StorePage>
             else ...[
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8.0),
-                child: StreamBuilder<QuerySnapshot>(
-                  stream: _db
-                      .collection('pin_offers')
-                      .where('isActive', isEqualTo: true)
-                      .snapshots(),
+                child: StableStreamBuilder<QuerySnapshot>(
+                  stream: _stableStream(
+                      'pinOffers',
+                      () => _db
+                          .collection('pin_offers')
+                          .where('isActive', isEqualTo: true)
+                          .snapshots()),
                   builder: (context, offersSnap) {
                     final offers = offersSnap.data?.docs ?? [];
                     if (offers.isEmpty) {
@@ -3343,7 +3492,7 @@ class _StorePageState extends State<StorePage>
                 if (imageUrl.isNotEmpty)
                   SizedBox(
                     height: 60,
-                    child: Image.network(imageUrl, fit: BoxFit.cover),
+                    child: SmartNetworkImage(imageUrl, fit: BoxFit.cover),
                   )
                 else
                   const Icon(Icons.push_pin, color: Colors.white, size: 36),
@@ -3354,8 +3503,7 @@ class _StorePageState extends State<StorePage>
                         color: Colors.white, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
                 Text('$duration يوم',
-                    style:
-                        const TextStyle(color: Colors.white70, fontSize: 12)),
+                    style: const TextStyle(color: Colors.white70, fontSize: 12)),
                 const SizedBox(height: 6),
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   if (gemsPrice > 0) ...[
@@ -3419,7 +3567,8 @@ class _StorePageState extends State<StorePage>
                           style: const TextStyle(color: Colors.white)),
                       subtitle: Text('مدة: ${pkg['duration']} يوم',
                           style: const TextStyle(
-                              color: Colors.white38, fontSize: 11)),
+                              color: Colors.white70,
+                              fontSize: 11)),
                       trailing: const Icon(Icons.chevron_left,
                           color: DesignTokens.primaryGold),
                       onTap: () {
@@ -3464,7 +3613,7 @@ class _StorePageState extends State<StorePage>
         title: const Text('تأكيد عملية التثبيت',
             style: TextStyle(color: Colors.white)),
         content: Text(
-            'هل أنت متأكد من تثبيت غرفة "$roomName" لمدة ${pkg['duration']} يوم مقابل ${_formatNumber(cost)} ${currency == 'gems' ? 'جواهر' : 'كوينز'}؟',
+            'هل أنت متأكد من تثبيت غرفة "$roomName" لمدة ${pkg['duration']} يوم مقابل ${_formatNumber(cost)} ${currency == 'gems' ? 'جوهرة' : 'كوينز'}؟',
             style: const TextStyle(color: Colors.white70)),
         actions: [
           TextButton(

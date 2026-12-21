@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminLoyaltyPackagesPage extends StatefulWidget {
   const AdminLoyaltyPackagesPage({super.key});
@@ -433,7 +435,7 @@ class _AdminLoyaltyPackagesPageState extends State<AdminLoyaltyPackagesPage> {
                 icon: const Icon(Icons.add_circle, color: Colors.greenAccent))
           ],
         ),
-        body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        body: StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: _db
               .collection('loyalty_packages')
               .orderBy('sortOrder')
@@ -447,34 +449,71 @@ class _AdminLoyaltyPackagesPageState extends State<AdminLoyaltyPackagesPage> {
                   child: Text('لا توجد باقات ولاء بعد',
                       style: TextStyle(color: Colors.white54)));
             }
-            return ListView.builder(
+            return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.1, spacing: 10),
               padding: const EdgeInsets.all(16),
               itemCount: snapshot.data!.docs.length,
               itemBuilder: (context, index) {
                 final doc = snapshot.data!.docs[index];
                 final data = doc.data();
                 return Card(
+                  margin: EdgeInsets.zero,
                   color: Colors.white.withValues(alpha: 0.06),
-                  child: ListTile(
-                    leading: const Icon(Icons.workspace_premium,
-                        color: Colors.amber),
-                    title: Text(data['name']?.toString() ?? 'باقة',
-                        style: const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.bold)),
-                    subtitle: Text(
-                      '${data['priceDinar'] ?? 0} د.ع  •  ${data['gems'] ?? data['points'] ?? 0} جوهرة  •  يومياً ${data['dailyReward'] ?? 0}  •  المجموع ${data['totalReward'] ?? data['stars'] ?? 0}',
-                      style: const TextStyle(color: Colors.white70),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      children: [
+                        const Icon(Icons.workspace_premium,
+                            color: Colors.amber, size: 34),
+                        const SizedBox(height: 6),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(data['name']?.toString() ?? 'باقة',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13)),
+                              Text(
+                                '${data['priceDinar'] ?? 0} د.ع • ${data['gems'] ?? data['points'] ?? 0} جوهرة',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.white70, fontSize: 10),
+                              ),
+                              Text(
+                                'يومياً ${data['dailyReward'] ?? 0} • المجموع ${data['totalReward'] ?? data['stars'] ?? 0}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.white38, fontSize: 9),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            IconButton(
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () =>
+                                    _openEditor(existing: doc),
+                                icon: const Icon(Icons.edit,
+                                    color: Colors.lightBlueAccent,
+                                    size: 18)),
+                            IconButton(
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => doc.reference.delete(),
+                                icon: const Icon(Icons.delete,
+                                    color: Colors.redAccent, size: 18)),
+                          ],
+                        ),
+                      ],
                     ),
-                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      IconButton(
-                          onPressed: () => _openEditor(existing: doc),
-                          icon: const Icon(Icons.edit,
-                              color: Colors.lightBlueAccent)),
-                      IconButton(
-                          onPressed: () => doc.reference.delete(),
-                          icon: const Icon(Icons.delete,
-                              color: Colors.redAccent)),
-                    ]),
                   ),
                 );
               },

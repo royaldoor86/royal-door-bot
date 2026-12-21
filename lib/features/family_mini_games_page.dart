@@ -6,6 +6,7 @@ import '../models/mini_game_model.dart';
 import '../app_theme.dart';
 import '../widgets/growth_challenge_widget.dart';
 import 'dart:ui' as ui;
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class FamilyMiniGamesPage extends StatefulWidget {
   final String familyId;
@@ -71,7 +72,7 @@ class _FamilyMiniGamesPageState extends State<FamilyMiniGamesPage> {
                 _buildLeaderboard(),
                 const SizedBox(height: 20),
                 // قائمة الألعاب النشطة
-                StreamBuilder<List<MiniGameModel>>(
+                StableStreamBuilder<List<MiniGameModel>>(
                   stream: _familyService.getFamilyMiniGames(widget.familyId),
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
@@ -136,7 +137,7 @@ class _FamilyMiniGamesPageState extends State<FamilyMiniGamesPage> {
                   fontSize: 18,
                   fontWeight: FontWeight.bold)),
           const SizedBox(height: 15),
-          StreamBuilder<QuerySnapshot>(
+          StableStreamBuilder<QuerySnapshot>(
             stream: _db
                 .collection('families')
                 .doc(widget.familyId)
@@ -204,7 +205,7 @@ class _FamilyMiniGamesPageState extends State<FamilyMiniGamesPage> {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: StreamBuilder<DocumentSnapshot>(
+            child: StableStreamBuilder<DocumentSnapshot>(
               stream: _db.collection('users').doc(score['userId']).snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {

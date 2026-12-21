@@ -5,11 +5,20 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import '../app_theme.dart';
 import '../services/firestore_service.dart';
+import '../services/content_visibility_service.dart';
+import '../models/privacy_model.dart';
 import 'diaries/reels_feed_page.dart';
 import 'diaries/single_post_page.dart';
 import 'diaries/story_viewer.dart';
+import 'diaries/hashtag_feed_page.dart';
+import 'chat/individual_chat_page.dart';
+import 'chat/group_chat_page.dart';
+import 'family_chat_page.dart';
 import 'profile/user_details_view_page.dart';
 import '../models/user_model.dart';
+import '../models/chat_model.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class NotificationsPage extends StatefulWidget {
   const NotificationsPage({super.key});
@@ -52,7 +61,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
             ),
           ],
         ),
-        body: StreamBuilder<QuerySnapshot>(
+        body: StableStreamBuilder<QuerySnapshot>(
           stream: _db
               .collection('notifications')
               .doc(_currentUserId)
@@ -179,6 +188,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
     String? postId = notification['postId'];
     String? reelId = notification['reelId'];
     String? commentId = notification['commentId'];
+    String? roomId = notification['roomId'];
+    String? familyId = notification['familyId'];
+    String? hashtagTag;
+    final tagsRaw = notification['tags'];
+    if (tagsRaw is List && tagsRaw.isNotEmpty) {
+      hashtagTag = tagsRaw.first?.toString();
+    } else if (tagsRaw is String && tagsRaw.isNotEmpty) {
+      hashtagTag = tagsRaw.split(',').first;
+    }
     // بعض الإشعارات القديمة تخزّن المعرفات داخل خريطة data
     final dynamic data = notification['data'];
     if (data is Map) {
@@ -190,13 +208,21 @@ class _NotificationsPageState extends State<NotificationsPage> {
       postId ??= data['postId'];
       reelId ??= data['reelId'];
       commentId ??= data['commentId'];
+      roomId ??= data['roomId'];
+      familyId ??= data['familyId'];
     }
     final Timestamp? timestamp = notification['timestamp'];
 
     return GestureDetector(
       onTap: () => _handleNotificationTap(docId, type, targetId, targetType,
-          senderId, storyId: storyId, postId: postId, reelId: reelId,
-          commentId: commentId),
+          senderId,
+          storyId: storyId,
+          postId: postId,
+          reelId: reelId,
+          commentId: commentId,
+          roomId: roomId,
+          familyId: familyId,
+          hashtagTag: hashtagTag),
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(15),
@@ -226,7 +252,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               child: senderPic != null && senderPic.isNotEmpty
                   ? ClipRRect(
                       borderRadius: BorderRadius.circular(12),
-                      child: CachedNetworkImage(
+                      child: SmartCachedImage(
                         imageUrl: senderPic,
                         fit: BoxFit.cover,
                         placeholder: (context, url) => const Center(
@@ -346,6 +372,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
         return Icons.notifications;
       case 'mention':
         return Icons.alternate_email;
+      case 'hashtag':
+        return Icons.tag;
       default:
         return Icons.notifications;
     }
@@ -369,6 +397,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
         return Colors.cyan;
       case 'mention':
         return Colors.pinkAccent;
+      case 'hashtag':
+        return Colors.deepOrange;
       default:
         return Colors.grey;
     }
@@ -404,6 +434,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
     String? postId,
     String? reelId,
     String? commentId,
+    String? roomId,
+    String? familyId,
+    String? hashtagTag,
   }) async {
     // تعليم الإشعار كمقروء أولاً
     await _markAsRead(docId);
@@ -446,17 +479,20 @@ class _NotificationsPageState extends State<NotificationsPage> {
         }
         break;
       case 'mention':
-        // إشعار الإشارة @ — يفتح المحتوى المُشار فيه
-        if (reelId != null) {
-          _openReel(reelId, focusCommentId: commentId);
-        } else if (storyId != null) {
-          _openStory(storyId);
-        } else if (postId != null || targetId != null) {
-          _navigateToPost(postId ?? targetId!, 'post',
-              commentId: commentId);
-        } else if (senderId != null) {
-          _navigateToUserProfile(senderId);
-        }
+      case 'hashtag':
+        // إشعار الإشارة @ أو الهاشتاق # — يفتح المحتوى المُشار فيه
+        await _openSocialContent(
+          targetType: targetType,
+          targetId: targetId,
+          postId: postId,
+          reelId: reelId,
+          storyId: storyId,
+          roomId: roomId,
+          familyId: familyId,
+          commentId: commentId,
+          senderId: senderId,
+          hashtagTag: hashtagTag,
+        );
         break;
       case 'gift':
       case 'badge':
@@ -573,7 +609,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
   /// فتح القصة مباشرة — يجلب القصص الحديثة ويحدد موضع القصة المُشعِر بها
   Future<void> _openStory(String storyId) async {
     try {
-      final stories = await FirestoreService().streamStories().first;
+      final stories = await ContentVisibilityService.instance
+          .filterStream(
+            FirestoreService().streamStories(),
+            authorIdOf: (s) => s.userId,
+            isPublicContentOf: (s) => s.privacy == PrivacyLevel.public,
+          )
+          .first;
       if (!mounted) return;
       final index = stories.indexWhere((s) => s.id == storyId);
       if (index < 0) {
@@ -596,17 +638,107 @@ class _NotificationsPageState extends State<NotificationsPage> {
     }
   }
 
+  /// فتح المحتوى الذي يحتوي على منشن أو هاشتاق بناءً على نوعه
+  Future<void> _openSocialContent({
+    String? targetType,
+    String? targetId,
+    String? postId,
+    String? reelId,
+    String? storyId,
+    String? roomId,
+    String? familyId,
+    String? commentId,
+    String? senderId,
+    String? hashtagTag,
+  }) async {
+    switch (targetType) {
+      case 'post':
+        final id = postId ?? targetId;
+        if (id != null) {
+          await _navigateToPost(id, 'post', commentId: commentId);
+        }
+        break;
+      case 'reel':
+        final id = reelId ?? targetId;
+        if (id != null) {
+          await _openReel(id, focusCommentId: commentId);
+        }
+        break;
+      case 'story':
+        final id = storyId ?? targetId;
+        if (id != null) {
+          await _openStory(id);
+        }
+        break;
+      case 'chat':
+        final id = roomId ?? targetId;
+        if (id != null) {
+          await _navigateToChat(id);
+        }
+        break;
+      case 'family_chat':
+        final id = familyId ?? targetId;
+        if (id != null) {
+          await _navigateToFamilyChat(id);
+        }
+        break;
+      default:
+        // إشعارات هاشتاق بدون محتوى محدد — نفتح صفحة الهاشتاق أو بروفايل المُرسِل
+        if (hashtagTag != null && hashtagTag.isNotEmpty) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => HashtagFeedPage(tag: hashtagTag),
+            ),
+          );
+        } else if (senderId != null) {
+          _navigateToUserProfile(senderId);
+        }
+    }
+  }
+
   Future<void> _navigateToChat(String roomId) async {
-    // يمكن إضافة التنقل إلى المحادثات هنا
-    // حالياً سنعرض رسالة أن هذه الميزة قيد التطوير
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('سيتم إضافة التنقل إلى المحادثات قريباً'),
-          backgroundColor: AppTheme.royalGold,
+    try {
+      final roomDoc =
+          await _db.collection('chatRooms').doc(roomId).get();
+      if (!mounted || !roomDoc.exists) return;
+      final room = ChatRoomModel.fromMap(
+          roomDoc.data() as Map<String, dynamic>, roomDoc.id);
+      if (room.isGroup || room.participants.length > 2) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => GroupChatPage(room: room)),
+        );
+        return;
+      }
+      final otherUserId = room.participants.firstWhere(
+        (id) => id != _currentUserId,
+        orElse: () => '',
+      );
+      if (otherUserId.isEmpty) return;
+      final userDoc =
+          await _db.collection('users').doc(otherUserId).get();
+      if (!mounted || !userDoc.exists) return;
+      final otherUser = UserModel.fromMap(
+          userDoc.data() as Map<String, dynamic>, otherUserId);
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              IndividualChatPage(otherUser: otherUser, roomId: roomId),
         ),
       );
+    } catch (e) {
+      debugPrint('Error navigating to chat: $e');
     }
+  }
+
+  Future<void> _navigateToFamilyChat(String familyId) async {
+    if (!mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => FamilyChatPage(familyId: familyId)),
+    );
   }
 
   Future<void> _navigateToRoom(String roomId) async {

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../services/notifications_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 /// صفحة إدارة الإشعارات الملكية (إرسال إشعار + سجل)
 class AdminNotificationsPage extends StatefulWidget {
@@ -202,7 +204,7 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                 const SizedBox(height: 8),
                 SizedBox(
                   height: 300, // Fixed height for the list to prevent overflow
-                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  child: StableStreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                     stream: NotificationsService.notificationsStream(
                         _uidController.text.trim()),
                     builder: (context, snapshot) {
@@ -213,21 +215,49 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
                       if (docs.isEmpty) {
                         return const Center(child: Text('لا يوجد إشعارات بعد', style: TextStyle(color: Colors.white70)));
                       }
-                      return ListView.builder(
+                      return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.3, spacing: 8),
+                        padding: const EdgeInsets.symmetric(vertical: 4),
                         itemCount: docs.length,
                         itemBuilder: (context, i) {
                           final n = docs[i].data();
                           return Container(
-                            margin: const EdgeInsets.symmetric(vertical: 4),
+                            padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
                               color: Colors.white10,
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                            child: ListTile(
-                              title: Text(n['title'] ?? '', style: const TextStyle(color: Colors.white)),
-                              subtitle: Text(n['body'] ?? '', style: const TextStyle(color: Colors.white70)),
-                              trailing: Text(n['type'] ?? '', style: const TextStyle(color: Colors.purpleAccent)),
-                              tileColor: Colors.transparent,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(n['title'] ?? '',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12)),
+                                    ),
+                                    Text(n['type'] ?? '',
+                                        style: const TextStyle(
+                                            color: Colors.purpleAccent,
+                                            fontSize: 10)),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    child: Text(n['body'] ?? '',
+                                        style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 11)),
+                                  ),
+                                ),
+                              ],
                             ),
                           );
                         },

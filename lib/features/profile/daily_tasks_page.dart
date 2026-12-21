@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../services/daily_tasks_service.dart';
 import '../../services/ad_manager.dart';
 import '../../services/session_management_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class DailyTasksPage extends StatefulWidget {
   const DailyTasksPage({super.key});
@@ -266,7 +267,7 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
 
   Widget _buildHeaderBalance(User? user) {
     if (user == null) return const SizedBox();
-    return StreamBuilder<DocumentSnapshot>(
+    return StableStreamBuilder<DocumentSnapshot>(
       stream: FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
@@ -489,7 +490,7 @@ class _DailyTasksPageState extends State<DailyTasksPage> {
       );
     }
 
-    return StreamBuilder<bool>(
+    return StableStreamBuilder<bool>(
       stream: AdManager().adStatusStream,
       builder: (context, snapshot) {
         bool isAdReady = AdManager().isLoaded;

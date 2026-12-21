@@ -7,9 +7,12 @@ import '../services/firestore_service.dart';
 import '../models/user_model.dart';
 import '../widgets/animated_vehicle_preview.dart';
 import '../widgets/royal_frame_widget.dart';
+import '../ui/widgets/royal_animated_frame.dart';
 import '../widgets/mic_frame_widget.dart';
 import '../data/royal_voice_catalog.dart';
 import '../services/royal_privilege_service.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/app_network_image.dart';
 
 class AppearancePage extends StatefulWidget {
   const AppearancePage({super.key});
@@ -283,7 +286,7 @@ class _AppearancePageState extends State<AppearancePage>
 
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: StreamBuilder<UserModel>(
+      child: StableStreamBuilder<UserModel>(
           stream: userAuth != null
               ? _firestoreService.streamUserData(userAuth.uid)
               : null,
@@ -414,7 +417,7 @@ class _AppearancePageState extends State<AppearancePage>
   Widget _buildBadgeDisplay(String badgeData) {
     bool isUrl = badgeData.startsWith('http');
     if (isUrl && Uri.tryParse(badgeData)?.host.isNotEmpty == true) {
-      return CachedNetworkImage(
+      return SmartCachedImage(
           imageUrl: badgeData, width: 22, height: 22, fit: BoxFit.contain);
     }
     return Text(badgeData, style: const TextStyle(fontSize: 18));
@@ -482,7 +485,7 @@ class _AppearancePageState extends State<AppearancePage>
 
   Widget _buildInventorySection(
       UserModel userData, String type, String title, int crossAxisCount) {
-    return StreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<QuerySnapshot>(
         stream: _db
             .collection('users')
             .doc(userData.uid)
@@ -786,7 +789,7 @@ class _AppearancePageState extends State<AppearancePage>
       final String icon = item['icon'] ?? '';
       final bool isImage = item['isImage'] ?? icon.startsWith('http');
       if (isImage && Uri.tryParse(icon)?.host.isNotEmpty == true) {
-        return CachedNetworkImage(imageUrl: icon, fit: BoxFit.contain);
+        return SmartCachedImage(imageUrl: icon, fit: BoxFit.contain);
       } else {
         return Center(child: Text(icon, style: TextStyle(fontSize: fontSize)));
       }
@@ -800,7 +803,7 @@ class _AppearancePageState extends State<AppearancePage>
             height: isLarge ? 150 : 58,
             child: imageUrl.isNotEmpty &&
                     Uri.tryParse(imageUrl)?.host.isNotEmpty == true
-                ? CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.contain)
+                ? SmartCachedImage(imageUrl: imageUrl, fit: BoxFit.contain)
                 : const Icon(Icons.military_tech,
                     color: Colors.amber, size: 36),
           ),
@@ -819,7 +822,7 @@ class _AppearancePageState extends State<AppearancePage>
       if (Uri.tryParse(url)?.host.isNotEmpty == true) {
         return url.contains('.json')
             ? Lottie.network(url, fit: BoxFit.contain)
-            : CachedNetworkImage(imageUrl: url, fit: BoxFit.contain);
+            : SmartCachedImage(imageUrl: url, fit: BoxFit.contain);
       } else {
         return const Icon(Icons.image, color: Colors.white10);
       }
@@ -843,7 +846,7 @@ class _AppearancePageState extends State<AppearancePage>
       if (key.startsWith('http')) {
         return ClipRRect(
           borderRadius: BorderRadius.circular(isLarge ? 24 : 12),
-          child: CachedNetworkImage(
+          child: SmartCachedImage(
             imageUrl: key,
             width: size,
             height: size * 0.7,
@@ -892,20 +895,33 @@ class _AppearancePageState extends State<AppearancePage>
         ),
         child: Icon(style?.icon ?? Icons.chair, color: Colors.white, size: iconSize),
       );
-    } else if (const {
-      'elite_frame',
-      'military_frame',
-      'animated_profile',
-      'profile_deco'
-    }.contains(type)) {
+    } else if (const {'elite_frame', 'military_frame'}.contains(type)) {
+      final String url =
+          (item['itemKey'] ?? item['imageUrl'] ?? item['url'] ?? '')
+              .toString();
+      if (url.startsWith('http')) {
+        return RoyalAnimatedFrame(
+          frameUrl: url,
+          size: size,
+          child: CircleAvatar(
+            radius: radius,
+            backgroundColor: Colors.white10,
+            child: Icon(Icons.person, color: Colors.white24, size: iconSize),
+          ),
+        );
+      }
+      return const Icon(Icons.gif, color: Colors.white24, size: 40);
+    } else if (const {'animated_profile', 'profile_deco'}.contains(type)) {
       final String url =
           (item['itemKey'] ?? item['imageUrl'] ?? item['url'] ?? '')
               .toString();
       if (url.startsWith('http')) {
         return ClipRRect(
-          borderRadius: BorderRadius.circular(isLarge ? 30 : 14),
-          child: Image.network(url,
-              width: size, height: size, fit: BoxFit.cover,
+          borderRadius: BorderRadius.circular(isLarge ? 20 : 10),
+          child: SmartNetworkImage(url,
+              width: isLarge ? 220 : 90,
+              height: isLarge ? 140 : 60,
+              fit: BoxFit.contain,
               errorBuilder: (_, __, ___) =>
                   const Icon(Icons.gif, color: Colors.white24, size: 40)),
         );
@@ -925,7 +941,7 @@ class _AppearancePageState extends State<AppearancePage>
     } else {
       return (item['imageUrl'] != null &&
               Uri.tryParse(item['imageUrl'])?.host.isNotEmpty == true)
-          ? CachedNetworkImage(imageUrl: item['imageUrl'], fit: BoxFit.contain)
+          ? SmartCachedImage(imageUrl: item['imageUrl'], fit: BoxFit.contain)
           : const Icon(Icons.image, color: Colors.white10);
     }
   }

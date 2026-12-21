@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../services/firestore_service.dart';
 import '../../models/user_model.dart';
 import 'user_details_view_page.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
 class VisitorsPage extends StatelessWidget {
   const VisitorsPage({super.key});
@@ -35,7 +36,7 @@ class VisitorsPage extends StatelessWidget {
           elevation: 0,
           iconTheme: const IconThemeData(color: Colors.white),
         ),
-        body: StreamBuilder<List<UserModel>>(
+        body: StableStreamBuilder<List<UserModel>>(
           stream: firestoreService.streamVisitors(user.uid),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {

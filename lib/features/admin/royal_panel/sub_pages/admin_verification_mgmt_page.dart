@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import 'package:royaldoor/widgets/admin_grid.dart';
 
 class AdminVerificationMgmtPage extends StatefulWidget {
   const AdminVerificationMgmtPage({super.key});
@@ -54,7 +56,7 @@ class _AdminVerificationMgmtPageState extends State<AdminVerificationMgmtPage> {
           children: [
             _buildHeader(),
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
+              child: StableStreamBuilder<QuerySnapshot>(
                 stream: _db.collection('verifications').snapshots(),
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
@@ -64,7 +66,9 @@ class _AdminVerificationMgmtPageState extends State<AdminVerificationMgmtPage> {
                   final docs = snapshot.data?.docs ?? [];
                   if (docs.isEmpty) return _buildEmptyState();
 
-                  return ListView.builder(
+                  return GridView.builder(
+                  gridDelegate: adminGridDelegate(context,
+                      childAspectRatio: 1.15, spacing: 10),
                     padding: const EdgeInsets.all(16),
                     itemCount: docs.length,
                     itemBuilder: (context, index) {
@@ -107,23 +111,36 @@ class _AdminVerificationMgmtPageState extends State<AdminVerificationMgmtPage> {
 
   Widget _buildVerificationCard(String id, Map<String, dynamic> data) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.03),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: accentGold.withValues(alpha: 0.1)),
       ),
-      child: ListTile(
-        leading:
-            Icon(Icons.verified, color: _parseColor(data['color']), size: 30),
-        title: Text(data['name'] ?? 'توثيق حساب',
-            style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.bold)),
-        subtitle: Text('السعر: ${data['price']} نجوم',
-            style: TextStyle(color: accentGold, fontSize: 13)),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-          onPressed: () => _deleteVerification(id),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            Icon(Icons.verified, color: _parseColor(data['color']), size: 44),
+            const SizedBox(height: 8),
+            Expanded(
+              child: Text(data['name'] ?? 'توثيق حساب',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13)),
+            ),
+            Text('السعر: ${data['price']} نجوم',
+                style: TextStyle(color: accentGold, fontSize: 12)),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.delete_outline,
+                  color: Colors.redAccent, size: 20),
+              onPressed: () => _deleteVerification(id),
+            ),
+          ],
         ),
       ),
     );
