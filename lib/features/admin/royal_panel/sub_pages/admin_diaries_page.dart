@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../models/post_model.dart';
+import '../../../../services/firestore_service.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
@@ -153,6 +154,8 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(),
+                    padding: EdgeInsets.zero,
                     icon: const Icon(Icons.delete_forever_rounded,
                         color: Colors.redAccent, size: 18),
                     onPressed: () => _deletePost(post.id),
@@ -401,12 +404,14 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
                                   ),
                                   IconButton(
                                     visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(),
+                                    padding: EdgeInsets.zero,
                                     icon: const Icon(
                                         Icons.remove_circle_outline,
                                         color: Colors.redAccent,
                                         size: 16),
-                                    onPressed: () =>
-                                        comments[i].reference.delete(),
+                                    onPressed: () => FirestoreService()
+                                        .deletePostComment(postId, comments[i].id),
                                   ),
                                 ],
                               ),
@@ -453,7 +458,7 @@ class _AdminDiariesPageState extends State<AdminDiariesPage> {
       ),
     );
     if (confirm == true) {
-      await _db.collection('posts').doc(postId).delete();
+      await FirestoreService().deletePost(postId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('تم حذف المنشور بنجاح')),

@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:video_player/video_player.dart';
 import 'dart:async';
 import 'dart:io';
@@ -20,8 +19,10 @@ import '../../models/user_model.dart';
 import '../../app_theme.dart';
 import 'create_post_page.dart';
 import 'create_reel_page.dart';
+import 'archived_stories_page.dart';
 import 'reels_feed_page.dart';
 import 'story_viewer.dart';
+import 'story_filters.dart';
 import 'widgets/post_card.dart';
 import 'widgets/story_card.dart';
 
@@ -44,10 +45,13 @@ class _DiariesPageState extends State<DiariesPage> with TickerProviderStateMixin
   final FirestoreService _firestoreService = FirestoreService();
   late TabController _tabController;
 
+  UserModel? _cachedMe;
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    unawaited(BlockedUsersService.instance.ensureLoaded());
   }
 
   @override
@@ -57,7 +61,6 @@ class _DiariesPageState extends State<DiariesPage> with TickerProviderStateMixin
   }
 
   Future<void> _onRefresh() async {
-    await Future.delayed(const Duration(milliseconds: 500));
     if (mounted) setState(() {});
   }
 
@@ -75,14 +78,26 @@ class _DiariesPageState extends State<DiariesPage> with TickerProviderStateMixin
           child: StableStreamBuilder<dynamic>(
             stream: _firestoreService.streamUserData(currentUid),
             builder: (ctx, userSnap) {
-              if (!userSnap.hasData) {
-                return const RoyalLoadingIndicator();
+              final me = userSnap.hasData
+                  ? userSnap.data
+                  : _cachedMe;
+              if (userSnap.hasData) {
+                _cachedMe = userSnap.data as UserModel?;
               }
-              final me = userSnap.data as dynamic;
-              final following = (me?.following as List<dynamic>?)?.cast<String>() ?? <String>[];
-              final friends = (me?.friends as List<dynamic>?)?.cast<String>() ?? <String>[];
+              final following = (me is UserModel
+                      ? me.following
+                      : const <String>[])
+                  .cast<String>();
+              final friends = (me is UserModel
+                      ? me.friends
+                      : const <String>[])
+                  .cast<String>();
 
-              final feedAuthors = {currentUid, ...following, ...friends}.toList();
+              final feedAuthors = _cachedMe == null && !userSnap.hasData
+                  ? <String>[currentUid]
+                  : <String>{currentUid, ...following, ...friends}
+                      .where((uid) => !BlockedUsersService.instance.blockedUids.contains(uid))
+                      .toList();
 
               return NestedScrollView(
                 headerSliverBuilder: (context, innerBoxIsScrolled) {
@@ -103,6 +118,19 @@ class _DiariesPageState extends State<DiariesPage> with TickerProviderStateMixin
                       ),
                       centerTitle: true,
                       actions: [
+                        IconButton(
+                          icon: const Icon(
+                            Icons.bookmark_border,
+                            color: Colors.white,
+                            size: 24,
+                          ),
+                          tooltip: 'القصص المحفوظة',
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const ArchivedStoriesPage()),
+                          ),
+                        ),
                         IconButton(
                           icon: const Icon(
                             Icons.add_box_outlined,
@@ -207,9 +235,13 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
 
     return StableStreamBuilder<List<PostModel>>(
       stream: BlockedUsersService.instance
-          .filterPosts(widget.firestoreService.streamPostsFromAuthors(
-              widget.authorIds,
-              perBatchLimit: widget.isFeed ? 50 : 200)),
+          .filterPosts(
+          widget.firestoreService.streamPostsFromAuthors(
+              widget.authorIds
+                  .where((uid) =>
+                      !BlockedUsersService.instance.blockedUids.contains(uid))
+                  .toList(),
+              perBatchLimit: widget.isFeed ? 30 : 200)),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
           return const RoyalShimmerList(itemCount: 3, itemHeight: 350);
@@ -228,6 +260,7 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
                 SliverToBoxAdapter(
                   child: _StoriesSection(
                     firestoreService: widget.firestoreService,
+                    authorIds: widget.authorIds,
                     onAddStory: () => _showAddStoryOptions(context, Translations.of(context)),
                   ),
                 ),
@@ -238,6 +271,7 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
                   SliverToBoxAdapter(
                     child: _ReelsSection(
                       firestoreService: widget.firestoreService,
+                      authorIds: widget.authorIds,
                       onCreateReel: () => Navigator.push(
                         context,
                         MaterialPageRoute(builder: (_) => const CreateReelPage()),
@@ -294,8 +328,6 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
                         return PostCard(
                           post: post,
                           currentUid: widget.currentUid,
-                          isFriend: true,
-                          isFollowing: true,
                           onUpdate: (_) => setState(() {}),
                         );
                       },
@@ -366,10 +398,18 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
             ),
             ListTile(
               leading: const Icon(Icons.camera_alt_outlined, color: Colors.orange),
-              title: const Text('التقاط بالكاميرا', style: TextStyle(color: Colors.white)),
+              title: const Text('التقاط صورة بالكاميرا', style: TextStyle(color: Colors.white)),
               onTap: () {
                 Navigator.pop(ctx);
                 _handleStoryAction(ImageSource.camera, false);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.videocam_rounded, color: Colors.deepOrange),
+              title: const Text('التقاط فيديو بالكاميرا', style: TextStyle(color: Colors.white)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _handleStoryAction(ImageSource.camera, true);
               },
             ),
             ListTile(
@@ -411,11 +451,7 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
   }
 
   Future<void> _showFilterOptions(BuildContext context, dynamic imageFile) async {
-    final filters = <Map<String,dynamic>>[
-      {'name':'بدون فلتر','filter':null,'color':Colors.transparent},
-      {'name':'رمادي','filter':const ColorFilter.matrix(<double>[0.2126,0.7152,0.0722,0,0,0.2126,0.7152,0.0722,0,0,0.2126,0.7152,0.0722,0,0,0,0,0,1,0]),'color':Colors.grey},
-      {'name':'سبيا','filter':const ColorFilter.matrix(<double>[0.393,0.769,0.189,0,0,0.349,0.686,0.168,0,0,0.272,0.534,0.131,0,0,0,0,0,1,0]),'color':Colors.brown},
-    ];
+    const filters = kStoryFilterOptions;
     int selected = 0;
     await showModalBottomSheet<void>(
       context: context,
@@ -424,7 +460,7 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
       shape: const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(25))),
       builder:(sheetContext)=>StatefulBuilder(
         builder:(modalContext,setModalState){
-          final filter=filters[selected]['filter'] as ColorFilter?;
+          final filter=filters[selected].filter;
           return Container(
             height:MediaQuery.sizeOf(modalContext).height*.72,
             padding:EdgeInsets.fromLTRB(20,20,20,MediaQuery.paddingOf(modalContext).bottom+20),
@@ -433,9 +469,9 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
               const SizedBox(height:16),
               Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(16),child:filter==null?_buildImageWidget(imageFile):ColorFiltered(colorFilter:filter,child:_buildImageWidget(imageFile)))),
               const SizedBox(height:14),
-              SizedBox(height:78,child:ListView.builder(scrollDirection:Axis.horizontal,itemCount:filters.length,itemBuilder:(context,index)=>GestureDetector(onTap:()=>setModalState(()=>selected=index),child:Container(width:74,margin:const EdgeInsets.symmetric(horizontal:6),decoration:BoxDecoration(borderRadius:BorderRadius.circular(12),border:Border.all(color:selected==index?AppTheme.royalGold:Colors.white24,width:selected==index?3:1)),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Container(width:38,height:38,decoration:BoxDecoration(color:filters[index]['color'],shape:BoxShape.circle)),const SizedBox(height:5),Text(filters[index]['name'],style:TextStyle(color:selected==index?AppTheme.royalGold:Colors.white70,fontSize:10))])))),),
+              SizedBox(height:78,child:ListView.builder(scrollDirection:Axis.horizontal,itemCount:filters.length,itemBuilder:(context,index)=>GestureDetector(onTap:()=>setModalState(()=>selected=index),child:Container(width:74,margin:const EdgeInsets.symmetric(horizontal:6),decoration:BoxDecoration(borderRadius:BorderRadius.circular(12),border:Border.all(color:selected==index?AppTheme.royalGold:Colors.white24,width:selected==index?3:1)),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Container(width:38,height:38,decoration:BoxDecoration(color:filters[index].color,shape:BoxShape.circle)),const SizedBox(height:5),Text(filters[index].name,style:TextStyle(color:selected==index?AppTheme.royalGold:Colors.white70,fontSize:10))])))),),
               const SizedBox(height:14),
-              Row(children:[Expanded(child:OutlinedButton(onPressed:()=>Navigator.pop(sheetContext),child:const Text('إلغاء'))),const SizedBox(width:12),Expanded(child:ElevatedButton(onPressed:(){Navigator.pop(sheetContext);_uploadStory(imageFile,false,filters[selected]['filter']);},style:ElevatedButton.styleFrom(backgroundColor:AppTheme.royalGold,foregroundColor:Colors.black),child:const Text('نشر')))]),
+              Row(children:[Expanded(child:OutlinedButton(onPressed:()=>Navigator.pop(sheetContext),child:const Text('إلغاء'))),const SizedBox(width:12),Expanded(child:ElevatedButton(onPressed:(){Navigator.pop(sheetContext);_uploadStory(imageFile,false,filters[selected].id);},style:ElevatedButton.styleFrom(backgroundColor:AppTheme.royalGold,foregroundColor:Colors.black),child:const Text('نشر')))]),
             ]),
           );
         },
@@ -443,7 +479,7 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
     );
   }
 
-  Future<void> _uploadStory(XFile file, bool isVideo, ColorFilter? filter) async {
+  Future<void> _uploadStory(XFile file, bool isVideo, String? filterId) async {
     try {
       if (!mounted) return;
 
@@ -480,11 +516,16 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
       }
 
       String? url;
+      String? storagePath;
       try {
         if (isVideo) {
-          url = await StorageService.uploadStoryVideo(file);
+          final result = await StorageService.uploadStoryVideoWithPath(file);
+          url = result['url'];
+          storagePath = result['path'];
         } else {
-          url = await StorageService.uploadStoryImage(file);
+          final result = await StorageService.uploadStoryImageWithPath(file);
+          url = result['url'];
+          storagePath = result['path'];
         }
       } catch (e) {
         debugPrint('خطأ في رفع الملف: $e');
@@ -496,11 +537,10 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
         return;
       }
 
-      // تحويل الفلتر إلى سلسلة JSON للحفظ
+      // حفظ معرّف الفلتر ليُطبَّق عند عرض القصة
       String? filterData;
-      if (filter != null) {
-        // سنحفظ نوع الفلتر فقط للتبسيط
-        filterData = 'applied';
+      if (filterId != null && filterId != 'none') {
+        filterData = filterId;
       }
 
       try {
@@ -510,6 +550,8 @@ class _PostsListTabViewState extends State<_PostsListTabView> with AutomaticKeep
           userPic: userData.profilePic,
           imageUrl: isVideo ? null : url,
           videoUrl: isVideo ? url : null,
+          imageStoragePath: isVideo ? null : storagePath,
+          videoStoragePath: isVideo ? storagePath : null,
           storyFilter: filterData,
         );
 
@@ -750,17 +792,23 @@ class _DiaryComposer extends StatelessWidget {
 
 class _ReelsSection extends StatelessWidget {
   final FirestoreService firestoreService;
+  final List<String> authorIds;
   final VoidCallback onCreateReel;
   final void Function(int initialIndex) onOpenReelsAt;
 
   const _ReelsSection({
     required this.firestoreService,
+    required this.authorIds,
     required this.onCreateReel,
     required this.onOpenReelsAt,
   });
 
   @override
   Widget build(BuildContext context) {
+    final safeAuthorIds = authorIds
+        .where((uid) =>
+            !BlockedUsersService.instance.blockedUids.contains(uid))
+        .toList();
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -787,7 +835,10 @@ class _ReelsSection extends StatelessWidget {
             child: StableStreamBuilder<List<ReelModel>>(
               stream: ContentVisibilityService.instance.filterStream(
                 BlockedUsersService.instance
-                    .filterReels(firestoreService.streamReels()),
+                  .filterReels(firestoreService.streamReelsFromAuthors(safeAuthorIds
+                      .where((uid) =>
+                          !BlockedUsersService.instance.blockedUids.contains(uid))
+                      .toList())),
                 authorIdOf: (r) => r.authorId,
               ),
               builder: (context, snapshot) {
@@ -831,17 +882,6 @@ class _ReelsSection extends StatelessWidget {
     );
   }
 
-  Widget _buildDefaultBackground() {
-    return const DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF3D2A12), Color(0xFF141414)],
-        ),
-      ),
-    );
-  }
 }
 
 /// بطاقة ريلز مجمّعة حسب الناشر — تعرض أحدث ريلز + عدد ريلزات الناشر
@@ -916,6 +956,7 @@ class _ReelCardWidget extends StatefulWidget {
 class _ReelCardWidgetState extends State<_ReelCardWidget> {
   VideoPlayerController? _videoController;
   bool _isVideoInitialized = false;
+  bool _videoFailed = false;
 
   @override
   void initState() {
@@ -937,6 +978,7 @@ class _ReelCardWidgetState extends State<_ReelCardWidget> {
       }
     } catch (e) {
       debugPrint('Error initializing video: $e');
+      if (mounted) setState(() => _videoFailed = true);
     }
   }
 
@@ -967,7 +1009,7 @@ class _ReelCardWidgetState extends State<_ReelCardWidget> {
                 imageUrl: widget.reel.thumbnailUrl!,
                 fit: BoxFit.cover,
                 placeholder: (context, url) => Container(
-                  decoration: BoxDecoration(
+                  decoration: const BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
@@ -1036,9 +1078,9 @@ class _ReelCardWidgetState extends State<_ReelCardWidget> {
                   border: Border.all(color: Colors.white, width: 1.5),
                 ),
                 child: ClipOval(
-                  child: widget.reel.authorPic != null && widget.reel.authorPic!.isNotEmpty
+                  child: widget.reel.authorPic.isNotEmpty
                       ? SmartCachedImage(
-                          imageUrl: widget.reel.authorPic!,
+                          imageUrl: widget.reel.authorPic,
                           fit: BoxFit.cover,
                           placeholder: (context, url) => Container(
                             color: Colors.grey,
@@ -1086,8 +1128,17 @@ class _ReelCardWidgetState extends State<_ReelCardWidget> {
         ),
       );
     }
+    if (_videoFailed) {
+      return Container(
+        color: const Color(0xFF242424),
+        child: const Center(
+          child: Icon(Icons.videocam_off_outlined,
+              color: Colors.white24, size: 34),
+        ),
+      );
+    }
     return Container(
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -1137,7 +1188,7 @@ class _CreateReelCard extends StatelessWidget {
                         imageUrl: profilePic,
                         fit: BoxFit.cover,
                         placeholder: (context, url) => Container(
-                          decoration: BoxDecoration(
+                          decoration: const BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
@@ -1146,7 +1197,7 @@ class _CreateReelCard extends StatelessWidget {
                           ),
                         ),
                         errorWidget: (context, url, error) => Container(
-                          decoration: BoxDecoration(
+                          decoration: const BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
@@ -1156,7 +1207,7 @@ class _CreateReelCard extends StatelessWidget {
                         ),
                       )
                     : Container(
-                        decoration: BoxDecoration(
+                        decoration: const BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
@@ -1204,10 +1255,12 @@ class _CreateReelCard extends StatelessWidget {
 
 class _StoriesSection extends StatefulWidget {
   final FirestoreService firestoreService;
+  final List<String> authorIds;
   final VoidCallback onAddStory;
 
   const _StoriesSection({
     required this.firestoreService,
+    required this.authorIds,
     required this.onAddStory,
   });
 
@@ -1220,6 +1273,22 @@ class _StoriesSectionState extends State<_StoriesSection> {
   Map<String, String?> _frames = {};
   String _framesKey = '';
   Future<Map<String, String?>>? _framesFuture;
+  String _currentUserPic = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCurrentUserPic();
+  }
+
+  Future<void> _loadCurrentUserPic() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    if (uid.isEmpty) return;
+    try {
+      final user = await widget.firestoreService.streamUserData(uid).first;
+      if (mounted) setState(() => _currentUserPic = user.profilePic);
+    } catch (_) {}
+  }
 
   Future<Map<String, String?>> _loadFrames(List<String> uids) async {
     try {
@@ -1239,13 +1308,21 @@ class _StoriesSectionState extends State<_StoriesSection> {
   @override
   Widget build(BuildContext context) {
     final firestoreService = widget.firestoreService;
+    final safeAuthorIds = widget.authorIds
+        .where((uid) =>
+            !BlockedUsersService.instance.blockedUids.contains(uid))
+        .toList();
     return Container(
       height: 110,
       margin: const EdgeInsets.symmetric(vertical: 8),
       child: StableStreamBuilder<List<StoryModel>>(
         stream: ContentVisibilityService.instance.filterStream(
           BlockedUsersService.instance
-              .filterStories(firestoreService.streamStories()),
+              .filterStories(firestoreService.streamStoriesFromAuthors(
+                  safeAuthorIds
+                      .where((uid) =>
+                          !BlockedUsersService.instance.blockedUids.contains(uid))
+                      .toList())),
           authorIdOf: (s) => s.userId,
         ),
         builder: (context, snapshot) {
@@ -1301,14 +1378,16 @@ class _StoriesSectionState extends State<_StoriesSection> {
             itemCount: groups.length + 1,
             itemBuilder: (context, index) {
               if (index == 0) {
-                return StoryCard(group: const [], isAddButton: true, onTap: widget.onAddStory);
+                return StoryCard(
+                    group: const [],
+                    isAddButton: true,
+                    userPic: _currentUserPic,
+                    onTap: widget.onAddStory);
               }
               final group = groups[index - 1];
 
-              int flatStartIndex = 0;
-              for (int i = 0; i < index - 1; i++) {
-                flatStartIndex += groups[i].length;
-              }
+              // الفهرس المسطح لأول قصة في المجموعة داخل القائمة الأصلية
+              final flatStartIndex = stories.indexOf(group.first);
 
               return StoryCard(
                 group: group,

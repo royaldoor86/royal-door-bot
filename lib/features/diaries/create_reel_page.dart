@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -13,7 +12,6 @@ import '../../models/privacy_model.dart';
 import '../../models/reel_model.dart';
 import '../../services/firestore_service.dart';
 import '../../services/storage_service.dart';
-import '../../widgets/privacy_selector.dart';
 import '../../widgets/social_autocomplete_field.dart';
 
 class CreateReelPage extends StatefulWidget {
@@ -33,7 +31,8 @@ class _CreateReelPageState extends State<CreateReelPage> {
   bool _isPublishing = false;
   double _uploadProgress = 0;
   String? _errorMessage;
-  PrivacyLevel _privacy = PrivacyLevel.public;
+  // الرؤية تُدار على مستوى الشبكة — لا يوجد مستوى خصوصية لكل ريلز
+  final PrivacyLevel _privacy = PrivacyLevel.public;
   bool _isMuted = false;
 
   @override
@@ -189,6 +188,7 @@ class _CreateReelPageState extends State<CreateReelPage> {
 
       // إنشاء ورفع الصورة المصغرة من الفيديو
       String? thumbnailUrl;
+      String? thumbnailStoragePath;
       if (!kIsWeb) {
         try {
           final videoFile = File(_selectedVideo!.path);
@@ -196,8 +196,11 @@ class _CreateReelPageState extends State<CreateReelPage> {
             videoFile.path,
             quality: 75,
           );
-          if (thumbnailFile != null && await thumbnailFile.exists()) {
-            thumbnailUrl = await StorageService.uploadReelThumbnail(thumbnailFile);
+          if (await thumbnailFile.exists()) {
+            final thumb =
+                await StorageService.uploadReelThumbnailWithPath(thumbnailFile);
+            thumbnailUrl = thumb['url'];
+            thumbnailStoragePath = thumb['path'];
           }
         } catch (e) {
           debugPrint('تعذر إنشاء الصورة المصغرة: $e');
@@ -211,6 +214,7 @@ class _CreateReelPageState extends State<CreateReelPage> {
         authorPic: authorPic,
         videoUrl: reelUrl,
         thumbnailUrl: thumbnailUrl,
+        thumbnailStoragePath: thumbnailStoragePath,
         storagePath: reelPath,
         caption: _captionController.text.trim(),
         createdAt: DateTime.now(),
@@ -535,9 +539,9 @@ class _CreateReelPageState extends State<CreateReelPage> {
                 ],
               ),
 
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
 
-              // Privacy Level Selector
+              // ملاحظة الرؤية
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
@@ -545,17 +549,14 @@ class _CreateReelPageState extends State<CreateReelPage> {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: Colors.white10),
                 ),
-                child: Row(
+                child: const Row(
                   children: [
-                    const Icon(Icons.privacy_tip_outlined, color: AppTheme.royalGold),
-                    const SizedBox(width: 12),
-                    const Text('خصوصية المشاهدة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                    const Spacer(),
-                    SizedBox(
-                      width: 140,
-                      child: PrivacyDropdown(
-                        selectedPrivacy: _privacy,
-                        onPrivacyChanged: (value) => setState(() => _privacy = value),
+                    Icon(Icons.public, color: AppTheme.royalGold, size: 20),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'مرئي لأصدقائك ومتابعيك',
+                        style: TextStyle(color: Colors.white70, fontSize: 13),
                       ),
                     ),
                   ],

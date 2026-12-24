@@ -13,6 +13,9 @@ import 'services/fcm_service.dart';
 import 'services/notifications_service.dart';
 import 'services/notification_router_service.dart';
 import 'services/daily_login_service.dart';
+import 'services/session_tracking_service.dart';
+import 'services/room_navigation_service.dart';
+import 'services/user_settings_service.dart';
 import 'widgets/daily_reward_popup.dart';
 import 'widgets/id_change_request_dialog.dart';
 import 'features/games/royal_xo/royal_xo_invite_dialog.dart';
@@ -41,6 +44,7 @@ import 'services/task_tracking_service.dart';
 import 'services/effects/effects_preload_service.dart';
 import 'services/vip_expiry_service.dart';
 import 'services/family_service.dart';
+import 'services/ad_manager.dart';
 // import 'widgets/banned_user_wrapper.dart'; // File not found
 
 import 'package:firebase_database/firebase_database.dart';
@@ -152,6 +156,7 @@ class MyApp extends StatefulWidget {
     Locale? newLocale,
     bool? useRoyalTheme,
     bool? useLargeFont,
+    double? fontSize,
     ThemeMode? themeMode,
     String? theme,
   }) {
@@ -159,6 +164,7 @@ class MyApp extends StatefulWidget {
           newLocale: newLocale,
           useRoyalTheme: useRoyalTheme,
           useLargeFont: useLargeFont,
+          fontSize: fontSize,
           themeMode: themeMode,
           theme: theme,
         );
@@ -172,6 +178,7 @@ class _MyAppState extends State<MyApp> {
   Locale _locale = const Locale('ar');
   bool _useRoyalTheme = false;
   bool _useLargeFont = false;
+  double _fontSize = 16.0;
   ThemeMode _themeMode = ThemeMode.dark;
   String _theme = 'royal';
 
@@ -179,12 +186,19 @@ class _MyAppState extends State<MyApp> {
       {Locale? newLocale,
       bool? useRoyalTheme,
       bool? useLargeFont,
+      double? fontSize,
       ThemeMode? themeMode,
       String? theme}) {
     setState(() {
       if (newLocale != null) _locale = newLocale;
       if (useRoyalTheme != null) _useRoyalTheme = useRoyalTheme;
-      if (useLargeFont != null) _useLargeFont = useLargeFont;
+      if (fontSize != null) {
+        _fontSize = fontSize.clamp(12.0, 24.0);
+        _useLargeFont = _fontSize > 16.0;
+      } else if (useLargeFont != null) {
+        _useLargeFont = useLargeFont;
+        _fontSize = useLargeFont ? 18.0 : 16.0;
+      }
       if (themeMode != null) _themeMode = themeMode;
       if (theme != null) _theme = theme;
     });
@@ -233,6 +247,16 @@ class _MyAppState extends State<MyApp> {
         },
       ).catchError((Object _) {}));
 
+      // عرض إعلان فتح التطبيق (App Open) بعد استقرار الواجهة
+      unawaited(Future<void>.delayed(
+        const Duration(seconds: 4),
+        () async {
+          await AdManager().init();
+          if (!mounted) return;
+          AdManager().showAppOpenAdIfAvailable();
+        },
+      ).catchError((Object _) {}));
+
       try {
         await RewardsService().cleanupExpiredRewards();
       } catch (e) {
@@ -241,6 +265,9 @@ class _MyAppState extends State<MyApp> {
 
       final currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser != null) {
+        // تحميل كاش إعدادات الصوت/الإشعارات فوراً ليفحصها مشغّل الصوت وFCM
+        unawaited(UserSettingsService.refreshCachedFlags()
+            .catchError((Object _) {}));
         try {
           // التحقق من انتهاء اشتراك VIP
           await VIPExpiryService.scheduleExpiryCheck();
@@ -263,12 +290,16 @@ class _MyAppState extends State<MyApp> {
             final darkMode = data['darkMode'] ?? true;
             final fontSize = (data['fontSize'] ?? 16.0).toDouble();
             final theme = data['theme'] ?? 'royal';
+            final language = data['language']?.toString();
 
             _updateConfigInternal(
               themeMode: darkMode ? ThemeMode.dark : ThemeMode.light,
-              useLargeFont: fontSize > 16.0,
+              fontSize: fontSize,
               useRoyalTheme: theme == 'royal',
               theme: theme,
+              newLocale: language == 'en'
+                  ? const Locale('en')
+                  : const Locale('ar'),
             );
           }
 
@@ -309,7 +340,7 @@ class _MyAppState extends State<MyApp> {
           GlobalCupertinoLocalizations.delegate,
         ],
         supportedLocales: const [Locale('ar'), Locale('en')],
-        themeMode: _locale.languageCode == 'ar' ? ThemeMode.dark : _themeMode,
+        themeMode: _themeMode,
         theme: AppTheme.themeData(
             isRoyal: _useRoyalTheme, mode: ThemeMode.light, theme: _theme),
         darkTheme: AppTheme.themeData(
@@ -336,7 +367,8 @@ class _MyAppState extends State<MyApp> {
           final originalPadding = MediaQuery.of(context).padding;
           return MediaQuery(
             data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(_useLargeFont ? 1.12 : 1.0),
+              textScaler: TextScaler.linear(
+                  (_fontSize / 16.0).clamp(0.85, 1.25)),
               padding: EdgeInsets.only(
                 top: originalPadding.top,
                 bottom: originalPadding.bottom,
@@ -476,6 +508,7 @@ class MainNavigation extends StatefulWidget {
 class _MainNavigationState extends State<MainNavigation> {
   int _selectedIndex = 0;
   StreamSubscription? _idRequestSub;
+  StreamSubscription? _sessionSub;
   final Map<int, Widget> _pageCache = {};
 
   Widget _buildLazyPage(int index) {
@@ -517,8 +550,76 @@ class _MainNavigationState extends State<MainNavigation> {
             RoyalXoInviteDialog.show(context, data['data'] ?? {}, doc.id);
             doc.reference.update({'read': true});
           }
+        } else if (data['type'] == 'room_invite' ||
+            data['type'] == 'voice_room') {
+          // الدخول التلقائي للغرف الصوتية عند تفعيل الإعداد
+          unawaited(_maybeAutoJoinRoom(data).then((joined) {
+            if (joined && mounted) {
+              doc.reference.update({'read': true});
+            }
+          }).catchError((Object _) {}));
         }
       }
+    });
+  }
+
+  /// دخول تلقائي للغرفة عند وصول دعوة، إذا كان المستخدم مفعّلاً
+  /// إعداد "الدخول التلقائي" (autoJoinEnabled) في إعدادات الغرف الصوتية.
+  Future<bool> _maybeAutoJoinRoom(Map<String, dynamic> data) async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null || !mounted) return false;
+
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      if (userDoc.data()?['autoJoinEnabled'] != true) return false;
+
+      final nested = data['data'];
+      final roomId = (data['roomId'] ??
+              data['targetId'] ??
+              (nested is Map ? nested['roomId'] : null))
+          ?.toString();
+      if (roomId == null || roomId.isEmpty) return false;
+
+      final roomDoc = await FirebaseFirestore.instance
+          .collection('rooms')
+          .doc(roomId)
+          .get();
+      if (!roomDoc.exists || !mounted) return false;
+
+      final room = <String, dynamic>{...roomDoc.data()!, 'id': roomDoc.id};
+      await RoomNavigationService.joinRoom(context, room);
+      return true;
+    } catch (e) {
+      debugPrint('Auto-join room failed: $e');
+      return false;
+    }
+  }
+
+  /// مراقبة جلسة هذا الجهاز: إذا أُلغيت من صفحة إدارة الجلسات
+  /// (isActive=false أو حُذفت الوثيقة) يتم تسجيل الخروج فوراً.
+  void _watchCurrentSession() {
+    final user = FirebaseAuth.instance.currentUser;
+    final sessionId = SessionTrackingService().currentSessionId;
+    if (user == null || sessionId == null) return;
+
+    _sessionSub?.cancel();
+    _sessionSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .collection('sessions')
+        .doc(sessionId)
+        .snapshots()
+        .listen((doc) {
+      if (!mounted) return;
+      final revoked = !doc.exists || doc.data()?['isActive'] == false;
+      if (!revoked) return;
+      _sessionSub?.cancel();
+      _sessionSub = null;
+      FirebaseAuth.instance.signOut();
+      Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
     });
   }
 
@@ -567,11 +668,29 @@ class _MainNavigationState extends State<MainNavigation> {
     ).catchError((Object _) {}));
     _checkDailyReward();
     _listenForIdRequests();
+    // تسجيل/تحديث جلسة هذا الجهاز (يُنشئ الوثيقة مرة واحدة لكل جهاز)
+    unawaited(SessionTrackingService()
+        .initialize()
+        .then((_) => _watchCurrentSession())
+        .catchError((Object _) {}));
+    // تسخين الصفحات الثقيلة (محادثات + يوميات) في الخلفية بعد الإقلاع
+    // حتى تفتح فوراً عند أول تنقل — IndexedStack يُبقيها حيّة بعد بنائها
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future<void>.delayed(const Duration(milliseconds: 1500), () {
+        if (!mounted) return;
+        setState(() => _buildLazyPage(2)); // المحادثات
+      });
+      Future<void>.delayed(const Duration(milliseconds: 3000), () {
+        if (!mounted) return;
+        setState(() => _buildLazyPage(4)); // اليوميات
+      });
+    });
   }
 
   @override
   void dispose() {
     _idRequestSub?.cancel();
+    _sessionSub?.cancel();
     super.dispose();
   }
 

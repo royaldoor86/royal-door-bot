@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../app_theme.dart';
+import '../main.dart';
 import '../services/content_visibility_service.dart';
 import 'notification_settings_page.dart';
 import 'privacy_settings_page.dart';
@@ -148,6 +149,19 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
         ..._voiceRoomSettings,
       });
       ContentVisibilityService.instance.invalidate();
+
+      // تطبيق إعدادات المظهر فوراً مثل صفحة المظهر المستقلة
+      if (mounted) {
+        MyApp.updateConfig(
+          context,
+          themeMode: (_appearanceSettings['darkMode'] ?? true)
+              ? ThemeMode.dark
+              : ThemeMode.light,
+          fontSize:
+              (_appearanceSettings['fontSize'] as num?)?.toDouble() ?? 16.0,
+          theme: _appearanceSettings['theme']?.toString() ?? 'royal',
+        );
+      }
 
       if (mounted) {
         HapticFeedback.heavyImpact();
@@ -387,32 +401,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
               setState(() => _privacySettings['profileVisibilityPublic'] = val);
             },
           ),
-          _buildSwitchCard(
-            icon: Icons.message,
-            title: 'السماح بالرسائل من الجميع',
-            value: _privacySettings['allowMessagesFromEveryone'] ?? true,
-            onChanged: (val) {
-              setState(
-                  () => _privacySettings['allowMessagesFromEveryone'] = val);
-            },
-          ),
-          _buildSwitchCard(
-            icon: Icons.group,
-            title: 'السماح بالرسائل من الأصدقاء فقط',
-            value: _privacySettings['allowMessagesFromFriendsOnly'] ?? false,
-            onChanged: (val) {
-              setState(
-                  () => _privacySettings['allowMessagesFromFriendsOnly'] = val);
-            },
-          ),
-          _buildSwitchCard(
-            icon: Icons.block,
-            title: 'منع الرسائل من الجميع',
-            value: _privacySettings['allowMessagesFromNoOne'] ?? false,
-            onChanged: (val) {
-              setState(() => _privacySettings['allowMessagesFromNoOne'] = val);
-            },
-          ),
+          // صلاحية الرسائل خيار واحد من ثلاثة (مثل صفحة الخصوصية)
+          _buildMessagePermissionCard(),
           _buildSwitchCard(
             icon: Icons.visibility,
             title: 'إظهار الحالة النشطة',
@@ -602,40 +592,130 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
     );
   }
 
-  Widget _buildStatisticsTab() {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.all(20),
-        child: UsageStatisticsPage(),
+  /// بطاقة اختيار وحيدة لصلاحية استلام الرسائل — لا يمكن تفعيل أكثر من خيار
+  Widget _buildMessagePermissionCard() {
+    final everyone = _privacySettings['allowMessagesFromEveryone'] ?? true;
+    final friendsOnly =
+        _privacySettings['allowMessagesFromFriendsOnly'] ?? false;
+    final noOne = _privacySettings['allowMessagesFromNoOne'] ?? false;
+
+    void select(String key) {
+      setState(() {
+        _privacySettings['allowMessagesFromEveryone'] = key == 'everyone';
+        _privacySettings['allowMessagesFromFriendsOnly'] =
+            key == 'friendsOnly';
+        _privacySettings['allowMessagesFromNoOne'] = key == 'noOne';
+      });
+    }
+
+    Widget option(String key, String label, IconData icon, bool selected) {
+      return InkWell(
+        onTap: () => select(key),
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+          child: Row(
+            children: [
+              Icon(icon,
+                  size: 18,
+                  color: selected ? AppTheme.royalGold : Colors.white38),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? Colors.white : Colors.white70,
+                    fontSize: 14,
+                    fontWeight:
+                        selected ? FontWeight.bold : FontWeight.normal,
+                  ),
+                ),
+              ),
+              Icon(
+                selected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+                size: 18,
+                color: selected ? AppTheme.royalGold : Colors.white24,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.message, color: AppTheme.royalGold, size: 22),
+              SizedBox(width: 15),
+              Expanded(
+                child: Text(
+                  'من يمكنه مراسلتك',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          option('everyone', 'الجميع', Icons.public, everyone),
+          option('friendsOnly', 'الأصدقاء فقط', Icons.group, friendsOnly),
+          option('noOne', 'لا أحد', Icons.block, noOne),
+        ],
       ),
     );
+  }
+
+  /// تبويب يفتح صفحة كاملة بدل تضمينها (تجنب تداخل Scaffolds)
+  Widget _buildPageLauncherTab(String label, Widget page) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: ElevatedButton.icon(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => page),
+          ),
+          icon: const Icon(Icons.open_in_new),
+          label: Text('فتح $label'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppTheme.royalGold,
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatisticsTab() {
+    return _buildPageLauncherTab(
+        'إحصائيات الاستخدام', const UsageStatisticsPage());
   }
 
   Widget _buildTwoFactorAuthTab() {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.all(20),
-        child: TwoFactorAuthPage(),
-      ),
-    );
+    return _buildPageLauncherTab('التحقق بخطوتين', const TwoFactorAuthPage());
   }
 
   Widget _buildSessionsTab() {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.all(20),
-        child: SessionManagementPage(),
-      ),
-    );
+    return _buildPageLauncherTab('إدارة الجلسات', const SessionManagementPage());
   }
 
   Widget _buildSocialAccountsTab() {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.all(20),
-        child: SocialAccountsPage(),
-      ),
-    );
+    return _buildPageLauncherTab('الحسابات الاجتماعية', const SocialAccountsPage());
   }
 
   Widget _buildSectionHeader(String title) {

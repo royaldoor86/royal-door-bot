@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../../theme/design_tokens.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 

@@ -64,6 +64,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
 
   Future<void> _loadBlockState() async {
     try {
+      await BlockedUsersService.instance.ensureLoaded();
       final currentDoc = await FirebaseFirestore.instance
           .collection('users')
           .doc(_currentUserId)
@@ -144,7 +145,9 @@ class _UserProfilePageState extends State<UserProfilePage> {
   Widget build(BuildContext context) {
     final isOwnProfile = widget.userId == _currentUserId;
     // لملفات الآخرين: الملف العام عبر Cloud Function (قراءة users مقيّدة بالمالك/الأدمن)
-    return StableStreamBuilder<UserModel?>(
+    return AnimatedBuilder(
+      animation: BlockedUsersService.instance,
+      builder: (context, _) => StableStreamBuilder<UserModel?>(
       stream: isOwnProfile
           ? _firestoreService.streamUserData(widget.userId)
           : Stream.fromFuture(
@@ -184,11 +187,14 @@ class _UserProfilePageState extends State<UserProfilePage> {
         final isFriend = user.followers.contains(_currentUserId) &&
             user.following.contains(_currentUserId);
         final isBlocked = _isBlockedByCurrentUser ||
+          BlockedUsersService.instance.isBlockedByMe(user.uid) ||
             user.blockedUsers.contains(_currentUserId);
         if (widget.userId != _currentUserId && isBlocked) {
           return _buildRestrictedView('لا يمكنك عرض هذا الملف');
         }
-        if (widget.userId != _currentUserId && user.isPrivate && !isFriend) {
+        if (widget.userId != _currentUserId &&
+            (user.isPrivate || !user.profileVisibilityPublic) &&
+            !isFriend) {
           return _buildRestrictedView('هذا الحساب خاص ولا يمكن عرض ملفه إلا للأصدقاء');
         }
 
@@ -348,7 +354,9 @@ class _UserProfilePageState extends State<UserProfilePage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IDAnimatedText(
-                            idValue: user.royalId ?? '---',
+                            idValue: user.royalId.isEmpty
+                                ? '---'
+                                : user.royalId,
                             style: const TextStyle(
                                 color: AppTheme.royalGold,
                                 fontSize: 16,
@@ -500,6 +508,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
         }
         return content;
       },
+      ),
     );
   }
 

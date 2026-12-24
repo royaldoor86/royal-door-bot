@@ -44,7 +44,7 @@ import 'sub_pages/admin_voice_items_page.dart';
 import 'sub_pages/admin_privileges_page.dart';
 import 'sub_pages/admin_profile_gifs_page.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
-import 'package:royaldoor/widgets/admin_grid.dart';
+
 
 class RoyalAdminPanelPage extends StatefulWidget {
   const RoyalAdminPanelPage({super.key});
@@ -436,8 +436,6 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
   }
 
   Widget _buildSystemOverview() {
-    return _buildSystemOverviewSafe();
-    /*
     final now = DateTime.now();
     final startOfToday = DateTime(now.year, now.month, now.day);
     final newUsersCutoff = now.subtract(const Duration(days: 7));
@@ -626,60 +624,8 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
           );
         },
       );
-    */
-  }
-
-  Widget _buildSystemOverviewSafe() {
-    final now = DateTime.now();
-    final startOfToday = DateTime(now.year, now.month, now.day);
-    final newUsersCutoff = now.subtract(const Duration(days: 7));
-
-    return SliverToBoxAdapter(
-      child: StableStreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance.collection('users').snapshots(),
-        builder: (context, userSnap) {
-          final users = userSnap.data?.docs ?? [];
-          final dailyActive = users
-              .where((doc) => _isActiveToday(
-                  doc.data() as Map<String, dynamic>, startOfToday))
-              .length;
-          final newUsers = users
-              .where((doc) => _isNewUser(
-                  doc.data() as Map<String, dynamic>, newUsersCutoff, now))
-              .length;
-
-          return StableStreamBuilder<int>(
-            stream: _presenceService.getOnlineUsersCount(),
-            builder: (context, onlineSnap) {
-              final onlineCount = onlineSnap.data ?? 0;
-
-              return Container(
-                height: 130,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    _overviewCard('المتصلون الآن', '$onlineCount', Icons.bolt,
-                        Colors.greenAccent,
-                        onTap: _showOnlineUsersDialog),
-                    _overviewCard('نشط اليوم (DAU)', '$dailyActive',
-                        Icons.trending_up, Colors.blueAccent,
-                        onTap: _showActiveTodayDialog),
-                    _overviewCard('مستخدمون جدد', '$newUsers', Icons.person_add,
-                        Colors.cyanAccent,
-                        onTap: _showNewUsersDialog),
-                    _overviewCard('إجمالي المستخدمين', '${users.length}',
-                        Icons.group, Colors.white70,
-                        onTap: _showTotalUsersDialog),
-                  ],
-                ),
-              );
-            },
-          );
-        },
-      ),
-    );
+    }
+  ));
   }
 
   Widget _overviewCard(String label, String val, IconData icon, Color color,
@@ -768,7 +714,7 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
             .get();
 
         for (final doc in snapshot.docs) {
-          usersData[doc.id] = doc.data() as Map<String, dynamic>;
+          usersData[doc.id] = doc.data();
         }
       }
 
@@ -1401,7 +1347,6 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
     );
   }
 
-  /*
   void _showOnMicDialog() {
     _showStreamDialog(
       title: 'المستخدمون على المايك',
@@ -1458,111 +1403,6 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
                   'آيدي الغرفة: $roomId • المشاركون: $participants',
                   style: const TextStyle(color: Colors.white70),
                 ),
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
-  */
-
-  void _showOnMicDialogLegacy() {
-    _showStreamDialog(
-      title: 'المستخدمون على المايك',
-      stream: FirebaseFirestore.instance
-          .collection('rooms')
-          .where('isClosed', isEqualTo: false)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return const SizedBox(
-            height: 120,
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
-
-        final activeRooms = snapshot.data!.docs.where((doc) {
-          final data = doc.data() as Map<String, dynamic>;
-          final mics = data['activeMics'];
-          if (mics is List) {
-            return mics.isNotEmpty;
-          }
-          if (mics is Map) {
-            return mics.isNotEmpty;
-          }
-          return false;
-        }).toList();
-
-        if (activeRooms.isEmpty) {
-          return const SizedBox(
-            height: 120,
-            child: Center(
-              child: Text('لا يوجد مستخدمون على المايك حالياً',
-                  style: TextStyle(color: Colors.white70)),
-            ),
-          );
-        }
-
-        return SizedBox(
-          height: 300,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final columns = constraints.maxWidth > 460 ? 3 : 2;
-              return GridView.builder(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  crossAxisSpacing: 8,
-                  mainAxisSpacing: 8,
-                  childAspectRatio: 0.9,
-                ),
-                itemCount: activeRooms.length,
-                itemBuilder: (context, index) {
-                  final data =
-                      activeRooms[index].data() as Map<String, dynamic>;
-                  final roomTitle = data['title'] ?? 'غرفة صوتية';
-                  final mics = data['activeMics'];
-                  final micCount = mics is List
-                      ? mics.length
-                      : mics is Map
-                          ? mics.length
-                          : 0;
-
-                  return Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.04),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white10),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const CircleAvatar(
-                          radius: 20,
-                          backgroundColor: Colors.white12,
-                          child: Icon(Icons.mic_none,
-                              color: Colors.white54, size: 20),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          roomTitle.toString(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          'على المايك: $micCount',
-                          style: const TextStyle(
-                              color: Colors.white70, fontSize: 10),
-                        ),
-                      ],
-                    ),
-                  );
-                },
               );
             },
           ),
@@ -1755,7 +1595,6 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
                       bannedUsers[index].data() as Map<String, dynamic>;
                   final name = data['name'] ?? 'مستخدم';
                   final royalId = data['royalId'] ?? bannedUsers[index].id;
-                  final email = data['email'] ?? 'غير متوفر';
                   final createdAt = data['createdAt'];
                   final createdText = createdAt is Timestamp
                       ? DateFormat('yyyy-MM-dd').format(createdAt.toDate())
@@ -2054,12 +1893,4 @@ class _RoyalAdminPanelPageState extends State<RoyalAdminPanelPage> {
         !createdDate.isAfter(currentTime);
   }
 
-  double _parseDouble(dynamic value) {
-    if (value == null) return 0.0;
-    if (value is num) return value.toDouble();
-    if (value is String) {
-      return double.tryParse(value.replaceAll('%', '')) ?? 0.0;
-    }
-    return 0.0;
-  }
 }

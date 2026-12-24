@@ -1,8 +1,9 @@
-import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../../../services/storage_service.dart';
 import '../../../services/firestore_service.dart';
 import 'room_level_details_page.dart';
@@ -215,6 +216,8 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
         children: [
           _buildIdentityCard(),
           const SizedBox(height: 15),
+          _buildRoomCustomIdSection(),
+          const SizedBox(height: 15),
           _buildEditableSection(
             label: "اسم الغرفة",
             controller: _nameController,
@@ -323,12 +326,15 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
               style: TextStyle(color: Colors.white38)));
     }
 
+    Query<Map<String, dynamic>> query = _db
+        .collection('posts')
+        .where('authorId', isEqualTo: widget.ownerId);
+    // الزائر لا يرى إلا العامة — بدون الفلتر تفشل القواعد على المنشورات غير العامة
+    if (_auth.currentUser?.uid != widget.ownerId) {
+      query = query.where('privacy', isEqualTo: 'public');
+    }
     return StableStreamBuilder<QuerySnapshot>(
-      stream: _db
-          .collection('posts')
-          .where('authorId', isEqualTo: widget.ownerId)
-          .orderBy('createdAt', descending: true)
-          .snapshots(),
+      stream: query.orderBy('createdAt', descending: true).snapshots(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
@@ -520,7 +526,7 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
                               borderRadius: BorderRadius.circular(12),
                               image: DecorationImage(
                                   image: roomImageUrl.isNotEmpty
-                                      ? NetworkImage(roomImageUrl)
+                                      ? CachedNetworkImageProvider(roomImageUrl)
                                       : const AssetImage(
                                               'assets/images/room_global.jpg')
                                           as ImageProvider,
@@ -1005,13 +1011,418 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
     );
   }
 
+  // ---------- معرف الغرفة المخصص (من متجر "ايديات الغرف") ----------
+
+  Widget _buildRoomCustomIdSection() {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return const SizedBox.shrink();
+
+    return StableStreamBuilder<DocumentSnapshot>(
+      stream: _db.collection('rooms').doc(widget.roomId).snapshots(),
+      builder: (context, snapshot) {
+        final data =
+            snapshot.data?.data() as Map<String, dynamic>? ?? {};
+        final ownerId =
+            (data['ownerId'] ?? widget.ownerId ?? '').toString();
+        final admins =
+            List<String>.from(data['admins'] ?? <String>[]);
+        final moderators =
+            List<String>.from(data['moderators'] ?? <String>[]);
+        final isManager = ownerId == uid ||
+            admins.contains(uid) ||
+            moderators.contains(uid) ||
+            widget.ownerId == uid;
+
+        // القسم يظهر للمدراء فقط — غير المدير لا يملك صلاحية التعيين
+        if (!isManager) return const SizedBox.shrink();
+
+        final customId =
+            (data['roomDisplayId'] ?? '').toString().trim();
+        final hasCustom = customId.isNotEmpty;
+        final shortId = (data['shortId'] ?? '').toString().trim();
+        final royalId = (data['royalId'] ?? '').toString().trim();
+        final defaultId = shortId.isNotEmpty
+            ? shortId
+            : royalId.isNotEmpty
+                ? royalId
+                : (widget.roomId.length > 8
+                    ? widget.roomId.substring(0, 8)
+                    : widget.roomId);
+
+        return Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            color: const Color(0xFF11212D),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(
+                color: const Color(0xFFD4AF37).withValues(alpha: 0.25)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.meeting_room_rounded,
+                      color: Color(0xFFD4AF37), size: 20),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text('معرف الغرفة',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                hasCustom
+                    ? 'المعرف الحالي: $customId'
+                    : 'لا يوجد معرف مخصص — المعرف الافتراضي: $defaultId',
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => _showRoomIdPicker(hasCustom),
+                      icon: const Icon(Icons.sell_outlined,
+                          color: Colors.black, size: 18),
+                      label: Text(
+                          hasCustom ? 'تغيير المعرف' : 'اختيار معرف من مشترياتي',
+                          style: const TextStyle(
+                              color: Colors.black,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFD4AF37),
+                        padding:
+                            const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                  if (hasCustom) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _releaseRoomCustomId(),
+                        icon: const Icon(Icons.link_off,
+                            color: Colors.redAccent, size: 18),
+                        label: const Text('إزالة',
+                            style: TextStyle(
+                                color: Colors.redAccent,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12)),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(
+                              color: Colors.redAccent),
+                          padding:
+                              const EdgeInsets.symmetric(vertical: 10),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showRoomIdPicker(bool hasCustom) async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF0A1F1C),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('معرفاتي المشتراة',
+                      style: TextStyle(
+                          color: Color(0xFFD4AF37),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16)),
+                  const SizedBox(height: 6),
+                  const Text(
+                      'اختر معرفاً لتعيينه على هذه الغرفة — سيظهر في بطاقات الغرف بدل المعرف الافتراضي',
+                      style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: StableStreamBuilder<QuerySnapshot>(
+                      stream: _db
+                          .collection('room_ids')
+                          .where('ownerUid', isEqualTo: uid)
+                          .snapshots(),
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return const Padding(
+                            padding: EdgeInsets.all(30),
+                            child: Center(
+                                child: CircularProgressIndicator(
+                                    color: Colors.amber)),
+                          );
+                        }
+                        if (snapshot.hasError) {
+                          return Padding(
+                            padding: const EdgeInsets.all(30),
+                            child: Center(
+                              child: Text(
+                                  'تعذر تحميل المعرفات: ${snapshot.error}',
+                                  style: const TextStyle(
+                                      color: Colors.redAccent,
+                                      fontSize: 12),
+                                  textAlign: TextAlign.center),
+                            ),
+                          );
+                        }
+                        // فلترة وترتيب محلياً — يتجنب الحاجة لفهرس مركّب
+                        final docs = (snapshot.data?.docs ?? [])
+                            .where((d) {
+                          final data = d.data() as Map<String, dynamic>;
+                          final status =
+                              (data['status'] ?? 'owned').toString();
+                          return data['isSold'] == true &&
+                              (status == 'owned' || status == 'applied');
+                        }).toList()
+                          ..sort((a, b) {
+                            final at = (a.data()
+                                    as Map<String, dynamic>)['soldAt']
+                                as Timestamp?;
+                            final bt = (b.data()
+                                    as Map<String, dynamic>)['soldAt']
+                                as Timestamp?;
+                            return (bt?.millisecondsSinceEpoch ?? 0)
+                                .compareTo(at?.millisecondsSinceEpoch ?? 0);
+                          });
+                        if (docs.isEmpty) {
+                          return const Padding(
+                            padding: EdgeInsets.all(30),
+                            child: Center(
+                              child: Text(
+                                  'لا تملك معرفات غرف بعد — اشترِ واحداً من المتجر ← تبويب "ايديات الغرف"',
+                                  style: TextStyle(
+                                      color: Colors.white38,
+                                      fontSize: 13),
+                                  textAlign: TextAlign.center),
+                            ),
+                          );
+                        }
+                        return ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: docs.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (context, index) {
+                            final d = docs[index];
+                            final data =
+                                d.data() as Map<String, dynamic>;
+                            final value =
+                                (data['value'] ?? '---').toString();
+                            final status =
+                                (data['status'] ?? 'owned').toString();
+                            final appliedTo =
+                                (data['appliedRoomId'] ?? '').toString();
+                            final isThisRoom =
+                                status == 'applied' &&
+                                    appliedTo == widget.roomId;
+                            final isAppliedElsewhere =
+                                status == 'applied' && !isThisRoom;
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: Colors.white
+                                    .withValues(alpha: 0.05),
+                                borderRadius:
+                                    BorderRadius.circular(12),
+                                border: Border.all(
+                                    color: isThisRoom
+                                        ? Colors.greenAccent
+                                        : Colors.white12),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.sell_outlined,
+                                      color: Colors.amber, size: 20),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(value,
+                                            style: const TextStyle(
+                                                color: Colors.white,
+                                                fontWeight:
+                                                    FontWeight.bold)),
+                                        Text(
+                                          isThisRoom
+                                              ? 'مسند لهذه الغرفة'
+                                              : isAppliedElsewhere
+                                                  ? 'مسند لغرفة أخرى'
+                                                  : 'متاح للتعيين',
+                                          style: TextStyle(
+                                              color: isThisRoom
+                                                  ? Colors.greenAccent
+                                                  : Colors.white38,
+                                              fontSize: 11),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (isThisRoom)
+                                    const Icon(Icons.check_circle,
+                                        color: Colors.greenAccent,
+                                        size: 20)
+                                  else if (isAppliedElsewhere)
+                                    const Icon(Icons.lock_outline,
+                                        color: Colors.white38,
+                                        size: 20)
+                                  else
+                                    TextButton(
+                                      onPressed: () =>
+                                          _applyRoomCustomId(d.id),
+                                      child: const Text('تعيين',
+                                          style: TextStyle(
+                                              color:
+                                                  Color(0xFFD4AF37))),
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                  if (hasCustom) ...[
+                    const SizedBox(height: 10),
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _releaseRoomCustomId();
+                        },
+                        icon: const Icon(Icons.link_off,
+                            color: Colors.redAccent, size: 16),
+                        label: const Text('إزالة المعرف المخصص الحالي',
+                            style: TextStyle(
+                                color: Colors.redAccent, fontSize: 12)),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _applyRoomCustomId(String roomIdDocId) async {
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('applyRoomId')
+          .call({
+        'roomIdDocId': roomIdDocId,
+        'targetRoomId': widget.roomId,
+      });
+      if (mounted) {
+        Navigator.pop(context); // إغلاق النافذة السفلية
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('تم تعيين معرف الغرفة ✅ — سيظهر في البطاقات'),
+            backgroundColor: Colors.green));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('فشل التعيين: $e'),
+            backgroundColor: Colors.red));
+      }
+    }
+  }
+
+  Future<void> _releaseRoomCustomId() async {
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('releaseRoomId')
+          .call({'targetRoomId': widget.roomId});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('تمت إزالة المعرف المخصص ✅'),
+            backgroundColor: Colors.green));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('فشل الإزالة: $e'),
+            backgroundColor: Colors.red));
+      }
+    }
+  }
+
   Future<void> _changeRoomImage() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+
+    // فقط مالك الغرفة أو مشرفوها (أو الأدمن) يستطيعون تغيير صورة البطاقة —
+    // نفس صلاحيات Firestore rules على rooms/{id}
+    try {
+      final roomDoc =
+          await _db.collection('rooms').doc(widget.roomId).get();
+      final data = roomDoc.data() ?? <String, dynamic>{};
+      final admins = List<String>.from(data['admins'] ?? <String>[]);
+      final moderators =
+          List<String>.from(data['moderators'] ?? <String>[]);
+      var isManager = data['ownerId'] == user.uid ||
+          admins.contains(user.uid) ||
+          moderators.contains(user.uid);
+      if (!isManager) {
+        final userDoc = await _db.collection('users').doc(user.uid).get();
+        final role = userDoc.data()?['role']?.toString() ?? '';
+        isManager = userDoc.data()?['isAdmin'] == true ||
+            userDoc.data()?['isOwner'] == true ||
+            ['admin', 'owner', 'developer', 'manager', 'super_admin']
+                .contains(role);
+      }
+      if (!isManager) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('فقط مديرو الغرفة يمكنهم تغيير الصورة ❌')));
+        }
+        return;
+      }
+    } catch (_) {
+      // عند فشل الفحص نكمل المحاولة — قواعد Firestore ستحسم النتيجة
+    }
+
     final picker = ImagePicker();
     final image =
         await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
     if (image != null) {
       try {
-        final url = await StorageService.uploadRoomImage(File(image.path));
+        // نمرر XFile مباشرة — File(image.path) يفشل على الويب
+        final url = await StorageService.uploadRoomImage(image);
         await _db
             .collection('rooms')
             .doc(widget.roomId)
@@ -1021,6 +1432,7 @@ class _RoomInfoSheetState extends State<RoomInfoSheet> {
               const SnackBar(content: Text('تم التحديث بنجاح ✅')));
         }
       } catch (e) {
+        debugPrint('Room image update failed: $e');
         if (mounted) {
           ScaffoldMessenger.of(context)
               .showSnackBar(const SnackBar(content: Text('فشل التحديث ❌')));

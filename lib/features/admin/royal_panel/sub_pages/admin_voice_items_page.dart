@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../data/royal_voice_catalog.dart';
+import '../../../../services/notifications_service.dart';
 import '../../../../widgets/mic_frame_widget.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
@@ -50,16 +50,20 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
     final a = colorFromHex((d['colorA'] ?? '').toString());
     final b = colorFromHex((d['colorB'] ?? '').toString());
     if (a != null && b != null) {
-      return VoiceItemKey.custom(a, b, (d['icon'] ?? 'workspace_premium').toString());
+      return VoiceItemKey.custom(
+          a, b, (d['icon'] ?? 'workspace_premium').toString());
     }
     return '';
   }
 
   String _equipFieldFor(String type) {
     switch (type) {
-      case 'mic_frame': return 'currentMicFrame';
-      case 'chat_bubble': return 'chatBubble';
-      case 'royal_seat': return 'currentRoyalSeat';
+      case 'mic_frame':
+        return 'currentMicFrame';
+      case 'chat_bubble':
+        return 'chatBubble';
+      case 'royal_seat':
+        return 'currentRoyalSeat';
     }
     return '';
   }
@@ -134,8 +138,8 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
                 );
               }
               return GridView.builder(
-                  gridDelegate: adminGridDelegate(context,
-                      childAspectRatio: 0.85, spacing: 10),
+                gridDelegate: adminGridDelegate(context,
+                    childAspectRatio: 0.85, spacing: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 itemCount: docs.length,
                 itemBuilder: (context, i) {
@@ -155,7 +159,9 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
                       padding: const EdgeInsets.all(8),
                       child: Column(
                         children: [
-                          SizedBox(height: 56, child: Center(child: _buildThumb(d, type))),
+                          SizedBox(
+                              height: 56,
+                              child: Center(child: _buildThumb(d, type))),
                           const SizedBox(height: 4),
                           Text(d['name'] ?? 'بدون اسم',
                               maxLines: 1,
@@ -173,44 +179,56 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
                                   color: active ? gold : Colors.white38,
                                   fontSize: 10)),
                           const Spacer(),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                icon: Icon(
-                                    active
-                                        ? Icons.toggle_on
-                                        : Icons.toggle_off,
-                                    color: active
-                                        ? Colors.green
-                                        : Colors.white38,
-                                    size: 18),
-                                onPressed: () => doc.reference
-                                    .update({'isActive': !active}),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.card_giftcard,
-                                    color: Colors.amber, size: 16),
-                                tooltip: 'منح لعضو',
-                                onPressed: () =>
-                                    _showGrantDialog(doc, type),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.edit,
-                                    color: Colors.blueAccent, size: 16),
-                                onPressed: () =>
-                                    _showItemDialog(collection, type, doc),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.delete,
-                                    color: Colors.redAccent, size: 16),
-                                onPressed: () => _confirmDelete(doc),
-                              ),
-                            ],
+                          Theme(
+                            data: Theme.of(context).copyWith(
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(),
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(
+                                      active
+                                          ? Icons.toggle_on
+                                          : Icons.toggle_off,
+                                      color: active
+                                          ? Colors.green
+                                          : Colors.white38,
+                                      size: 18),
+                                  onPressed: () => doc.reference
+                                      .update({'isActive': !active}),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(Icons.card_giftcard,
+                                      color: Colors.amber, size: 16),
+                                  tooltip: 'منح لعضو',
+                                  onPressed: () => _showGrantDialog(doc, type),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(Icons.edit,
+                                      color: Colors.blueAccent, size: 16),
+                                  onPressed: () =>
+                                      _showItemDialog(collection, type, doc),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(Icons.delete,
+                                      color: Colors.redAccent, size: 16),
+                                  onPressed: () => _confirmDelete(doc),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -264,8 +282,7 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A2E),
-        title: const Text('حذف العنصر',
-            style: TextStyle(color: Colors.white)),
+        title: const Text('حذف العنصر', style: TextStyle(color: Colors.white)),
         content: const Text('هل أنت متأكد من حذف هذا العنصر؟',
             style: TextStyle(color: Colors.white70)),
         actions: [
@@ -290,8 +307,8 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
     var busy = false;
     final itemKey = _itemKeyFor(doc.data() ?? <String, dynamic>{});
     if (itemKey.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('هذا العنصر غير مكتمل (لا صورة/لون)')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('هذا العنصر غير مكتمل (لا صورة/لون)')));
       return;
     }
     await showDialog(
@@ -321,19 +338,27 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
                       try {
                         final q = await _db
                             .collection('users')
-                            .where('royalId', isEqualTo: royalIdCtrl.text.trim())
+                            .where('royalId',
+                                isEqualTo: royalIdCtrl.text.trim())
                             .limit(1)
                             .get();
                         if (q.docs.isEmpty) {
                           throw Exception('العضو غير موجود');
                         }
                         final uref = q.docs.first.reference;
+                        final memberUid = q.docs.first.id;
+                        final itemName = (doc.data()?['name'] ?? '').toString();
+                        final typeLabel = type == 'chat_bubble'
+                            ? 'فقاعة'
+                            : type == 'royal_seat'
+                                ? 'مقعد رويال'
+                                : 'إطار مايك';
                         final field = _equipFieldFor(type);
                         await _db.runTransaction((tx) async {
                           tx.set(uref.collection('inventory').doc(), {
                             'type': type,
                             'itemKey': itemKey,
-                            'name': (doc.data()?['name'] ?? '').toString(),
+                            'name': itemName,
                             'price': 0,
                             'grantedByAdmin': true,
                             'boughtAt': FieldValue.serverTimestamp(),
@@ -342,15 +367,22 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
                             tx.update(uref, {field: itemKey});
                           }
                         });
+                        await NotificationsService.notifyRoyalGrant(
+                          userId: memberUid,
+                          title: 'منح ملكي جديد 🎁',
+                          body:
+                              'قام الديوان الملكي بمنحك $typeLabel "${itemName.isEmpty ? 'عنصر صوتي' : itemName}" وتم تجهيزه في حسابك.',
+                        );
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('تم المنح والتجهيز ✅')));
+                              const SnackBar(
+                                  content: Text('تم المنح والتجهيز ✅')));
                         }
                       } catch (e) {
                         setD(() => busy = false);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('خطأ: $e')));
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('خطأ: $e')));
                       }
                     },
               child: busy
@@ -367,8 +399,8 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
   }
 
   /// حوار إضافة/تعديل عنصر — الحقول تختلف حسب النوع
-  void _showItemDialog(
-      String collection, String type, DocumentSnapshot<Map<String, dynamic>>? doc) {
+  void _showItemDialog(String collection, String type,
+      DocumentSnapshot<Map<String, dynamic>>? doc) {
     final d = doc?.data() ?? <String, dynamic>{};
     final nameCtrl = TextEditingController(text: d['name'] ?? '');
     final priceCtrl =
@@ -387,11 +419,26 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
     final presets = type == 'royal_seat'
         ? RoyalVoiceCatalog.royalSeats.map((s) => s.id).toList()
         : RoyalVoiceCatalog.micFrames.map((f) => f.id).toList();
-    final icons = const [
-      'workspace_premium', 'diamond', 'bolt', 'favorite', 'shield', 'eco',
-      'whatshot', 'ac_unit', 'star', 'dark_mode', 'chair', 'auto_awesome',
-      'military_tech', 'local_fire_department', 'mic', 'nights_stay',
-      'waves', 'flutter_dash', 'crown'
+    const icons = [
+      'workspace_premium',
+      'diamond',
+      'bolt',
+      'favorite',
+      'shield',
+      'eco',
+      'whatshot',
+      'ac_unit',
+      'star',
+      'dark_mode',
+      'chair',
+      'auto_awesome',
+      'military_tech',
+      'local_fire_department',
+      'mic',
+      'nights_stay',
+      'waves',
+      'flutter_dash',
+      'crown'
     ];
 
     showDialog(
@@ -406,18 +453,16 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
               mainAxisSize: MainAxisSize.min,
               children: [
                 _field(nameCtrl, 'اسم العنصر', Icons.label),
-                _field(priceCtrl, 'السعر بالنقاط', Icons.stars,
-                    number: true),
+                _field(priceCtrl, 'السعر بالنقاط', Icons.stars, number: true),
                 if (type != 'royal_seat' || true)
                   _field(urlCtrl, 'رابط صورة (اختياري — يتجاوز التصميم)',
                       Icons.link),
                 if (type != 'chat_bubble') ...[
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
-                    initialValue:
-                        presets.contains(preset) && preset.isNotEmpty
-                            ? preset
-                            : null,
+                    initialValue: presets.contains(preset) && preset.isNotEmpty
+                        ? preset
+                        : null,
                     dropdownColor: const Color(0xFF1A1A2E),
                     style: const TextStyle(color: Colors.white, fontSize: 13),
                     decoration: const InputDecoration(
@@ -426,19 +471,23 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
                     items: [
                       const DropdownMenuItem(
                           value: '', child: Text('— بدون —')),
-                      ...presets.map((p) => DropdownMenuItem(
-                          value: p, child: Text(p))),
+                      ...presets.map(
+                          (p) => DropdownMenuItem(value: p, child: Text(p))),
                     ],
                     onChanged: (v) => setD(() => preset = v ?? ''),
                   ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Expanded(child: _field(colorACtrl, 'لون أساسي #RRGGBB',
-                          Icons.palette, number: false)),
+                      Expanded(
+                          child: _field(
+                              colorACtrl, 'لون أساسي #RRGGBB', Icons.palette,
+                              number: false)),
                       const SizedBox(width: 8),
-                      Expanded(child: _field(colorBCtrl, 'لون ثانوي #RRGGBB',
-                          Icons.palette, number: false)),
+                      Expanded(
+                          child: _field(
+                              colorBCtrl, 'لون ثانوي #RRGGBB', Icons.palette,
+                              number: false)),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -450,8 +499,7 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
                         labelText: 'الأيقونة',
                         labelStyle: TextStyle(color: Colors.white54)),
                     items: icons
-                        .map((i) => DropdownMenuItem(
-                            value: i, child: Text(i)))
+                        .map((i) => DropdownMenuItem(value: i, child: Text(i)))
                         .toList(),
                     onChanged: (v) => setD(() => iconName = v ?? iconName),
                   ),
@@ -476,15 +524,30 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
                   : () async {
                       setD(() => busy = true);
                       try {
+                        final imageUrl = urlCtrl.text.trim();
+                        if (imageUrl.isNotEmpty) {
+                          final uri = Uri.tryParse(imageUrl);
+                          if (uri == null ||
+                              uri.host.isEmpty ||
+                              !(uri.isScheme('http') ||
+                                  uri.isScheme('https'))) {
+                            setD(() => busy = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                    content: Text(
+                                        'رابط الصورة غير صالح — يجب أن يكون رابط http/https صحيحاً')));
+                            return;
+                          }
+                        }
                         final data = <String, dynamic>{
                           'name': nameCtrl.text.trim(),
                           'price': int.tryParse(priceCtrl.text) ?? 0,
                           'coinsPrice': int.tryParse(priceCtrl.text) ?? 0,
                           'isActive': isActive,
                         };
-                        if (urlCtrl.text.trim().isNotEmpty) {
-                          data['url'] = urlCtrl.text.trim();
-                          data['imageUrl'] = urlCtrl.text.trim();
+                        if (imageUrl.isNotEmpty) {
+                          data['url'] = imageUrl;
+                          data['imageUrl'] = imageUrl;
                         }
                         if (type != 'chat_bubble') {
                           if (preset.isNotEmpty) data['preset'] = preset;
@@ -504,13 +567,12 @@ class _AdminVoiceItemsPageState extends State<AdminVoiceItemsPage>
                         if (ctx.mounted) Navigator.pop(ctx);
                       } catch (e) {
                         setD(() => busy = false);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('خطأ: $e')));
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('خطأ: $e')));
                       }
                     },
               style: ElevatedButton.styleFrom(backgroundColor: gold),
-              child: const Text('حفظ',
-                  style: TextStyle(color: Colors.black)),
+              child: const Text('حفظ', style: TextStyle(color: Colors.black)),
             ),
           ],
         ),

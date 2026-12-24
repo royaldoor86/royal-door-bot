@@ -29,9 +29,9 @@ class _GameInvitesPageState extends State<GameInvitesPage> {
     final user = FirebaseAuth.instance.currentUser;
 
     if (user == null) {
-      return Scaffold(
-        backgroundColor: const Color(0xFF020617),
-        body: const Center(
+      return const Scaffold(
+        backgroundColor: Color(0xFF020617),
+        body: Center(
           child: Text(
             'يرجى تسجيل الدخول',
             style: TextStyle(color: Colors.white),
@@ -85,18 +85,18 @@ class _GameInvitesPageState extends State<GameInvitesPage> {
           final invites = snapshot.data ?? [];
 
           if (invites.isEmpty) {
-            return Center(
+            return const Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(Icons.mail_outline, color: Colors.white24, size: 64),
-                  const SizedBox(height: 16),
-                  const Text(
+                  SizedBox(height: 16),
+                  Text(
                     'لا توجد دعوات حالياً',
                     style: TextStyle(color: Colors.white24, fontSize: 16),
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
+                  SizedBox(height: 8),
+                  Text(
                     'انتظر دعوات من أصدقائك للعب!',
                     style: TextStyle(color: Colors.white38, fontSize: 14),
                   ),
@@ -145,8 +145,8 @@ class _InviteCard extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            const Color(0xFF1E293B).withOpacity(0.6),
-            const Color(0xFF0F172A).withOpacity(0.6),
+            const Color(0xFF1E293B).withValues(alpha: 0.6),
+            const Color(0xFF0F172A).withValues(alpha: 0.6),
           ],
         ),
         borderRadius: BorderRadius.circular(16),
@@ -195,7 +195,7 @@ class _InviteCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          Icon(Icons.videogame_asset,
+                          const Icon(Icons.videogame_asset,
                               color: Colors.amber, size: 16),
                           const SizedBox(width: 4),
                           Text(

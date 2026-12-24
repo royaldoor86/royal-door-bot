@@ -136,6 +136,8 @@ class _AdminVerificationMgmtPageState extends State<AdminVerificationMgmtPage> {
                 style: TextStyle(color: accentGold, fontSize: 12)),
             IconButton(
               visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(),
+              padding: EdgeInsets.zero,
               icon: const Icon(Icons.delete_outline,
                   color: Colors.redAccent, size: 20),
               onPressed: () => _deleteVerification(id),

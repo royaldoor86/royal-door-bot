@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:provider/provider.dart';
 import '../../services/firestore_service.dart';
 import '../../models/user_model.dart';
 import '../../app_theme.dart';
@@ -10,7 +9,6 @@ import '../../services/localization_service.dart';
 import '../../theme/design_tokens.dart';
 import '../../theme/reusable_widgets.dart';
 import '../../widgets/royal_frame_widget.dart';
-import '../../widgets/royal_frame_widget.dart' show IDAnimatedText;
 import '../rewards_page.dart';
 import '../user_level_page.dart';
 import '../family_page.dart';
@@ -33,8 +31,6 @@ import '../rewards/royal_task_center_page.dart';
 import 'royal_level_page.dart';
 import 'user_details_view_page.dart';
 import 'widgets/active_title_display.dart';
-import '../games/royal_quest/royal_quest_game.dart';
-import '../games/royal_quest/providers/game_provider.dart';
 import '../../widgets/point_apple_icon.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
@@ -196,7 +192,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           builder: (_) => const AccountSettingsPage()))),
             ],
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 34),
           GestureDetector(
             onTap: () => Navigator.push(
                 context,
@@ -204,10 +200,9 @@ class _ProfilePageState extends State<ProfilePage> {
                     builder: (_) => UserDetailsViewPage(user: userData))),
             child: RoyalFrameWidget(
               frameUrl: userData.currentFrame,
-              size: 250,
-              fillChild: false,
+              size: 220,
               child: CircleAvatar(
-                radius: 80,
+                radius: 104,
                 backgroundColor: Colors.white10,
                 backgroundImage: userData.profilePic.isNotEmpty
                     ? NetworkImage(userData.profilePic)
@@ -241,7 +236,9 @@ class _ProfilePageState extends State<ProfilePage> {
                 onTap: () =>
                     _copyToClipboard(userData.royalId, 'تم نسخ الآيدي الملكي'),
                 child: IDAnimatedText(
-                  idValue: userData.royalId ?? '---',
+                  idValue: userData.royalId.isEmpty
+                      ? '---'
+                      : userData.royalId,
                   style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,

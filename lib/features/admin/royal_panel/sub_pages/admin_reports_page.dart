@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../services/notifications_service.dart';
-import 'package:intl/intl.dart' hide TextDirection;
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
 
@@ -193,6 +192,8 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
               ),
               IconButton(
                 visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(),
+                padding: EdgeInsets.zero,
                 icon: const Icon(Icons.delete_outline,
                     color: Colors.white24, size: 16),
                 onPressed: () =>
@@ -346,6 +347,11 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
 
   Future<void> _muteUser(String uid, String name) async {
     await _db.collection('users').doc(uid).update({'isMuted': true});
+    await NotificationsService.notifyRoyalGrant(
+      userId: uid,
+      title: 'إجراء إداري من الديوان الملكي 🔇',
+      body: 'تم كتم صوتك من قبل إدارة الديوان الملكي بسبب بلاغات.',
+    );
     if (mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('تم كتم صوت $name نجاح 🤐')));
@@ -404,12 +410,11 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
   }
 
   void _sendInAppNotification(String userId, String title, String body) {
-    _db.collection('notifications').doc(userId).collection('items').add({
-      'title': title,
-      'body': body,
-      'createdAt': FieldValue.serverTimestamp(),
-      'isRead': false,
-    });
+    NotificationsService.notifyRoyalGrant(
+      userId: userId,
+      title: title,
+      body: body,
+    );
   }
 
   Widget _buildEmptyState() {

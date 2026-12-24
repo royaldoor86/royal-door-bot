@@ -8,6 +8,7 @@ class ReelModel {
   final String authorPic;
   final String videoUrl;
   final String? thumbnailUrl;
+  final String? thumbnailStoragePath;
   final String? storagePath;
   final String caption;
   final DateTime createdAt;
@@ -27,6 +28,7 @@ class ReelModel {
     required this.authorPic,
     required this.videoUrl,
     this.thumbnailUrl,
+    this.thumbnailStoragePath,
     this.storagePath,
     this.caption = '',
     required this.createdAt,
@@ -48,6 +50,7 @@ class ReelModel {
       authorPic: data['authorPic']?.toString() ?? '',
       videoUrl: data['videoUrl']?.toString() ?? '',
       thumbnailUrl: data['thumbnailUrl']?.toString(),
+      thumbnailStoragePath: data['thumbnailStoragePath']?.toString(),
       storagePath: data['storagePath']?.toString(),
       caption: data['caption']?.toString() ?? '',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
@@ -70,6 +73,7 @@ class ReelModel {
       authorPic: authorPic,
       videoUrl: videoUrl,
       thumbnailUrl: thumbnailUrl,
+      thumbnailStoragePath: thumbnailStoragePath,
       storagePath: storagePath,
       caption: caption,
       createdAt: createdAt,
@@ -91,6 +95,7 @@ class ReelModel {
       'authorPic': authorPic,
       'videoUrl': videoUrl,
       'thumbnailUrl': thumbnailUrl,
+      'thumbnailStoragePath': thumbnailStoragePath,
       'storagePath': storagePath,
       'caption': caption,
       'createdAt': Timestamp.fromDate(createdAt),

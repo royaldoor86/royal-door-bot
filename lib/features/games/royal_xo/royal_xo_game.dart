@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'royal_xo_provider.dart';
 import 'royal_xo_screen.dart';
-import 'royal_xo_mode_selection.dart';
 import '../royal_quest/providers/game_provider.dart';
 
 class RoyalXoGame extends StatelessWidget {

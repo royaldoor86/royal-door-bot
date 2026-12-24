@@ -42,6 +42,9 @@ class UserModel {
   final bool isPrivate;
   final bool notificationEnabled;
   final bool soundEnabled;
+  final bool phoneVerified;
+  final bool showOnlineStatus;
+  final bool profileVisibilityPublic;
   final bool isActive;
   final bool isOnline;
   final DateTime? lastSeen;
@@ -159,6 +162,9 @@ class UserModel {
     this.isPrivate = false,
     this.notificationEnabled = true,
     this.soundEnabled = true,
+    this.phoneVerified = false,
+    this.showOnlineStatus = true,
+    this.profileVisibilityPublic = true,
     this.isActive = true,
     this.isOnline = false,
     this.lastSeen,
@@ -292,6 +298,9 @@ class UserModel {
       isPrivate: data['isPrivate'] ?? false,
       notificationEnabled: data['notificationEnabled'] ?? true,
       soundEnabled: data['soundEnabled'] ?? true,
+      phoneVerified: data['phoneVerified'] ?? false,
+      showOnlineStatus: data['showOnlineStatus'] ?? true,
+      profileVisibilityPublic: data['profileVisibilityPublic'] ?? true,
       isActive: data['isActive'] ?? true,
       isOnline: data['isOnline'] ?? false,
       lastSeen: parseDate(data['lastSeen']) ??

@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../services/storage_service.dart';
+import '../../../../services/notifications_service.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
@@ -126,8 +126,8 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
                 );
               }
               return GridView.builder(
-                  gridDelegate: adminGridDelegate(context,
-                      childAspectRatio: 0.85, spacing: 10),
+                gridDelegate: adminGridDelegate(context,
+                    childAspectRatio: 0.85, spacing: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 itemCount: docs.length,
                 itemBuilder: (context, i) {
@@ -153,8 +153,7 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
                             child: Center(
                               child: url.isNotEmpty
                                   ? ClipRRect(
-                                      borderRadius:
-                                          BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(10),
                                       child: SmartCachedImage(
                                         imageUrl: url,
                                         width: 52,
@@ -184,44 +183,55 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
                                   color: active ? gold : Colors.white38,
                                   fontSize: 10)),
                           const Spacer(),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                icon: Icon(
-                                    active
-                                        ? Icons.toggle_on
-                                        : Icons.toggle_off,
-                                    color: active
-                                        ? Colors.green
-                                        : Colors.white38,
-                                    size: 18),
-                                onPressed: () => doc.reference
-                                    .update({'isActive': !active}),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.card_giftcard,
-                                    color: Colors.amber, size: 16),
-                                tooltip: 'منح لعضو',
-                                onPressed: () =>
-                                    _showGrantDialog(doc, kind),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.edit,
-                                    color: Colors.blueAccent, size: 16),
-                                onPressed: () =>
-                                    _showItemDialog(kind, doc),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.delete,
-                                    color: Colors.redAccent, size: 16),
-                                onPressed: () => _confirmDelete(doc),
-                              ),
-                            ],
+                          Theme(
+                            data: Theme.of(context).copyWith(
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(),
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(
+                                      active
+                                          ? Icons.toggle_on
+                                          : Icons.toggle_off,
+                                      color: active
+                                          ? Colors.green
+                                          : Colors.white38,
+                                      size: 18),
+                                  onPressed: () => doc.reference
+                                      .update({'isActive': !active}),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(Icons.card_giftcard,
+                                      color: Colors.amber, size: 16),
+                                  tooltip: 'منح لعضو',
+                                  onPressed: () => _showGrantDialog(doc, kind),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(Icons.edit,
+                                      color: Colors.blueAccent, size: 16),
+                                  onPressed: () => _showItemDialog(kind, doc),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(Icons.delete,
+                                      color: Colors.redAccent, size: 16),
+                                  onPressed: () => _confirmDelete(doc),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -253,8 +263,7 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A2E),
-        title: const Text('حذف العنصر',
-            style: TextStyle(color: Colors.white)),
+        title: const Text('حذف العنصر', style: TextStyle(color: Colors.white)),
         content: const Text('هل أنت متأكد من حذف هذا العنصر؟',
             style: TextStyle(color: Colors.white70)),
         actions: [
@@ -280,8 +289,8 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
     final d = doc.data() ?? <String, dynamic>{};
     final gifUrl = (d['imageUrl'] ?? d['url'] ?? '').toString();
     if (gifUrl.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('هذا العنصر بدون رابط GIF')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('هذا العنصر بدون رابط GIF')));
       return;
     }
     await showDialog(
@@ -311,19 +320,26 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
                       try {
                         final q = await _db
                             .collection('users')
-                            .where('royalId', isEqualTo: royalIdCtrl.text.trim())
+                            .where('royalId',
+                                isEqualTo: royalIdCtrl.text.trim())
                             .limit(1)
                             .get();
                         if (q.docs.isEmpty) {
                           throw Exception('العضو غير موجود');
                         }
                         final uref = q.docs.first.reference;
+                        final memberUid = q.docs.first.id;
+                        final itemName = (d['name'] ?? '').toString();
+                        final kindLabel = _sections
+                            .firstWhere((s) => s.$1 == kind,
+                                orElse: () => ('', 'زخرفة', ''))
+                            .$2;
                         final field = _equipFieldFor(kind);
                         await _db.runTransaction((tx) async {
                           tx.set(uref.collection('inventory').doc(), {
                             'type': kind,
                             'itemKey': gifUrl,
-                            'name': (d['name'] ?? '').toString(),
+                            'name': itemName,
                             'price': 0,
                             'grantedByAdmin': true,
                             'boughtAt': FieldValue.serverTimestamp(),
@@ -332,15 +348,22 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
                             tx.update(uref, {field: gifUrl});
                           }
                         });
+                        await NotificationsService.notifyRoyalGrant(
+                          userId: memberUid,
+                          title: 'منح ملكي جديد ✨',
+                          body:
+                              'قام الديوان الملكي بمنحك $kindLabel "${itemName.isEmpty ? 'زخرفة' : itemName}" وتم تجهيزه في حسابك.',
+                        );
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('تم المنح والتجهيز ✅')));
+                              const SnackBar(
+                                  content: Text('تم المنح والتجهيز ✅')));
                         }
                       } catch (e) {
                         setD(() => busy = false);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('خطأ: $e')));
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('خطأ: $e')));
                       }
                     },
               child: busy
@@ -361,8 +384,7 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
       String kind, DocumentSnapshot<Map<String, dynamic>>? doc) {
     final d = doc?.data() ?? <String, dynamic>{};
     final nameCtrl = TextEditingController(text: d['name'] ?? '');
-    final priceCtrl =
-        TextEditingController(text: '${d['price'] ?? 0}');
+    final priceCtrl = TextEditingController(text: '${d['price'] ?? 0}');
     final urlCtrl = TextEditingController(
         text: (d['imageUrl'] ?? d['url'] ?? '').toString());
     bool isActive = d['isActive'] != false;
@@ -469,13 +491,12 @@ class _AdminProfileGifsPageState extends State<AdminProfileGifsPage>
                         if (ctx.mounted) Navigator.pop(ctx);
                       } catch (e) {
                         setD(() => busy = false);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('خطأ: $e')));
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('خطأ: $e')));
                       }
                     },
               style: ElevatedButton.styleFrom(backgroundColor: gold),
-              child: const Text('حفظ',
-                  style: TextStyle(color: Colors.black)),
+              child: const Text('حفظ', style: TextStyle(color: Colors.black)),
             ),
           ],
         ),

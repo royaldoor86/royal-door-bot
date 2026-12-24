@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import 'package:royaldoor/widgets/app_network_image.dart';
+import 'package:royaldoor/widgets/royal_frame_widget.dart';
 
 class RoyalAnimatedFrame extends StatefulWidget {
   final Widget child; // الصورة الشخصية
@@ -44,6 +45,37 @@ class _RoyalAnimatedFrameState extends State<RoyalAnimatedFrame>
     super.dispose();
   }
 
+  Widget _buildAvatarLayer() {
+    Widget fallback() => Center(
+          child: widget.fillChild
+              ? ClipOval(child: widget.child)
+              : widget.child,
+        );
+
+    if (!RoyalFrameWidget.isRasterFrameUrl(widget.frameUrl)) {
+      return fallback();
+    }
+
+    return FutureBuilder<double?>(
+      future: RoyalFrameWidget.holeRatioFor(widget.frameUrl),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return Center(child: widget.child);
+        }
+        final double? ratio = snap.data;
+        if (ratio == null) return fallback();
+        final double d = math.min(widget.size * ratio * 1.08, widget.size * 0.98);
+        return SizedBox(
+          width: d,
+          height: d,
+          child: ClipOval(
+            child: FittedBox(fit: BoxFit.cover, child: widget.child),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
@@ -52,16 +84,8 @@ class _RoyalAnimatedFrameState extends State<RoyalAnimatedFrame>
       child: Stack(
         alignment: Alignment.center,
         children: [
-          // 1. الصورة الشخصية في المنتصف (يجب أن تظل قابلة للنقر)
-          SizedBox(
-            width: widget.size * 0.64,
-            height: widget.size * 0.64,
-            child: ClipOval(
-              child: widget.fillChild
-                  ? FittedBox(fit: BoxFit.cover, child: widget.child)
-                  : widget.child,
-            ),
-          ),
+          // 1. الصورة تُقاس على الفتحة الشفافة داخل الإطار (نفس ترتيب RoyalFrameWidget)
+          _buildAvatarLayer(),
 
           // 2. طبقة التوهج الملكي (نستخدم IgnorePointer لكي لا تمنع النقر)
           if (_shouldAnimate)
@@ -89,7 +113,7 @@ class _RoyalAnimatedFrameState extends State<RoyalAnimatedFrame>
               ),
             ),
 
-          // 3. الإطار (نستخدم IgnorePointer لكي "تخترق" النقرة الإطار وتصل للصورة)
+          // 3. الإطار في المقدمة ليبقى ظاهراً على حافة الصورة.
           IgnorePointer(
             child: AnimatedBuilder(
               animation: _controller,

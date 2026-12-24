@@ -738,6 +738,8 @@ class _AdminFamilyStorePageState extends State<AdminFamilyStorePage> {
                                   ),
                                   IconButton(
                                     visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(),
+                                    padding: EdgeInsets.zero,
                                     icon: const Icon(Icons.delete_outline,
                                         color: Colors.redAccent, size: 18),
                                     onPressed: () => _deleteItem(itemId),

@@ -1,7 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
-import '../models/user_model.dart';
+import 'blocked_users_service.dart';
 import 'firestore_service.dart';
 
 /// خدمة إدارة الأصدقاء باستخدام مجموعة friendRequests
@@ -24,6 +24,9 @@ class FriendsService {
   Future<void> sendFriendRequest(String receiverId) async {
     if (!isAuthenticated) {
       throw Exception('User must be authenticated to send friend request');
+    }
+    if (await BlockedUsersService.instance.isBlockedEitherWay(receiverId)) {
+      throw StateError('لا يمكن إرسال طلب صداقة بسبب الحظر');
     }
 
     try {
@@ -66,22 +69,13 @@ class FriendsService {
       }
       final senderId = data['senderId'] as String?;
       final receiverId = data['receiverId'] as String?;
-
-      final batch = _firestore.batch();
-      batch.update(requestRef, {
-        'status': 'accepted',
-        'acceptedAt': FieldValue.serverTimestamp(),
-      });
-      // مزامنة مصفوفة friends في وثائق المستخدمين (تُستخدم في الإحصائيات والشركاء)
-      if (senderId != null && receiverId != null) {
-        batch.update(_firestore.collection('users').doc(senderId), {
-          'friends': FieldValue.arrayUnion([receiverId])
-        });
-        batch.update(_firestore.collection('users').doc(receiverId), {
-          'friends': FieldValue.arrayUnion([senderId])
-        });
+        if (senderId == null || receiverId == null || receiverId != userId ||
+          await BlockedUsersService.instance.isBlockedEitherWay(senderId)) {
+        throw StateError('لا يمكن قبول طلب صداقة بسبب الحظر');
       }
-      await batch.commit();
+
+      await FirestoreService().acceptFriendRequest(
+          requestId, senderId, receiverId);
     } catch (e) {
       debugPrint('Error accepting friend request: $e');
       throw Exception('Failed to accept friend request: $e');
@@ -119,38 +113,7 @@ class FriendsService {
     if (!isAuthenticated) return;
 
     try {
-      // البحث عن طلب الصداقة المقبول وحذفه
-      final requests = await _firestore
-          .collection('friendRequests')
-          .where('status', isEqualTo: 'accepted')
-          .where(Filter.or(
-            Filter.and(
-              Filter('senderId', isEqualTo: userId),
-              Filter('receiverId', isEqualTo: friendId),
-            ),
-            Filter.and(
-              Filter('senderId', isEqualTo: friendId),
-              Filter('receiverId', isEqualTo: userId),
-            ),
-          ))
-          .get();
-
-      final batch = _firestore.batch();
-      for (var doc in requests.docs) {
-        final data = doc.data();
-        final senderId = data['senderId'] as String?;
-        final receiverId = data['receiverId'] as String?;
-        if (userId != null && senderId != null && receiverId != null) {
-          batch.update(_firestore.collection('users').doc(userId!), {
-            'friends': FieldValue.arrayRemove([friendId])
-          });
-          batch.update(_firestore.collection('users').doc(friendId), {
-            'friends': FieldValue.arrayRemove([userId])
-          });
-        }
-        batch.delete(doc.reference);
-      }
-      await batch.commit();
+      await FirestoreService().removeFriend(userId!, friendId);
     } catch (e) {
       debugPrint('Error removing friend: $e');
       throw Exception('Failed to remove friend: $e');

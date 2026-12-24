@@ -181,7 +181,7 @@ class _UnityGameScreenState extends State<UnityGameScreen> {
 
   Future<void> _openUnityActivity() async {
     try {
-      final platform = MethodChannel('com.royaldoor.unity');
+      const platform = MethodChannel('com.royaldoor.unity');
       final result = await platform.invokeMethod('openUnityGame', {
         'gameName': _config.gameName,
         'playerName': _playerName,
@@ -352,7 +352,7 @@ class _UnityGameScreenState extends State<UnityGameScreen> {
   }
 
   Widget _buildPlaceholderGame() {
-    return Center(
+    return const Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -361,7 +361,7 @@ class _UnityGameScreenState extends State<UnityGameScreen> {
             size: 80,
             color: Colors.white24,
           ),
-          const SizedBox(height: 20),
+          SizedBox(height: 20),
           Text(
             'هذه اللعبة قيد التطوير',
             style: TextStyle(
@@ -369,7 +369,7 @@ class _UnityGameScreenState extends State<UnityGameScreen> {
               fontSize: 18,
             ),
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: 10),
           Text(
             'حاول Royal Snake أو XO Royal',
             style: TextStyle(
@@ -788,7 +788,7 @@ class _XOGameWidgetState extends State<XOGameWidget> {
                 margin: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                   color: board[index].isEmpty
-                      ? Colors.white.withOpacity(0.1)
+                      ? Colors.white.withValues(alpha: 0.1)
                       : (board[index] == 'X' ? Colors.blue : Colors.red),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.white24),
@@ -1162,7 +1162,7 @@ class _SnakeGameWidgetState extends State<SnakeGameWidget> {
                       ? Colors.green
                       : isFood
                           ? Colors.red
-                          : Colors.green.withOpacity(0.1),
+                          : Colors.green.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(2),
                 ),
               );

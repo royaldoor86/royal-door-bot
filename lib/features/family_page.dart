@@ -3,9 +3,11 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/firestore_service.dart';
 import '../services/family_service.dart';
+import '../services/ad_manager.dart';
 import '../services/storage_service.dart';
 import '../models/user_model.dart';
 import '../models/family_model.dart';
@@ -84,8 +86,8 @@ class _FamilyPageState extends State<FamilyPage>
       'familyDoc:$familyId',
       () => _db.collection('families').doc(familyId).snapshots());
 
-  // BannerAd? _bannerAd; // تعطيل الإعلانات مؤقتاً لحل مشكلة الرعشة
-  // bool _isAdLoaded = false;
+  BannerAd? _bannerAd;
+  bool _isAdLoaded = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -93,7 +95,7 @@ class _FamilyPageState extends State<FamilyPage>
   @override
   void initState() {
     super.initState();
-    // _initBannerAd(); // تعطيل الإعلانات مؤقتاً لحل مشكلة الرعشة
+    _initBannerAd();
     _tabController = TabController(length: 9, vsync: this, initialIndex: 1);
     // إزالة listener غير الضروري الذي يسبب الوميض
     // البحث سيتم تحديثه مباشرة في onChanged بدون setState
@@ -120,18 +122,18 @@ class _FamilyPageState extends State<FamilyPage>
     }
   }
 
-  // void _initBannerAd() {
-  //   _bannerAd = AdManager().getBannerAd(
-  //     size: AdSize.banner,
-  //     onAdLoaded: () {
-  //       if (mounted) {
-  //         setState(() {
-  //           _isAdLoaded = true;
-  //         });
-  //       }
-  //     },
-  //   );
-  // }
+  void _initBannerAd() {
+    _bannerAd = AdManager().getBannerAd(
+      size: AdSize.banner,
+      onAdLoaded: () {
+        if (mounted) {
+          setState(() {
+            _isAdLoaded = true;
+          });
+        }
+      },
+    );
+  }
 
   void _checkForLevelRewards() async {
     final user = FirebaseAuth.instance.currentUser;
@@ -214,7 +216,7 @@ class _FamilyPageState extends State<FamilyPage>
   @override
   void dispose() {
     _audioPlayer.dispose();
-    // _bannerAd?.dispose(); // تعطيل الإعلانات مؤقتاً لحل مشكلة الرعشة
+    _bannerAd?.dispose();
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -781,7 +783,9 @@ class _FamilyPageState extends State<FamilyPage>
                         title: Text(friend.name,
                             style: const TextStyle(color: Colors.white)),
                         subtitle: IDAnimatedText(
-                          idValue: friend.royalId ?? '---',
+                          idValue: friend.royalId.isEmpty
+                              ? '---'
+                              : friend.royalId,
                           style: const TextStyle(
                               color: Colors.white38, fontSize: 11),
                           iconSize: 12,
@@ -1100,6 +1104,7 @@ class _FamilyPageState extends State<FamilyPage>
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final userAuth = FirebaseAuth.instance.currentUser;
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -1212,8 +1217,14 @@ class _FamilyPageState extends State<FamilyPage>
                             icon: const Icon(Icons.shield_rounded,
                                 color: Colors.white))
                         : null,
-                    bottomNavigationBar:
-                        null, // تعطيل الإعلانات مؤقتاً لحل مشكلة الرعشة
+                    bottomNavigationBar: _isAdLoaded && _bannerAd != null
+                        ? Container(
+                            color: const Color(0xFF1A050E),
+                            height: _bannerAd!.size.height.toDouble(),
+                            width: _bannerAd!.size.width.toDouble(),
+                            child: AdWidget(ad: _bannerAd!),
+                          )
+                        : null,
                   );
                 }),
             if (_isDeleting)

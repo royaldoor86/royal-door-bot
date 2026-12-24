@@ -99,7 +99,7 @@ class _AdminNotificationsPageState extends State<AdminNotificationsPage> {
       appBar: AppBar(
         title: const Text('إدارة الإشعارات الملكية'),
         backgroundColor: Colors.purple,
-        actions: [
+        actions: const [
           Icon(Icons.broadcast_on_personal, color: Colors.white),
           SizedBox(width: 16),
         ],

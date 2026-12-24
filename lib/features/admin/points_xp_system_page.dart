@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
+import 'package:royaldoor/services/notifications_service.dart';
 
 /// صفحة إدارة نظام المستويات والخبرة الملكي
 class PointsXPSystemPage extends StatelessWidget {
@@ -179,19 +180,39 @@ class PointsXPSystemPage extends StatelessWidget {
                           try {
                             final int newStars = int.tryParse(coinsController.text) ?? (userData['stars'] ?? userData['stars'] ?? 0);
                             final int newXP = int.tryParse(xpController.text) ?? (userData['royalXP'] ?? userData['xp'] ?? 0);
+                            final int newLevel = int.tryParse(levelController.text) ??
+                              userData['userLevel'] ?? userData['level'] ?? 1;
+                            num asNum(dynamic v) =>
+                                v is num ? v : (num.tryParse('$v') ?? 0);
+                            final oldStars = asNum(userData['stars'] ?? userData['stars']);
+                            final oldXP = asNum(userData['royalXP'] ?? userData['xp']);
+                            final oldLevel = asNum(userData['userLevel'] ?? userData['level'] ?? 1);
                             await FirebaseFirestore.instance
                                 .collection('users')
                                 .doc(userId)
                                 .update({
                               'stars': newStars,
-                              'stars': newStars, // Sync for legacy
                               'royalXP': newXP,
                               'xp': newXP, // Sync for legacy
-                                'userLevel': int.tryParse(levelController.text) ??
-                                  userData['userLevel'] ?? userData['level'] ?? 1,
-                                'level': int.tryParse(levelController.text) ??
-                                  userData['userLevel'] ?? userData['level'] ?? 1,
+                                'userLevel': newLevel,
+                                'level': newLevel,
                             });
+
+                            final changes = <String>[
+                              if (newStars != oldStars)
+                                'النجوم: $oldStars → $newStars',
+                              if (newXP != oldXP) 'الخبرة XP: $oldXP → $newXP',
+                              if (newLevel != oldLevel)
+                                'المستوى: $oldLevel → $newLevel',
+                            ];
+                            if (changes.isNotEmpty) {
+                              await NotificationsService.notifyRoyalGrant(
+                                userId: userId,
+                                title: 'تحديث من الديوان الملكي 📈',
+                                body:
+                                    'قام الديوان الملكي بتحديث حسابك: ${changes.join(' • ')}.',
+                              );
+                            }
 
                             setState(() {
                               success = true;

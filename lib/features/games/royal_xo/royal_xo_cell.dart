@@ -75,10 +75,10 @@ class RoyalXoCell extends StatelessWidget {
                           blurRadius: 20,
                           offset: const Offset(0, 2),
                         ),
-                        Shadow(
+                        const Shadow(
                           color: AppTheme.goldAccent,
                           blurRadius: 15,
-                          offset: const Offset(0, -2),
+                          offset: Offset(0, -2),
                         ),
                       ],
                     ),

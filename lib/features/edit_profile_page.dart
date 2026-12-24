@@ -36,11 +36,15 @@ class _EditProfilePageState extends State<EditProfilePage> {
   late TextEditingController _bioController;
   late TextEditingController _countryController;
   late TextEditingController _phoneController;
+  late TextEditingController _emailController;
+  bool _phoneVerified = false;
+  DateTime? _birthDate;
 
   String _selectedGender = 'ذكر';
   String _selectedZodiac = 'الحمل';
   List<String> _userTags = [];
   dynamic _imageFile; // File on mobile, XFile on web
+  Uint8List? _imageBytes; // Web preview bytes
   bool _isLoading = false;
   bool _isVoiceUploading = false;
   String? _voiceBioUrl;
@@ -48,6 +52,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   String? _currentProfilePicUrl;
   String? _currentProfileCoverUrl;
   dynamic _coverFile;
+  Uint8List? _coverBytes; // Web preview bytes
 
   final List<String> _zodiacs = [
     'الحمل',
@@ -110,6 +115,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _bioController = TextEditingController();
     _countryController = TextEditingController();
     _phoneController = TextEditingController();
+    _emailController = TextEditingController();
     _loadUserData();
   }
 
@@ -124,6 +130,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
         _phoneController.text = doc.phoneNumber;
         _selectedGender = doc.gender;
         _selectedZodiac = doc.zodiac.isNotEmpty ? doc.zodiac : 'الحمل';
+        _emailController.text = doc.email;
+        _phoneVerified = doc.phoneVerified;
+        _birthDate = doc.birthDate;
         _voiceBioUrl = doc.voiceBioUrl;
         _currentProfilePicUrl = doc.profilePic;
         _currentProfileCoverUrl = doc.profileCover;
@@ -148,40 +157,58 @@ class _EditProfilePageState extends State<EditProfilePage> {
   }
 
   Future<void> _pickAndUploadVoice() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.audio);
+    // on web, file.path is null — we must request bytes explicitly
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.audio,
+      withData: kIsWeb,
+    );
     if (result == null) return;
-    final path = result.files.single.path;
-    if (path == null) return;
-    File file = File(path);
+    final picked = result.files.single;
+
+    final ext =
+        p.extension(picked.name).toLowerCase().replaceFirst('.', '');
+    const allowed = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'opus'];
+    if (ext.isNotEmpty && !allowed.contains(ext)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'نوع الملف غير مدعوم. الرجاء اختيار ملف صوتي (mp3, wav, m4a, aac).'),
+            backgroundColor: Colors.redAccent));
+      }
+      return;
+    }
+
     try {
-      final duration = await _player.setFilePath(file.path);
-      if (duration == null) return;
+      Duration? duration;
+      File? file;
+      Uint8List? bytes;
 
-      if (duration.inSeconds > 61) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('يجب أن تكون مدة الصوت دقيقة كحد أقصى 🎤 ⚠️'),
-              backgroundColor: Colors.redAccent));
+      if (kIsWeb) {
+        bytes = picked.bytes;
+        if (bytes == null || bytes.isEmpty) return;
+      } else {
+        if (picked.path == null) return;
+        file = File(picked.path!);
+        duration = await _player.setFilePath(file.path);
+        if (duration == null) return;
+
+        if (duration.inSeconds > 61) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                content: Text('يجب أن تكون مدة الصوت دقيقة كحد أقصى 🎤 ⚠️'),
+                backgroundColor: Colors.redAccent));
+          }
+          return;
         }
-        return;
       }
 
-      // Validate extension (prefer common audio types)
-      final ext = p.extension(file.path).toLowerCase().replaceFirst('.', '');
-      const allowed = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'opus'];
-      if (ext.isNotEmpty && !allowed.contains(ext)) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text(
-                  'نوع الملف غير مدعوم. الرجاء اختيار ملف صوتي (mp3, wav, m4a, aac).'),
-              backgroundColor: Colors.redAccent));
-        }
-        return;
-      }
-
-      // Upload via helper (fingerprint computed there)
       setState(() => _isVoiceUploading = true);
-      await _uploadVoiceFile(file, duration);
+      if (kIsWeb) {
+        await _uploadVoiceBytes(bytes!, ext.isEmpty ? 'mp3' : ext,
+            duration?.inSeconds ?? 0);
+      } else {
+        await _uploadVoiceFile(file!, duration!);
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('تم رفع البصمة الصوتية بنجاح 🎤 ✅')));
@@ -196,38 +223,33 @@ class _EditProfilePageState extends State<EditProfilePage> {
   }
 
   Future<void> _uploadVoiceFile(File file, Duration duration) async {
+    final bytes = await file.readAsBytes();
+    final ext = p.extension(file.path).toLowerCase().replaceFirst('.', '');
+    await _uploadVoiceBytes(bytes, ext.isEmpty ? 'm4a' : ext, duration.inSeconds);
+  }
+
+  Future<void> _uploadVoiceBytes(
+      Uint8List bytes, String ext, int durationSeconds) async {
     setState(() => _isVoiceUploading = true);
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    // Validate extension
-    final ext = p.extension(file.path).toLowerCase().replaceFirst('.', '');
-    const allowed = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'opus'];
-    if (ext.isNotEmpty && !allowed.contains(ext)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text(
-                'نوع الملف غير مدعوم. الرجاء اختيار ملف صوتي (mp3, wav, m4a, aac).'),
-            backgroundColor: Colors.redAccent));
-      }
+    if (user == null) {
       setState(() => _isVoiceUploading = false);
       return;
     }
 
-    final bytes = await file.readAsBytes();
     final fingerprint = sha256.convert(bytes).toString();
 
     final String voiceFileName =
         'voice_${user.uid}_${DateTime.now().millisecondsSinceEpoch}.$ext';
     final ref =
         FirebaseStorage.instance.ref().child('voice_bios').child(voiceFileName);
-    await ref.putFile(file);
+    await ref.putData(bytes, SettableMetadata(contentType: 'audio/$ext'));
     final url = await ref.getDownloadURL();
 
     await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
       'voiceBioUrl': url,
       'voiceBioFingerprint': fingerprint,
-      'voiceBioDurationSeconds': duration.inSeconds,
+      'voiceBioDurationSeconds': durationSeconds,
       'voiceBioFileSize': bytes.length,
     });
 
@@ -359,6 +381,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
           'gender': _selectedGender,
           'zodiac': _selectedZodiac,
           'phoneNumber': _phoneController.text,
+          'email': _emailController.text.trim(),
+          'birthDate': _birthDate != null
+              ? Timestamp.fromDate(_birthDate!)
+              : null,
           'profilePic': finalImageUrl,
           'profileCover': finalCoverUrl,
           'tags': _userTags,
@@ -383,9 +409,20 @@ class _EditProfilePageState extends State<EditProfilePage> {
     final pickedFile = await ImagePicker()
         .pickImage(source: ImageSource.gallery, imageQuality: 60);
     if (pickedFile == null) return;
-    final croppedFile = await _cropImage(pickedFile);
-    if (croppedFile == null) return;
-    if (mounted) setState(() => _imageFile = croppedFile);
+    // image_cropper_for_web 6.x يتجمد على الويب عند الضغط على Crop —
+    // نستخدم الصورة مباشرة (دائرة البروفايل تقصّها CircleAvatar أصلاً)
+    final dynamic result =
+        kIsWeb ? pickedFile : await _cropImage(pickedFile);
+    if (result == null) return;
+    final bytes = kIsWeb && result is XFile
+        ? await result.readAsBytes()
+        : null;
+    if (mounted) {
+      setState(() {
+        _imageFile = result;
+        _imageBytes = bytes;
+      });
+    }
   }
 
   Future<void> _pickCoverImage() async {
@@ -393,7 +430,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
         .pickImage(source: ImageSource.gallery, imageQuality: 75);
     if (pickedFile == null) return;
     final coverFile = kIsWeb ? pickedFile : File(pickedFile.path);
-    if (mounted) setState(() => _coverFile = coverFile);
+    final bytes = kIsWeb ? await pickedFile.readAsBytes() : null;
+    if (mounted) {
+      setState(() {
+        _coverFile = coverFile;
+        _coverBytes = bytes;
+      });
+    }
   }
 
   Future<dynamic> _cropImage(XFile pickedFile) async {
@@ -529,7 +572,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
     _bioController.dispose();
     _countryController.dispose();
     _phoneController.dispose();
+    _emailController.dispose();
     _player.dispose();
+    unawaited(_recorder.dispose());
     _recordingTimer?.cancel();
     super.dispose();
   }
@@ -590,13 +635,16 @@ class _EditProfilePageState extends State<EditProfilePage> {
                               radius: 65,
                               backgroundColor:
                                   Colors.white.withValues(alpha: 0.05),
-                              backgroundImage: _imageFile != null
-                                  ? FileImage(_imageFile!)
-                                  : (_currentProfilePicUrl != null &&
-                                          _currentProfilePicUrl!.isNotEmpty
-                                      ? NetworkImage(_currentProfilePicUrl!)
-                                      : null) as ImageProvider?,
-                              child: (_imageFile == null &&
+                              backgroundImage: _imageBytes != null
+                                  ? MemoryImage(_imageBytes!)
+                                  : (_imageFile != null && !kIsWeb
+                                      ? FileImage(_imageFile! as File)
+                                      : (_currentProfilePicUrl != null &&
+                                              _currentProfilePicUrl!.isNotEmpty
+                                          ? NetworkImage(_currentProfilePicUrl!)
+                                          : null)) as ImageProvider?,
+                              child: (_imageBytes == null &&
+                                      _imageFile == null &&
                                       (_currentProfilePicUrl == null ||
                                           _currentProfilePicUrl!.isEmpty))
                                   ? const Icon(Icons.person,
@@ -737,6 +785,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   _buildTextField(
                       _countryController, 'الدولة', Icons.location_on_outlined),
                   const SizedBox(height: 15),
+                  _buildTextField(
+                      _emailController, 'البريد الإلكتروني', Icons.email_outlined),
+                  const SizedBox(height: 15),
+                  _buildBirthDateField(),
+                  const SizedBox(height: 15),
                   Row(
                     children: [
                       Expanded(
@@ -769,7 +822,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   Widget _buildCoverPicker() {
     ImageProvider? coverImage;
-    if (_coverFile != null && !kIsWeb) {
+    if (_coverBytes != null) {
+      coverImage = MemoryImage(_coverBytes!);
+    } else if (_coverFile != null && !kIsWeb) {
       coverImage = FileImage(_coverFile as File);
     } else if (_currentProfileCoverUrl != null &&
         _currentProfileCoverUrl!.isNotEmpty) {
@@ -818,7 +873,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.wallpaper_rounded,
+                  const Icon(Icons.wallpaper_rounded,
                       color: DesignTokens.primaryGold, size: 30),
                   const SizedBox(height: 6),
                   Text(
@@ -844,10 +899,21 @@ class _EditProfilePageState extends State<EditProfilePage> {
     var phone = value.replaceAll(RegExp(r'[\s\-\(\)]'), '');
     if (phone.startsWith('00')) {
       phone = '+${phone.substring(2)}';
+    } else if (phone.startsWith('+')) {
+      // الرقم يتضمن رمز الدولة مسبقاً — لا تعديل
     } else if (phone.startsWith('0')) {
-      phone = '+964${phone.substring(1)}';
-    } else if (!phone.startsWith('+')) {
-      phone = '+964$phone';
+      final digits = phone.substring(1);
+      // الأرقام العراقية تبدأ بـ 07 ومتبوعة بـ 9 أرقام
+      if (digits.length == 10 && digits.startsWith('7')) {
+        phone = '+964$digits';
+      } else {
+        phone = '+$digits';
+      }
+    } else if (phone.startsWith('964')) {
+      phone = '+$phone';
+    } else {
+      // رقم محلي بدون رمز دولة — لا نفترض العراق دائماً
+      phone = '+$phone';
     }
 
     if (!RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(phone)) return null;
@@ -855,7 +921,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
   }
 
   Widget _buildPhoneField() {
-    bool isVerified = _phoneController.text.isNotEmpty;
+    final bool hasPhone = _phoneController.text.isNotEmpty;
+    final bool isVerified = _phoneVerified;
     return Column(
       children: [
         GlassCard(
@@ -871,16 +938,16 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   children: [
                     const CaptionText('رقم الهاتف الموثق', fontSize: 11),
                     Text(
-                      isVerified
+                      hasPhone
                           ? _phoneController.text
                           : 'لم يتم ربط رقم هاتف بعد',
                       style: TextStyle(
-                        color: isVerified
+                        color: hasPhone
                             ? DesignTokens.neutralWhite
                             : DesignTokens.neutralWhite.withValues(alpha: 0.24),
                         fontSize: 14,
                         fontWeight:
-                            isVerified ? FontWeight.bold : FontWeight.normal,
+                            hasPhone ? FontWeight.bold : FontWeight.normal,
                       ),
                     ),
                   ],
@@ -975,6 +1042,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                                           setState(() {
                                             _phoneController.text =
                                             normalizedPhone;
+                                            _phoneVerified = true;
                                           });
                                           await FirebaseFirestore.instance
                                               .collection('users')
@@ -1033,6 +1101,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                                         _normalizePhoneNumber(
                                           phoneController.text) ??
                                         phoneController.text;
+                                      _phoneVerified = true;
                                     });
                                     final user =
                                         FirebaseAuth.instance.currentUser;
@@ -1071,7 +1140,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   );
                 },
                 child: Text(
-                  isVerified ? 'تغيير' : 'ربط الآن',
+                  isVerified
+                      ? 'تغيير'
+                      : (hasPhone ? 'توثيق' : 'ربط الآن'),
                   style: const TextStyle(
                       color: DesignTokens.primaryGold,
                       fontWeight: FontWeight.bold),
@@ -1098,6 +1169,61 @@ class _EditProfilePageState extends State<EditProfilePage> {
           fontSize: 15,
           fontWeight: FontWeight.bold,
           color: DesignTokens.primaryGold));
+
+  Widget _buildBirthDateField() {
+    final dateText = _birthDate == null
+        ? 'اختر تاريخ الميلاد'
+        : '${_birthDate!.year}/${_birthDate!.month.toString().padLeft(2, '0')}/${_birthDate!.day.toString().padLeft(2, '0')}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const CaptionText('تاريخ الميلاد', fontSize: 12),
+        const SizedBox(height: 5),
+        GlassCard(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(15),
+            onTap: () async {
+              final now = DateTime.now();
+              final picked = await showDatePicker(
+                context: context,
+                initialDate:
+                    _birthDate ?? DateTime(now.year - 20, now.month, now.day),
+                firstDate: DateTime(1900),
+                lastDate: now,
+              );
+              if (picked != null) {
+                setState(() => _birthDate = picked);
+              }
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  const Icon(Icons.cake_outlined,
+                      color: DesignTokens.primaryGold, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      dateText,
+                      style: TextStyle(
+                        color: _birthDate == null
+                            ? DesignTokens.neutralWhite.withValues(alpha: 0.4)
+                            : DesignTokens.neutralWhite,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.calendar_today_outlined,
+                      color: DesignTokens.primaryGold, size: 18),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _buildTextField(
       TextEditingController ctrl, String label, IconData icon,

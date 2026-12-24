@@ -284,7 +284,7 @@ class AgoraService {
           userId.isEmpty ? 0 : (userId.hashCode & 0x7FFFFFFF);
 
       debugPrint(
-          "🔊 Joining Agora channel: $channelId, uid: $numericUid, token: ${token != null ? 'provided' : 'null'}");
+          "🔊 Joining Agora channel: $channelId, uid: $numericUid, token: provided");
 
       await _engine!.joinChannel(
           token: token,

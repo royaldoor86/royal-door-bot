@@ -414,6 +414,8 @@ class _AdminHandEffectsPageState extends State<AdminHandEffectsPage> {
                                   ),
                                   IconButton(
                                     visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(),
+                                    padding: EdgeInsets.zero,
                                     icon: const Icon(Icons.delete,
                                         color: Colors.red, size: 18),
                                     onPressed: () =>

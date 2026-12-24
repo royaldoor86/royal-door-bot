@@ -18,6 +18,21 @@ function canActorNotifyOwner(ownerData: FirebaseFirestore.DocumentData | undefin
   return followers.includes(actorId) || friends.includes(actorId);
 }
 
+async function isBlockedBetween(firstUid: string, secondUid: string): Promise<boolean> {
+  if (!firstUid || !secondUid || firstUid === secondUid) return false;
+  const db = admin.firestore();
+  const [first, second, firstBlock, secondBlock] = await Promise.all([
+    db.collection("users").doc(firstUid).get(),
+    db.collection("users").doc(secondUid).get(),
+    db.collection("users").doc(firstUid).collection("blockedUsers").doc(secondUid).get(),
+    db.collection("users").doc(secondUid).collection("blockedUsers").doc(firstUid).get(),
+  ]);
+  const firstBlocked: string[] = first.data()?.blockedUsers || [];
+  const secondBlocked: string[] = second.data()?.blockedUsers || [];
+  return firstBlocked.includes(secondUid) || secondBlocked.includes(firstUid) ||
+    firstBlock.exists || secondBlock.exists;
+}
+
 // 1. Enhanced Chat Notification
 export const sendChatNotification = functions.firestore
   .document("chatRooms/{roomId}/messages/{messageId}")
@@ -65,12 +80,9 @@ export const sendChatNotification = functions.firestore
       const userDoc = await admin.firestore().collection("users").doc(uid).get();
       const userData = userDoc.data();
 
-      // في المحادثات الخاصة: لا إشعارات إذا كان هناك حظر في أي اتجاه
-      if (!roomData.isGroup) {
-        const recipientBlocked: string[] = userData?.blockedUsers || [];
-        if (recipientBlocked.includes(senderId) || senderBlockedUsers.includes(uid)) {
-          continue;
-        }
+      // لا نرسل إشعاراً من مستخدم محظور، حتى داخل المجموعات المشتركة.
+      if (await isBlockedBetween(senderId, uid)) {
+        continue;
       }
 
       // التحقق من إعدادات الإشعارات للمستخدم
@@ -95,6 +107,9 @@ export const sendFriendRequestNotification = functions.firestore
   .onCreate(async (snapshot) => {
     const data = snapshot.data();
     if (!data || data.status !== "pending") {
+      return null;
+    }
+    if (await isBlockedBetween(data.senderId, data.receiverId)) {
       return null;
     }
 
@@ -142,6 +157,9 @@ export const sendVisitorNotification = functions.firestore
     if (userId === visitorId) {
       return null;
     }
+    if (await isBlockedBetween(userId, visitorId)) {
+      return null;
+    }
 
     const userDoc = await admin.firestore().collection("users").doc(userId).get();
     const userData = userDoc.data();
@@ -181,7 +199,7 @@ export const sendVisitorNotification = functions.firestore
 // 4. Follow Notification
 export const sendFollowNotification = functions.firestore
   .document("users/{userId}")
-  .onUpdate(async (change) => {
+  .onUpdate(async (change, context) => {
     const before = change.before.data();
     const after = change.after.data();
 
@@ -190,6 +208,9 @@ export const sendFollowNotification = functions.firestore
 
     const newFollowerId = afterFollowers.find((id: string) => !beforeFollowers.includes(id));
     if (!newFollowerId) {
+      return null;
+    }
+    if (await isBlockedBetween(context.params.userId, newFollowerId)) {
       return null;
     }
 
@@ -296,6 +317,9 @@ export const sendMicInviteNotification = functions.firestore
     if (!inviteData) {
       return null;
     }
+    if (await isBlockedBetween(inviteData.fromUserId, inviteData.toUserId)) {
+      return null;
+    }
 
     const userDoc = await admin.firestore().collection("users").doc(inviteData.toUserId).get();
     const userData = userDoc.data();
@@ -349,17 +373,23 @@ export const sendNewPostNotification = functions.firestore
     const friends = Array.isArray(authorDoc.data()?.friends) ? authorDoc.data()?.friends : [];
 
     // اتحاد المتلقين: متابعين + أصدقاء، مع إزالة الكاتب نفسه
-    const recipients = Array.from(new Set([...(followers || []), ...(friends || [])])).filter((uid) => uid !== postData.authorId);
+    const recipients = Array.from(new Set([...(followers || []), ...(friends || [])]))
+      .filter((uid) => uid !== postData.authorId && !authorDoc.data()?.blockedUsers?.includes(uid));
     if (recipients.length === 0) {
       return null;
     }
+    const blockedAuthor = await admin.firestore().collection("users")
+      .where("blockedUsers", "array-contains", postData.authorId).get();
+    const blockedRecipientIds = new Set(blockedAuthor.docs.map((doc) => doc.id));
+    const allowedRecipients = recipients.filter((uid) => !blockedRecipientIds.has(uid));
+    if (allowedRecipients.length === 0) return null;
 
     const notifTitle = "منشور جديد 📝";
     const notifBody = `${authorName} نشر منشوراً جديداً، اطلِع عليه.`;
 
     // احفظ إشعار داخلي لكل متلقي
     const writePromises: Array<Promise<unknown>> = [];
-    recipients.forEach((uid) => {
+    allowedRecipients.forEach((uid) => {
       const ref = admin.firestore().collection("notifications").doc(uid).collection("items").doc();
       writePromises.push(ref.set({
         title: notifTitle,
@@ -374,8 +404,8 @@ export const sendNewPostNotification = functions.firestore
 
     // اجمع كل رموز الأجهزة في دفعات لاستهلاك where-in من Firestore
     const allTokens: string[] = [];
-    for (let i = 0; i < recipients.length; i += 10) {
-      const batch = recipients.slice(i, i + 10);
+    for (let i = 0; i < allowedRecipients.length; i += 10) {
+      const batch = allowedRecipients.slice(i, i + 10);
       const usersSnap = await admin.firestore().collection("users").where(admin.firestore.FieldPath.documentId(), "in", batch).get();
       usersSnap.forEach((u) => {
         const t = u.data()?.fcmToken;
@@ -433,16 +463,21 @@ export const sendNewStoryNotification = functions.firestore
 
     const recipients = Array.from(
       new Set([...(followers || []), ...(friends || [])])
-    ).filter((uid) => uid !== authorId);
+    ).filter((uid) => uid !== authorId && !authorDoc.data()?.blockedUsers?.includes(uid));
     if (recipients.length === 0) {
       return null;
     }
+    const blockedAuthor = await admin.firestore().collection("users")
+      .where("blockedUsers", "array-contains", authorId).get();
+    const blockedRecipientIds = new Set(blockedAuthor.docs.map((doc) => doc.id));
+    const allowedRecipients = recipients.filter((uid) => !blockedRecipientIds.has(uid));
+    if (allowedRecipients.length === 0) return null;
 
     const notifTitle = "قصة جديدة 🌟";
     const notifBody = `${authorName} نشر قصة جديدة، اطلع عليها الآن.`;
 
     const writePromises: Array<Promise<unknown>> = [];
-    recipients.forEach((uid) => {
+    allowedRecipients.forEach((uid) => {
       const ref = admin.firestore()
         .collection("notifications")
         .doc(uid)
@@ -460,8 +495,8 @@ export const sendNewStoryNotification = functions.firestore
     });
 
     const allTokens: string[] = [];
-    for (let i = 0; i < recipients.length; i += 10) {
-      const batch = recipients.slice(i, i + 10);
+    for (let i = 0; i < allowedRecipients.length; i += 10) {
+      const batch = allowedRecipients.slice(i, i + 10);
       const usersSnap = await admin.firestore()
         .collection("users")
         .where(admin.firestore.FieldPath.documentId(), "in", batch)
@@ -588,6 +623,9 @@ export const sendStoryInteractionNotification = functions.firestore
     if (!ownerId || ownerId === replyData.userId) {
       return null;
     }
+    if (await isBlockedBetween(ownerId, replyData.userId)) {
+      return null;
+    }
 
     const ownerDoc = await admin.firestore().collection("users").doc(ownerId).get();
     const ownerData = ownerDoc.data();
@@ -672,6 +710,9 @@ export const sendGameInviteNotification = functions.firestore
     const inviteId = context.params.inviteId;
     const receiverId = data.receiverId;
     const senderId = data.senderId;
+    if (await isBlockedBetween(senderId, receiverId)) {
+      return null;
+    }
 
     // جلب بيانات المستقبل
     const receiverDoc = await admin.firestore().collection("users").doc(receiverId).get();
@@ -1038,6 +1079,9 @@ async function notifyContentActors(params: ContentActorNotificationParams): Prom
     if (actorId === params.ownerId) {
       continue;
     }
+    if (await isBlockedBetween(params.ownerId, actorId)) {
+      continue;
+    }
     if (!canActorNotifyOwner(ownerData, actorId)) {
       continue;
     }
@@ -1191,16 +1235,22 @@ export const sendNewReelNotification = functions.firestore
     const followers = Array.isArray(authorDoc.data()?.followers) ? authorDoc.data()?.followers : [];
     const friends = Array.isArray(authorDoc.data()?.friends) ? authorDoc.data()?.friends : [];
 
-    const recipients = Array.from(new Set([...(followers || []), ...(friends || [])])).filter((uid) => uid !== reelData.authorId);
+    const recipients = Array.from(new Set([...(followers || []), ...(friends || [])]))
+      .filter((uid) => uid !== reelData.authorId && !authorDoc.data()?.blockedUsers?.includes(uid));
     if (recipients.length === 0) {
       return null;
     }
+    const blockedAuthor = await admin.firestore().collection("users")
+      .where("blockedUsers", "array-contains", reelData.authorId).get();
+    const blockedRecipientIds = new Set(blockedAuthor.docs.map((doc) => doc.id));
+    const allowedRecipients = recipients.filter((uid) => !blockedRecipientIds.has(uid));
+    if (allowedRecipients.length === 0) return null;
 
     const notifTitle = "ريلز جديد 🎬";
     const notifBody = `${authorName} نشر ريلزاً جديداً، شاهده الآن.`;
 
     const writePromises: Array<Promise<unknown>> = [];
-    recipients.forEach((uid) => {
+    allowedRecipients.forEach((uid) => {
       const ref = admin.firestore().collection("notifications").doc(uid).collection("items").doc();
       writePromises.push(ref.set({
         title: notifTitle,
@@ -1214,8 +1264,8 @@ export const sendNewReelNotification = functions.firestore
     });
 
     const allTokens: string[] = [];
-    for (let i = 0; i < recipients.length; i += 10) {
-      const batch = recipients.slice(i, i + 10);
+    for (let i = 0; i < allowedRecipients.length; i += 10) {
+      const batch = allowedRecipients.slice(i, i + 10);
       const usersSnap = await admin.firestore().collection("users").where(admin.firestore.FieldPath.documentId(), "in", batch).get();
       usersSnap.forEach((u) => {
         const t = u.data()?.fcmToken;

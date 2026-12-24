@@ -4,14 +4,6 @@ import '../models/vip_model.dart';
 class VIPService {
   static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  static VIPLevel _parseLevel(String? level) {
-    if (level == null) return VIPLevel.none;
-    return VIPLevel.values.firstWhere(
-      (e) => e.name == level,
-      orElse: () => VIPLevel.none,
-    );
-  }
-
   /// جلب حالة VIP للمستخدم
   static Future<VIPStatus> getUserVIPStatus(String userId) async {
     final doc = await _firestore.collection('users').doc(userId).get();

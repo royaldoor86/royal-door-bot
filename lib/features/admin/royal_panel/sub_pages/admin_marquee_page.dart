@@ -247,6 +247,8 @@ class _AdminMarqueePageState extends State<AdminMarqueePage> {
                 children: [
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(),
+                    padding: EdgeInsets.zero,
                     icon: const Icon(Icons.edit,
                         color: Colors.white70, size: 18),
                     tooltip: 'تعديل الإعلان',
@@ -254,6 +256,8 @@ class _AdminMarqueePageState extends State<AdminMarqueePage> {
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(),
+                    padding: EdgeInsets.zero,
                     icon: const Icon(Icons.delete_sweep_outlined,
                         color: Colors.redAccent, size: 18),
                     tooltip: 'حذف الإعلان',

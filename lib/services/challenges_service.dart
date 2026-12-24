@@ -58,7 +58,6 @@ class ChallengesService {
     final callable = _functions.httpsCallable('updateUserPointsXP');
     final result = await callable.call({
       'uid': uid,
-      'stars': stars,
       'stars': stars, // Legacy sync
       'xp': xp,
       'level': level,

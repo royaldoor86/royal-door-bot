@@ -1,7 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -437,6 +436,8 @@ class _AdminChallengesPageState extends State<AdminChallengesPage>
                                         children: [
                                           IconButton(
                                             visualDensity: VisualDensity.compact,
+                                            constraints: const BoxConstraints(),
+                                            padding: EdgeInsets.zero,
                                             tooltip: 'المتصدرين',
                                             icon: const Icon(Icons.leaderboard, color: Colors.purple, size: 18),
                                             onPressed: () {
@@ -453,6 +454,8 @@ class _AdminChallengesPageState extends State<AdminChallengesPage>
                                           ),
                                           IconButton(
                                             visualDensity: VisualDensity.compact,
+                                            constraints: const BoxConstraints(),
+                                            padding: EdgeInsets.zero,
                                             tooltip: 'التفاصيل',
                                             icon: const Icon(Icons.info_outline, color: Colors.white70, size: 18),
                                             onPressed: () => _showChallengeDetails(challenge.id, data),
@@ -586,7 +589,7 @@ class _AdminChallengesPageState extends State<AdminChallengesPage>
                 children: [
                   Icon(Icons.add_photo_alternate, color: goldColor, size: 40),
                   const SizedBox(height: 8),
-                  Text(
+                  const Text(
                     'اضغط لاختيار صورة',
                     style: TextStyle(color: Colors.white38, fontSize: 14),
                   ),
@@ -994,7 +997,7 @@ class _AdminChallengesPageState extends State<AdminChallengesPage>
                                         children: [
                                           Icon(Icons.add_photo_alternate, color: goldColor, size: 40),
                                           const SizedBox(height: 8),
-                                          Text('اضغط لتغيير الصورة', style: TextStyle(color: Colors.white38, fontSize: 12)),
+                                          const Text('اضغط لتغيير الصورة', style: TextStyle(color: Colors.white38, fontSize: 12)),
                                         ],
                                       );
                                     },
@@ -1005,7 +1008,7 @@ class _AdminChallengesPageState extends State<AdminChallengesPage>
                                   children: [
                                     Icon(Icons.add_photo_alternate, color: goldColor, size: 40),
                                     const SizedBox(height: 8),
-                                    Text('اضغط لاختيار صورة', style: TextStyle(color: Colors.white38, fontSize: 12)),
+                                    const Text('اضغط لاختيار صورة', style: TextStyle(color: Colors.white38, fontSize: 12)),
                                   ],
                                 ),
                     ),

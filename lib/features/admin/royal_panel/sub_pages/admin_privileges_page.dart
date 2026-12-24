@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../services/royal_privilege_service.dart';
-import 'package:royaldoor/widgets/admin_grid.dart';
+import '../../../../services/notifications_service.dart';
 
 /// إدارة الامتيازات الملكية لكل مستخدم — تفعيل/إلغاء يدوي + ضبط المستوى
 class AdminPrivilegesPage extends StatefulWidget {
@@ -71,6 +71,22 @@ class _AdminPrivilegesPageState extends State<AdminPrivilegesPage> {
         await _selected!.reference.update({
           'privilegeSettings.$id': value,
         });
+        String privilegeTitle = id;
+        for (final p in RoyalPrivilegeService.catalog) {
+          if (p.id == id) {
+            privilegeTitle = p.title;
+            break;
+          }
+        }
+        await NotificationsService.notifyRoyalGrant(
+          userId: _selected!.id,
+          title: value
+              ? 'امتياز ملكي جديد مُنح لك 🎖️'
+              : 'تعديل على امتيازاتك 📋',
+          body: value
+              ? 'قام الديوان الملكي بتفعيل امتياز "$privilegeTitle" في حسابك.'
+              : 'قام الديوان الملكي بإيقاف امتياز "$privilegeTitle" في حسابك.',
+        );
       }
       final fresh = await _selected!.reference.get();
       setState(() => _userData = fresh.data() ?? {});
@@ -91,6 +107,12 @@ class _AdminPrivilegesPageState extends State<AdminPrivilegesPage> {
         'userLevel': level.clamp(1, 30),
         'lastAdminLevelUpdateAt': FieldValue.serverTimestamp(),
       });
+      await NotificationsService.notifyRoyalGrant(
+        userId: _selected!.id,
+        title: 'تحديث مستواك الملكي 📈',
+        body:
+            'قام الديوان الملكي بتحديث مستواك الملكي إلى ROYAL ${level.clamp(1, 30)}.',
+      );
       final fresh = await _selected!.reference.get();
       setState(() => _userData = fresh.data() ?? {});
     } catch (e) {
@@ -327,6 +349,8 @@ class _AdminPrivilegesPageState extends State<AdminPrivilegesPage> {
                       style: TextStyle(color: Colors.white70)),
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(),
+                    padding: EdgeInsets.zero,
                     onPressed: _saving
                         ? null
                         : () => _setLevel(level - 1),
@@ -340,6 +364,8 @@ class _AdminPrivilegesPageState extends State<AdminPrivilegesPage> {
                           fontWeight: FontWeight.bold)),
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(),
+                    padding: EdgeInsets.zero,
                     onPressed: _saving || level >= 30
                         ? null
                         : () => _setLevel(level + 1),

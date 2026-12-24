@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
-import 'package:provider/provider.dart';
 import '../royal_quest/theme/app_theme.dart';
-import '../royal_quest/providers/game_provider.dart';
 import 'royal_xo_provider.dart';
 import 'royal_xo_sound_service.dart';
 
@@ -42,7 +39,7 @@ class _RoyalXoResultState extends State<RoyalXoResult> {
 
   @override
   void dispose() {
-    _soundService.dispose();
+    // لا نُتلف الـ singleton — الخدمة مشتركة بين كل شاشات اللعبة
     super.dispose();
   }
 

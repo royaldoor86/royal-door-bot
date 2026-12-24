@@ -44,9 +44,13 @@ extension PrivacyLevelExtension on PrivacyLevel {
       case 'public':
         return PrivacyLevel.public;
       case 'friends_only':
+      case 'friendsOnly':
         return PrivacyLevel.friendsOnly;
       case 'friends_of_friends':
+      case 'friendsOfFriends':
         return PrivacyLevel.friendsOfFriends;
+      case 'private':
+        return PrivacyLevel.friendsOnly;
       default:
         return PrivacyLevel.public;
     }

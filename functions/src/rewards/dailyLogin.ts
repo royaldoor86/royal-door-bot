@@ -25,25 +25,34 @@ export const claimDailyLogin = onCall(
     const today = new Date(now);
     today.setHours(0, 0, 0, 0);
 
-    let nextStreak = 1;
+    // المصدر الأساسي للسلسلة هو daily_logins، مع الرجوع إلى حقول
+    // المستخدم القديمة (lastClaimedAt / lastDailyLogin / rewardStreak)
+    // حتى لا تُفقد السلسلة أو يحدث خطأ already-exists لمستخدم قديم.
+    let prevStreak = 0;
+    let lastLogin: Date | null = null;
     if (dailyLoginSnap.exists) {
       const data = dailyLoginSnap.data();
-      const lastLogin = data?.lastLogin?.toDate?.() || null;
-      nextStreak = data?.streak || 1;
-      if (lastLogin) {
-        const elapsedMs = now.getTime() - lastLogin.getTime();
-        if (elapsedMs < 24 * 60 * 60 * 1000) {
-          throw new HttpsError("already-exists", "يجب الانتظار 24 ساعة بين المكافآت");
-        }
-        const last = new Date(lastLogin);
-        last.setHours(0, 0, 0, 0);
-        const diff = (today.getTime() - last.getTime()) / (1000 * 60 * 60 * 24);
-        if (diff === 1) {
-          nextStreak += 1;
-        } else if (diff > 1) {
-          nextStreak = 1;
-        }
+      lastLogin = data?.lastLogin?.toDate?.() || null;
+      prevStreak = data?.streak ?? 0;
+    } else {
+      const userData = (await transaction.get(userRef)).data() ?? {};
+      const lastTs = userData.lastClaimedAt ?? userData.lastDailyLogin;
+      lastLogin = lastTs?.toDate?.() ?? null;
+      prevStreak = userData.rewardStreak ?? userData.dailyStreak ?? 0;
+    }
+
+    let nextStreak = 1;
+    if (lastLogin) {
+      const elapsedMs = now.getTime() - lastLogin.getTime();
+      if (elapsedMs < 24 * 60 * 60 * 1000) {
+        throw new HttpsError("already-exists", "يجب الانتظار 24 ساعة بين المكافآت");
       }
+      const last = new Date(lastLogin);
+      last.setHours(0, 0, 0, 0);
+      const diff = (today.getTime() - last.getTime()) / (1000 * 60 * 60 * 24);
+      nextStreak = diff === 1 ? prevStreak + 1 : 1;
+    } else if (prevStreak > 0) {
+      nextStreak = prevStreak + 1;
     }
 
     // حساب الجائزة بناءً على اليوم (دوري أسبوعي - كل 7 أيام)

@@ -7,7 +7,8 @@ service cloud.firestore {
     function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
 
     function ownsTitle(userId, titleId, titleName, titleImageUrl) {
-      let inventoryPath = /databases/$(database)/documents/users/$(userId)/inventory/$(titleId);
+      let safeTitleId = titleId is string && titleId != '' ? titleId : '__invalid__';
+      let inventoryPath = /databases/$(database)/documents/users/$(userId)/inventory/$(safeTitleId);
       return isOwner(userId) &&
         titleId is string && titleId != '' &&
         exists(inventoryPath) &&
@@ -105,9 +106,30 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(ownerId)).data.get('friends', []);
     }
 
+    function isBlockedBetweenUsers(firstUid, secondUid) {
+      return isSignedIn() &&
+        (secondUid in get(/databases/$(database)/documents/users/$(firstUid)).data.get('blockedUsers', []) ||
+         firstUid in get(/databases/$(database)/documents/users/$(secondUid)).data.get('blockedUsers', []));
+    }
+
     function isBlockedBetween(ownerId) {
-      return request.auth.uid in
-        get(/databases/$(database)/documents/users/$(ownerId)).data.get('blockedUsers', []);
+      return isBlockedBetweenUsers(request.auth.uid, ownerId);
+    }
+
+    function isBlockedInDirectChat(roomData) {
+      let participants = roomData.get('participants', roomData.get('participantIds', []));
+      return roomData.get('isGroup', false) != true &&
+        participants.size() == 2 &&
+        request.auth.uid in participants &&
+        (isBlockedBetweenUsers(request.auth.uid, participants[0]) ||
+         isBlockedBetweenUsers(request.auth.uid, participants[1]));
+    }
+
+    function isBlockedInConversation(conversationData) {
+      let firstUid = conversationData.get('senderId', conversationData.get('userId', ''));
+      let secondUid = conversationData.get('receiverId', conversationData.get('recipientId', ''));
+      return firstUid != '' && secondUid != '' &&
+        isBlockedBetweenUsers(firstUid, secondUid);
     }
 
     // الرؤية الكاملة لمستند واحد (get):
@@ -165,6 +187,18 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // سجلات الهدايا المرسلة — قراءة للأدمن فقط (لوحة التحكم)
+    match /gift_logs/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // الاستثمارات النشطة (مجموعة فرعية تحت المستخدمين) — قراءة للأدمن فقط
+    match /{path=**}/active_investments/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     // --- المعرفات المميزة (special_ids) ---
     match /special_ids/{id} {
       allow read: if isSignedIn();
@@ -173,6 +207,16 @@ service cloud.firestore {
           // السماح بتحديث حقول البيع عند الشراء
           (isSignedIn() &&
            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isSold', 'ownerUid', 'soldTo', 'soldAt', 'returnedAt']));
+      allow delete: if isAdmin();
+    }
+
+    // --- معرفات الغرف المخصصة (room_ids) — منفصلة تماماً عن معرفات البروفايل ---
+    // القراءة للجميع المسجلين (المتجر + معلومات الغرفة)، والكتابة للأدمن فقط —
+    // الشراء والتعيين والإزالة تتم عبر Cloud Functions (Admin SDK).
+    match /room_ids/{id} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin();
+      allow update: if isAdmin();
       allow delete: if isAdmin();
     }
 
@@ -186,6 +230,16 @@ service cloud.firestore {
     match /mic_styles/{id} { allow read: if true; allow write: if isAdmin(); }
     match /royal_seats/{id} { allow read: if true; allow write: if isAdmin(); }
     match /profile_gifs/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /hand_effects/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /challenge_logs/{userId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+      match /logs/{logId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if false;
+      }
+    }
+    match /vip_ranks/{id} { allow read, write: if isAdmin(); }
     match /recharge_plans/{id} { allow read: if true; allow write: if isAdmin(); }
     match /store_items/{id} { allow read: if true; allow write: if isAdmin(); }
     match /store_packages/{id} { allow read: if true; allow write: if isAdmin(); }
@@ -195,6 +249,15 @@ service cloud.firestore {
     match /vehicles/{id} { allow read: if true; allow write: if isAdmin(); }
     match /badges_templates/{id} { allow read: if true; allow write: if isAdmin(); }
     match /titles/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /achievements/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /achievements_logs/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if false;
+      match /logs/{logId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if false;
+      }
+    }
     match /levels/{id} { allow read: if true; }
     match /store_levels/{id} { allow read: if true; }
     match /effects/{id} { allow read: if true; allow write: if isAdmin(); }
@@ -208,16 +271,26 @@ service cloud.firestore {
 
     // --- طلبات الصداقة ---
     match /friendRequests/{requestId} {
-      allow read: if isSignedIn() &&
+      allow get: if isSignedIn() &&
+          (resource.data.get('senderId', '') == request.auth.uid ||
+           resource.data.get('receiverId', '') == request.auth.uid) &&
+          !isBlockedBetweenUsers(resource.data.get('senderId', ''),
+            resource.data.get('receiverId', ''));
+      // list: بلا فحص حظر — استعلامات القوائم لا تحتمل استدعاءات get() لكل مستند
+      allow list: if isSignedIn() &&
           (resource.data.get('senderId', '') == request.auth.uid ||
            resource.data.get('receiverId', '') == request.auth.uid);
       allow create: if isSignedIn() &&
-          request.resource.data.get('senderId', '') == request.auth.uid;
+          request.resource.data.get('senderId', '') == request.auth.uid &&
+          !isBlockedBetweenUsers(request.auth.uid,
+            request.resource.data.get('receiverId', ''));
       allow update: if isSignedIn() &&
           (resource.data.get('senderId', '') == request.auth.uid ||
            resource.data.get('receiverId', '') == request.auth.uid ||
            request.resource.data.get('senderId', '') == request.auth.uid ||
-           resource.resource.data.get('receiverId', '') == request.auth.uid);
+           resource.data.get('receiverId', '') == request.auth.uid) &&
+          !isBlockedBetweenUsers(resource.data.get('senderId', ''),
+            resource.data.get('receiverId', ''));
       allow delete: if isSignedIn() &&
           (resource.data.get('senderId', '') == request.auth.uid ||
            resource.data.get('receiverId', '') == request.auth.uid);
@@ -233,6 +306,8 @@ service cloud.firestore {
       // الإنشاء: المرسل فقط (senderId == uid)
       allow create: if isSignedIn() &&
           request.resource.data.get('senderId', '') == request.auth.uid &&
+          !isBlockedBetweenUsers(request.auth.uid,
+            request.resource.data.get('receiverId', '')) &&
           request.resource.data.get('status', '') == 'pending' &&
           request.resource.data.get('createdAt', '') == request.time &&
           request.resource.data.get('expiresAt', '') > request.time;
@@ -247,6 +322,8 @@ service cloud.firestore {
       // - منع تغيير senderId أو receiverId أو roomName
       // - منع تعديل الحقول المحمية خارج الانتقالات المحددة
       allow update: if isSignedIn() &&
+          !isBlockedBetweenUsers(resource.data.get('senderId', ''),
+        resource.data.get('receiverId', '')) &&
           // التحقق من الانتقالات المسموحة فقط
           (
             // 1. المرسل يمكن إلغاء الدعوة: pending -> cancelled
@@ -313,6 +390,8 @@ service cloud.firestore {
       // الإنشاء: المرسل فقط (senderId == uid)
       allow create: if isSignedIn() &&
           request.resource.data.get('senderId', '') == request.auth.uid &&
+          !isBlockedBetweenUsers(request.auth.uid,
+            request.resource.data.get('receiverId', '')) &&
           request.resource.data.get('status', '') == 'pending' &&
           request.resource.data.get('createdAt', '') == request.time &&
           request.resource.data.get('expiresAt', '') > request.time;
@@ -327,6 +406,8 @@ service cloud.firestore {
       // - منع تغيير senderId أو receiverId أو roomName
       // - منع تعديل الحقول المحمية خارج الانتقالات المحددة
       allow update: if isSignedIn() &&
+          !isBlockedBetweenUsers(resource.data.get('senderId', ''),
+        resource.data.get('receiverId', '')) &&
           // التحقق من الانتقالات المسموحة فقط
           (
             // 1. المرسل يمكن إلغاء الدعوة: pending -> cancelled
@@ -426,6 +507,8 @@ service cloud.firestore {
           request.resource.data.get('rewardGems', 0) == 0 &&
           request.resource.data.get('rewardPoints', 0) == 0 &&
           request.resource.data.get('rewardStars', 0) == 0 &&
+          request.resource.data.get('freeFamilyCreationCredits', 0) == 0 &&
+          request.resource.data.get('roomTournamentMonthlyWins', 0) == 0 &&
           request.resource.data.get('rewards_wallet_points', 0) == 0 &&
           request.resource.data.get('rewards_wallet_stars', 0) == 0 &&
           request.resource.data.get('royalXP', 0) == 0 &&
@@ -438,7 +521,16 @@ service cloud.firestore {
           request.resource.data.keys().hasAll(['birthDate', 'ageVerified']);
       
       // التحديث: المالك أو الأدمن فقط
-      allow update: if isAdmin() ||
+        allow update: if
+          (isOwner(userId) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points']) &&
+           request.resource.data.get('points', 0) is number &&
+           request.resource.data.get('points', 0) <= resource.data.get('points', 0)) ||
+          (isOwner(userId) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stars']) &&
+           request.resource.data.get('stars', 0) is number &&
+           request.resource.data.get('stars', 0) <= resource.data.get('stars', 0)) ||
+          isAdmin() ||
           (isOwner(userId) &&
               request.resource.data.get('birthDate', resource.data.get('birthDate', null)) == resource.data.get('birthDate', null) &&
               request.resource.data.get('ageVerified', resource.data.get('ageVerified', false)) == resource.data.get('ageVerified', false) &&
@@ -454,6 +546,13 @@ service cloud.firestore {
                 'role',
                 'isAdmin',
                 'isOwner',
+                'blockedUsers',
+                'blockedBy',
+                'friends',
+                'followers',
+                'following',
+                'profileLikes',
+                'likedProfiles',
                 'vipRank',
                 'vipExpiryDate',
                 'accountLevel',
@@ -492,16 +591,10 @@ service cloud.firestore {
                 'agentData',
                 'privilegeSettings',
                 'privileges',
+                'freeFamilyCreationCredits',
+                'roomTournamentMonthlyWins',
                 'hasAntiKick'
-              ])) ||
-              (isOwner(userId) &&
-               request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['friends', 'followers', 'following'])) ||
-          // التفاعل الاجتماعي المتبادل: مسموح بتعديل مصفوفات العلاقات فقط
-          // على وثائق الآخرين (إضافة/إزالة صديق أو متابع) دون باقي الحقول
-          (isSignedIn() &&
-           request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['friends', 'followers', 'following', 'profileLikes']));
+              ]));
 
       // إعدادات الإشعارات والخصوصية - يمكن للمستخدم تحديث إعداداته الخاصة
       match /settings/{all=**} {
@@ -529,8 +622,7 @@ service cloud.firestore {
       // قائمة المحظورين - يمكن للمستخدم إدارة قائمته الخاصة
       match /blockedUsers/{blockedUserId} {
         allow read: if isOwner(userId) || isAdmin();
-        allow create: if isOwner(userId);
-        allow delete: if isOwner(userId);
+        allow create, update, delete: if isAdmin();
       }
 
       match /friendly_logs/{logId} {
@@ -560,6 +652,11 @@ service cloud.firestore {
         allow delete: if isOwner(userId) &&
             (resource.data.get('type', '') != 'title' ||
            getAfter(/databases/$(database)/documents/users/$(userId)).data.get('activeTitleId', '') != itemId);
+      }
+
+      match /room_tournament_rewards/{rewardId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if false;
       }
 
       // Royal ID History collection - المستخدم يمكن قراءة وكتابة سجل معرفاته
@@ -640,28 +737,38 @@ service cloud.firestore {
     match /posts/{postId} {
       // get: فحص صارم لكل مستند — الحسابات الخاصة لا تُقرأ إلا من متابعيها/أصدقائها
       allow get: if isSignedIn() &&
-          canViewUserContent(resource.data.get('authorId', ''), resource.data.get('privacy', 'public'));
+          (resource.data.get('privacy', 'public') == 'public' ||
+           request.auth.uid in resource.data.get('visibleTo', []) ||
+           canViewUserContent(resource.data.get('authorId', ''), resource.data.get('privacy', 'public')));
       // list: نفس القيود السابقة حتى لا تنكسر خلاصات التطبيق (الفلترة الدقيقة في التطبيق)
+      // + visibleTo: المحتوى غير العام الممنوح صراحةً (arrayContains قابل للإثبات في الاستعلام)
       allow list: if isSignedIn() &&
           (resource.data.get('privacy', 'public') == 'public' ||
+           request.auth.uid in resource.data.get('visibleTo', []) ||
            canViewUserContent(resource.data.get('authorId', ''), resource.data.get('privacy', 'public')));
       allow create: if isSignedIn() &&
           request.resource.data.get('authorId', request.auth.uid) == request.auth.uid &&
-          request.resource.data.get('privacy', 'public') in ['public', 'friendsOnly', 'friendsOfFriends', 'private'];
-      allow update: if isSignedIn() && (resource.data.authorId == request.auth.uid || isAdmin() || request.resource.data.diff(resource.data).affectedKeys().hasAny(['likes', 'commentCount', 'sharesCount']));
+          request.resource.data.get('privacy', 'public') in ['public', 'friendsOnly', 'friendsOfFriends', 'private', 'friends_only', 'friends_of_friends'];
+        allow update: if isSignedIn() && (resource.data.authorId == request.auth.uid || isAdmin() ||
+          (!isBlockedBetween(resource.data.get('authorId', '')) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasAny(['likes', 'commentCount', 'sharesCount'])));
       allow delete: if (isSignedIn() && resource.data.authorId == request.auth.uid) || isAdmin();
 
         match /comments/{id} {
         allow read: if canViewUserContent(get(/databases/$(database)/documents/posts/$(postId)).data.get('authorId', ''), get(/databases/$(database)/documents/posts/$(postId)).data.get('privacy', 'public'));
         allow create: if isSignedIn() &&
             request.resource.data.get('text', '').size() <= 4000 &&
-          request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
+          request.resource.data.get('userId', request.auth.uid) == request.auth.uid &&
+          !isBlockedBetween(get(/databases/$(database)/documents/posts/$(postId)).data.get('authorId', ''));
         // الإعجاب على تعليق ليس تعديلاً على التعليق نفسه — نسمح بتغيير حقل likes فقط
         allow update: if isAdmin() ||
-          (isSignedIn() && (resource.data.get('userId', '') == request.auth.uid ||
-           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])));
+          (isSignedIn() && !isBlockedBetween(
+             get(/databases/$(database)/documents/posts/$(postId)).data.get('authorId', '')) &&
+           (resource.data.get('userId', '') == request.auth.uid ||
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])));
         allow delete: if isAdmin() ||
-          (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
+          (isSignedIn() && (resource.data.get('userId', '') == request.auth.uid ||
+            get(/databases/$(database)/documents/posts/$(postId)).data.get('authorId', '') == request.auth.uid));
         }
     }
 
@@ -673,17 +780,20 @@ service cloud.firestore {
            canViewUserContent(resource.data.get('userId', ''), resource.data.get('privacy', 'public')));
       allow create: if isSignedIn() &&
           request.resource.data.get('userId', request.auth.uid) == request.auth.uid &&
-          request.resource.data.get('privacy', 'public') in ['public', 'friendsOnly', 'friendsOfFriends', 'private'];
+          request.resource.data.get('privacy', 'public') in ['public', 'friendsOnly', 'friendsOfFriends', 'private', 'friends_only', 'friends_of_friends'];
       allow update: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin() ||
           // المشاهدون يمكنهم تسجيل مشاهدتهم والإعجاب فقط — لا تعديل على بقية الحقول
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers']) ||
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']));
+          (!isBlockedBetween(resource.data.get('userId', '')) &&
+           (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers']) ||
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']) ||
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archivedBy']))));
       allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
         match /replies/{id} {
         allow read: if canViewUserContent(get(/databases/$(database)/documents/stories/$(storyId)).data.get('userId', ''), get(/databases/$(database)/documents/stories/$(storyId)).data.get('privacy', 'public'));
         allow create: if isSignedIn() &&
             request.resource.data.get('text', '').size() <= 4000 &&
-          request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
+          request.resource.data.get('userId', request.auth.uid) == request.auth.uid &&
+          !isBlockedBetween(get(/databases/$(database)/documents/stories/$(storyId)).data.get('userId', ''));
         allow update, delete: if isAdmin() ||
           (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
         }
@@ -691,28 +801,36 @@ service cloud.firestore {
 
     match /reels/{reelId} {
       allow get: if isSignedIn() &&
-          canViewUserContent(resource.data.get('authorId', ''), resource.data.get('privacy', 'public'));
+          (resource.data.get('privacy', 'public') == 'public' ||
+           request.auth.uid in resource.data.get('visibleTo', []) ||
+           canViewUserContent(resource.data.get('authorId', ''), resource.data.get('privacy', 'public')));
       allow list: if isSignedIn() &&
           (resource.data.get('privacy', 'public') == 'public' ||
+           request.auth.uid in resource.data.get('visibleTo', []) ||
            canViewUserContent(resource.data.get('authorId', ''), resource.data.get('privacy', 'public')));
       allow create: if isSignedIn() &&
           request.resource.data.get('authorId', request.auth.uid) == request.auth.uid;
       allow update: if isSignedIn() &&
           (resource.data.authorId == request.auth.uid || isAdmin() ||
-           request.resource.data.diff(resource.data).affectedKeys().hasAny(['likes', 'savedBy', 'viewers', 'commentCount', 'shareCount', 'viewCount']));
+           (!isBlockedBetween(resource.data.get('authorId', '')) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasAny(['likes', 'savedBy', 'viewers', 'commentCount', 'shareCount', 'viewCount'])));
       allow delete: if isSignedIn() && (resource.data.authorId == request.auth.uid || isAdmin());
 
       match /comments/{id} {
         allow read: if isSignedIn();
         allow create: if isSignedIn() &&
             request.resource.data.get('text', '').size() <= 4000 &&
-            request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
+          request.resource.data.get('userId', request.auth.uid) == request.auth.uid &&
+          !isBlockedBetween(get(/databases/$(database)/documents/reels/$(reelId)).data.get('authorId', ''));
         // الإعجاب على تعليق ليس تعديلاً على التعليق نفسه — نسمح بتغيير حقل likes فقط
         allow update: if isAdmin() ||
-            (isSignedIn() && (resource.data.get('userId', '') == request.auth.uid ||
-             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])));
+            (isSignedIn() && !isBlockedBetween(
+               get(/databases/$(database)/documents/reels/$(reelId)).data.get('authorId', '')) &&
+             (resource.data.get('userId', '') == request.auth.uid ||
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])));
         allow delete: if isAdmin() ||
-            (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
+            (isSignedIn() && (resource.data.get('userId', '') == request.auth.uid ||
+              get(/databases/$(database)/documents/reels/$(reelId)).data.get('authorId', '') == request.auth.uid));
       }
     }
 
@@ -764,21 +882,29 @@ service cloud.firestore {
 
     // --- 5. الرسائل والمحادثات والغرف (حل مشكلة الاختفاء) ---
     match /chatRooms/{id} {
-      allow read: if isChatParticipant(resource.data) || isDirectChatId(id);
+      allow get: if (isChatParticipant(resource.data) || isDirectChatId(id)) &&
+          !isBlockedInDirectChat(resource.data);
+      // list: بلا فحص حظر — استعلامات القوائم لا تحتمل get() لكل مستند
+      allow list: if isChatParticipant(resource.data) || isDirectChatId(id);
       allow create: if isSignedIn() &&
           (request.resource.data.get('participantIds', []).hasAny([request.auth.uid]) ||
            request.resource.data.get('participants', []).hasAny([request.auth.uid]) ||
-           isDirectChatId(id));
+           isDirectChatId(id)) &&
+          !isBlockedInDirectChat(request.resource.data);
       allow update, delete: if isSignedIn() &&
           (resource.data.get('ownerId', '') == request.auth.uid ||
            request.auth.uid in resource.data.get('participantIds', []) ||
            request.auth.uid in resource.data.get('participants', []) ||
-           isDirectChatId(id));
+           isDirectChatId(id)) &&
+          !isBlockedInDirectChat(resource.data);
       match /messages/{messageId} {
-        allow read: if isChatParticipant(get(/databases/$(database)/documents/chatRooms/$(id)).data) || isDirectChatId(id);
+        allow get: if (isChatParticipant(get(/databases/$(database)/documents/chatRooms/$(id)).data) || isDirectChatId(id)) &&
+            !isBlockedInDirectChat(get(/databases/$(database)/documents/chatRooms/$(id)).data);
+        allow list: if isChatParticipant(get(/databases/$(database)/documents/chatRooms/$(id)).data) || isDirectChatId(id);
         allow create: if (isChatParticipant(get(/databases/$(database)/documents/chatRooms/$(id)).data) || isDirectChatId(id)) &&
             request.resource.data.get('senderId', request.auth.uid) == request.auth.uid &&
-            request.resource.data.get('text', '').size() <= 4000;
+            request.resource.data.get('text', '').size() <= 4000 &&
+            !isBlockedInDirectChat(get(/databases/$(database)/documents/chatRooms/$(id)).data);
         // المرسل يعدّل رسالته بحرية (تعديل النص)؛ المشاركون الآخرون
         // يقتصرون على حقول الحالة فقط — لا يمكنهم تغيير النص أو المرفقات.
         // مسؤول المجموعة يملك صلاحية إشرافية: حذف رسائل الآخرين
@@ -809,35 +935,72 @@ service cloud.firestore {
       }
     }
     match /chats/{id} {
-      allow read: if isChatParticipant(resource.data);
+      allow get: if isChatParticipant(resource.data) &&
+        !isBlockedInDirectChat(resource.data);
+      allow list: if isChatParticipant(resource.data);
       allow create: if isSignedIn() &&
-          request.resource.data.get('participantIds', []).hasAny([request.auth.uid]);
+        request.resource.data.get('participantIds', []).hasAny([request.auth.uid]) &&
+        !isBlockedInDirectChat(request.resource.data);
       allow update, delete: if isSignedIn() &&
           (resource.data.get('ownerId', '') == request.auth.uid ||
-           request.auth.uid in resource.data.get('participantIds', []));
+         request.auth.uid in resource.data.get('participantIds', [])) &&
+        !isBlockedInDirectChat(resource.data);
     }
     match /messages/{id} {
-      allow read: if isSignedIn() &&
+      allow get: if isSignedIn() &&
           (resource.data.get('senderId', '') == request.auth.uid ||
-           request.auth.uid in resource.data.get('participantIds', []));
+         request.auth.uid in resource.data.get('participantIds', [])) &&
+        !isBlockedInConversation(resource.data) &&
+        !isBlockedInDirectChat(resource.data);
+      // list: بلا فحص حظر — استعلامات القوائم لا تحتمل get() لكل مستند
+      allow list: if isSignedIn() &&
+          (resource.data.get('senderId', '') == request.auth.uid ||
+         request.auth.uid in resource.data.get('participantIds', []));
       allow create: if isSignedIn() &&
           request.resource.data.get('text', '').size() <= 4000 &&
-          request.resource.data.get('senderId', request.auth.uid) == request.auth.uid;
-      allow update, delete: if isSignedIn() &&
-          resource.data.get('senderId', '') == request.auth.uid;
+        request.resource.data.get('senderId', request.auth.uid) == request.auth.uid &&
+        !isBlockedInConversation(request.resource.data) &&
+        !isBlockedInDirectChat(request.resource.data);
+      allow update: if isSignedIn() &&
+        resource.data.get('senderId', '') == request.auth.uid &&
+        !isBlockedInConversation(resource.data) &&
+        !isBlockedInDirectChat(resource.data);
+      allow delete: if isSignedIn() &&
+        resource.data.get('senderId', '') == request.auth.uid;
     }
     match /conversations/{id} {
-      allow read: if isSignedIn() &&
+      allow get: if isSignedIn() &&
           (resource.data.get('senderId', '') == request.auth.uid ||
            resource.data.get('userId', '') == request.auth.uid ||
-           request.auth.uid in resource.data.get('participantIds', []));
+         request.auth.uid in resource.data.get('participantIds', [])) &&
+        !isBlockedInConversation(resource.data) &&
+        !isBlockedInDirectChat(resource.data);
+      // list: بلا فحص حظر — استعلامات القوائم لا تحتمل get() لكل مستند
+      allow list: if isSignedIn() &&
+          (resource.data.get('senderId', '') == request.auth.uid ||
+           resource.data.get('userId', '') == request.auth.uid ||
+         request.auth.uid in resource.data.get('participantIds', []));
       allow create: if isSignedIn() &&
           (request.resource.data.get('senderId', request.auth.uid) == request.auth.uid ||
-           request.resource.data.get('userId', request.auth.uid) == request.auth.uid);
+         request.resource.data.get('userId', request.auth.uid) == request.auth.uid) &&
+        !isBlockedInConversation(request.resource.data) &&
+        !isBlockedInDirectChat(request.resource.data);
       allow update, delete: if isSignedIn() &&
           (resource.data.get('senderId', '') == request.auth.uid ||
-           resource.data.get('userId', '') == request.auth.uid);
+         resource.data.get('userId', '') == request.auth.uid) &&
+        !isBlockedInConversation(resource.data) &&
+        !isBlockedInDirectChat(resource.data);
     }
+    // قواعد قراءة لمجموعات collectionGroup في لوحة الأدمن
+    // (online_users و mic_seats موجودة تحت rooms/{roomId}/ لكن collectionGroup
+    //  يتطلب قاعدة تسمح بالقراءة على أي مسار ممكن)
+    match /{path=**}/online_users/{userId} {
+      allow read: if isSignedIn();
+    }
+    match /{path=**}/mic_seats/{seatId} {
+      allow read: if isSignedIn();
+    }
+
     match /rooms/{roomId} {
       allow read: if true;
       // الأنماط المدفوعة لا يمكن إنشاؤها مباشرة — تُفعَّل عبر purchaseMicMode فقط
@@ -1042,6 +1205,10 @@ service cloud.firestore {
     match /room_battles/{id} { allow read, write: if isSignedIn(); }
     match /ludo_online/{id} { allow read, write: if isSignedIn(); }
     match /tournaments/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /room_tournament_awards/{awardId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
 
     // --- 8. العائلات والعلاقات ---
     match /families/{id} {
@@ -1097,11 +1264,27 @@ service cloud.firestore {
         allow write: if isFamilyManager(id);
       }
     }
-    match /friends/{id} { allow read, write: if isSignedIn(); }
-    match /follows/{id} { allow read, write: if isSignedIn(); }
-    match /followers/{id} { allow read, write: if isSignedIn(); }
-    match /friendships/{id} { allow read, write: if isSignedIn(); }
-    match /friend_requests/{id} { allow read, write: if isSignedIn(); }
+    match /friends/{id} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /follows/{id} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(id) && request.resource.data.get('count', 0) == 0;
+      allow update, delete: if isAdmin();
+      match /items/{itemId} {
+        allow read: if isSignedIn();
+        allow write: if isAdmin();
+      }
+    }
+    match /followers/{id} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(id) && request.resource.data.get('count', 0) == 0;
+      allow update, delete: if isAdmin();
+      match /items/{itemId} {
+        allow read: if isSignedIn();
+        allow write: if isAdmin();
+      }
+    }
+    match /friendships/{id} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /friend_requests/{id} { allow read: if isSignedIn(); allow write: if isAdmin(); }
 
     // --- 9. الإدارة والرقابة ---
     match /admin_config/{id} { allow read, write: if isAdmin(); }
@@ -1193,13 +1376,21 @@ service cloud.firestore {
     // --- 10. الإشعارات والمهام اليومية ---
     match /notifications/{id} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn();
+      allow create: if isSignedIn() &&
+          (isAdmin() ||
+           (request.resource.data.get('to', request.resource.data.get('userId', '')) != '' &&
+            request.resource.data.get('from', request.resource.data.get('senderId', request.auth.uid)) == request.auth.uid &&
+            !isBlockedBetweenUsers(request.auth.uid,
+              request.resource.data.get('to', request.resource.data.get('userId', '')))));
       allow update, delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
     }
     match /notifications/{userId}/items/{itemId} {
       allow read: if isOwner(userId) || isAdmin();
       allow update, delete: if isOwner(userId) || isAdmin();
-      allow create: if isSignedIn();
+      allow create: if isSignedIn() &&
+          (isAdmin() ||
+           (request.resource.data.get('senderId', request.auth.uid) == request.auth.uid &&
+        !isBlockedBetweenUsers(request.auth.uid, userId)));
     }
     match /admin_settings/{id} {
       allow read: if isSignedIn();
@@ -1262,6 +1453,20 @@ service cloud.firestore {
         (isAdmin() || isFamilyMember(resource.data.get('familyId', '')));
       allow delete: if isSignedIn() &&
         (isAdmin() || isFamilyMember(resource.data.get('familyId', '')));
+    }
+
+    // فعاليات العائلة — القراءة لأعضاء العائلة، والمشاركة (update) لأعضائها أيضاً
+    match /family_events/{id} {
+      allow read: if isSignedIn() &&
+        (isAdmin() || isFamilyMember(resource.data.get('familyId', '')));
+      allow create: if isSignedIn() &&
+        isFamilyMember(request.resource.data.get('familyId', '')) &&
+        request.resource.data.get('familyId', '') != '';
+      allow update: if isSignedIn() &&
+        (isAdmin() || isFamilyMember(resource.data.get('familyId', '')));
+      allow delete: if isSignedIn() &&
+        (isAdmin() || isFamilyManager(resource.data.get('familyId', '')) ||
+         resource.data.get('createdBy', '') == request.auth.uid);
     }
 
     // --- 12. التحديات والـ VIP ---

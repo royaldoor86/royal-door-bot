@@ -1,4 +1,5 @@
 import 'package:just_audio/just_audio.dart';
+import '../../../../services/user_settings_service.dart';
 
 class SoundService {
   static AudioPlayer? _audioPlayer;
@@ -15,6 +16,7 @@ class SoundService {
   }
 
   static Future<void> playWinSound() async {
+    if (!UserSettingsService.soundEffectsEnabled) return;
     try {
       await _player.stop();
       await _player.setAsset('assets/sounds/Win.mp3');
@@ -25,6 +27,7 @@ class SoundService {
   }
 
   static Future<void> playLossSound() async {
+    if (!UserSettingsService.soundEffectsEnabled) return;
     try {
       await _player.stop();
       await _player.setAsset('assets/sounds/game over.mp3');
@@ -35,6 +38,7 @@ class SoundService {
   }
 
   static Future<void> playCorrectAnswerSound() async {
+    if (!UserSettingsService.soundEffectsEnabled) return;
     try {
       await _player.stop();
       await _player.setAsset('assets/sounds/answer win.mp3');
@@ -45,6 +49,7 @@ class SoundService {
   }
 
   static Future<void> playWrongAnswerSound() async {
+    if (!UserSettingsService.soundEffectsEnabled) return;
     try {
       await _player.stop();
       await _player.setAsset('assets/sounds/rong quest.mp3');
@@ -55,6 +60,7 @@ class SoundService {
   }
 
   static Future<void> playClickSound() async {
+    if (!UserSettingsService.soundEffectsEnabled) return;
     try {
       await _player.stop();
       await _player.setAsset('assets/sounds/click.mp3');
@@ -65,6 +71,7 @@ class SoundService {
   }
 
   static Future<void> playTimerSound() async {
+    if (!UserSettingsService.soundEffectsEnabled) return;
     try {
       await _timer.stop();
       await _timer.setAsset('assets/sounds/turn_warning.mp3');
@@ -85,6 +92,7 @@ class SoundService {
   }
 
   static Future<void> playNextLevelSound() async {
+    if (!UserSettingsService.soundEffectsEnabled) return;
     try {
       await _player.stop();
       await _player.setAsset('assets/sounds/next level.mp3');
@@ -95,6 +103,7 @@ class SoundService {
   }
 
   static Future<void> playEnterSound() async {
+    if (!UserSettingsService.soundEffectsEnabled) return;
     try {
       await _player.stop();
       await _player.setAsset('assets/sounds/enter.mp3');
@@ -105,6 +114,7 @@ class SoundService {
   }
 
   static Future<void> playCoinSound() async {
+    if (!UserSettingsService.soundEffectsEnabled) return;
     try {
       await _player.stop();
       await _player.setAsset('assets/sounds/coin_sound.mp3');
@@ -115,6 +125,7 @@ class SoundService {
   }
 
   static Future<void> playMicSound() async {
+    if (!UserSettingsService.soundEffectsEnabled) return;
     try {
       await _player.stop();
       await _player.setAsset('assets/sounds/mic.mp3');
@@ -125,6 +136,7 @@ class SoundService {
   }
 
   static Future<void> playLifelineSound() async {
+    if (!UserSettingsService.soundEffectsEnabled) return;
     try {
       await _player.stop();
       await _player.setAsset('assets/sounds/SafeHouseAudio.mp3');

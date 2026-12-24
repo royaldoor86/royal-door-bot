@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:marquee/marquee.dart';
 import 'dart:io';
 import '../../services/firestore_service.dart';
 import '../../services/auth_service.dart';
@@ -12,11 +14,12 @@ import '../../app_theme.dart';
 import '../../theme/design_tokens.dart';
 import '../../theme/reusable_widgets.dart';
 import '../voice_room_page.dart';
-import '../profile/profile_page.dart';
+import 'top_rooms_page.dart';
 import '../../widgets/feature_lock_wrapper.dart';
 import '../../widgets/royal_frame_widget.dart';
 import '../../services/room_navigation_service.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
+import '../../widgets/app_network_image.dart';
 
 class VoiceRoomsPage extends StatefulWidget {
   const VoiceRoomsPage({super.key});
@@ -27,7 +30,6 @@ class VoiceRoomsPage extends StatefulWidget {
 
 class _VoiceRoomsPageState extends State<VoiceRoomsPage>
     with SingleTickerProviderStateMixin {
-  final FirestoreService _firestoreService = FirestoreService();
   final AuthService _authService = AuthService();
   final TextEditingController _searchController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
@@ -62,7 +64,9 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
       final ref = FirebaseStorage.instance
           .ref()
           .child('room_covers/${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await ref.putFile(imageFile);
+      // contentType صريح — بدونه ترفع كـ octet-stream وقواعد Storage ترفضها
+      await ref.putFile(
+          imageFile, SettableMetadata(contentType: 'image/jpeg'));
       return await ref.getDownloadURL();
     } catch (e) {
       return null;
@@ -526,11 +530,14 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
                   final name = (r['name'] ?? '').toString().toLowerCase();
                   final shortId = (r['shortId'] ?? '').toString().toLowerCase();
                   final royalId = (r['royalId'] ?? '').toString().toLowerCase();
+                  final customId =
+                      (r['roomDisplayId'] ?? '').toString().toLowerCase();
                   final fullId = (r['id'] ?? '').toString().toLowerCase();
 
                   return name.contains(_searchQuery) ||
                       shortId.contains(_searchQuery) ||
                       royalId.contains(_searchQuery) ||
+                      customId.contains(_searchQuery) ||
                       fullId.contains(_searchQuery);
                 }).toList();
               }
@@ -548,7 +555,7 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
                   crossAxisCount: 2,
                   mainAxisSpacing: 15,
                   crossAxisSpacing: 15,
-                  childAspectRatio: 0.85,
+                  childAspectRatio: 0.75,
                 ),
                 itemCount: rooms.length,
                 itemBuilder: (context, index) => _buildRoomCard(rooms[index]),
@@ -644,124 +651,195 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
     RoomNavigationService.joinRoom(context, room);
   }
 
-  ImageProvider _getRoomImageProvider(String? imagePath) {
-    if (imagePath == null || imagePath.isEmpty) {
-      return const AssetImage('assets/images/default_room.png');
+  Widget _roomCardBackground(String? imagePath) {
+    if (imagePath == null || imagePath.isEmpty || imagePath.startsWith('assets/')) {
+      return imagePath != null && imagePath.startsWith('assets/')
+          ? Image.asset(imagePath, fit: BoxFit.cover)
+          : Image.asset('assets/images/room_global.jpg', fit: BoxFit.cover);
     }
-    try {
-      final uri = Uri.parse(imagePath);
-      if (uri.host.isEmpty) {
-        return const AssetImage('assets/images/default_room.png');
-      }
-      return NetworkImage(imagePath);
-    } catch (e) {
-      return const AssetImage('assets/images/default_room.png');
+    return SmartCachedImage(
+      imageUrl: imagePath,
+      fit: BoxFit.cover,
+      errorWidget: (context, url, error) => Image.asset(
+        'assets/images/room_global.jpg',
+        fit: BoxFit.cover,
+      ),
+    );
+  }
+
+  String _roomDisplayId(Map<String, dynamic> room) {
+    // المعرف المخصص المشتراة من متجر "ايديات الغرف" له الأولوية
+    final customId = room['roomDisplayId']?.toString().trim() ?? '';
+    if (customId.isNotEmpty) return customId;
+    final shortId = room['shortId']?.toString().trim() ?? '';
+    if (shortId.isNotEmpty) return shortId;
+    final royalId = room['royalId']?.toString().trim() ?? '';
+    if (royalId.isNotEmpty) return royalId;
+    final id = room['id']?.toString().trim() ?? '';
+    return id.length > 8 ? id.substring(0, 8) : id;
+  }
+
+  Color _roomIdColor(String seed) {
+    var hash = 0;
+    for (var i = 0; i < seed.length; i++) {
+      hash = (hash * 31 + seed.codeUnitAt(i)) & 0x7fffffff;
     }
+    return HSLColor.fromAHSL(1, (hash % 360).toDouble(), 0.85, 0.64).toColor();
   }
 
   Widget _buildRoomCard(Map<String, dynamic> room) {
     final String? displayImage = room['roomImage'] ?? room['image'];
     final bool isLocked =
         room['password'] != null && room['password'].toString().isNotEmpty;
+    final customNotifications =
+        room['customNotifications'] as Map<String, dynamic>? ?? {};
+    final announcement = [
+      room['announcement'],
+      room['adText'],
+      customNotifications['welcomeMessage'],
+      room['description'],
+    ].map((value) => value?.toString().trim() ?? '').firstWhere(
+          (value) => value.isNotEmpty,
+          orElse: () => 'انضم إلينا وشاركنا الحديث',
+        );
+    final roomId = _roomDisplayId(room);
+    final roomIdColor = _roomIdColor(room['id']?.toString() ?? roomId);
+    return StableStreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('rooms')
+          .doc(room['id'])
+          .collection('online_users')
+          .snapshots(),
+      builder: (context, snapshot) {
+        final onlineUsers = snapshot.data?.docs ?? [];
+        final names = onlineUsers
+            .map((user) =>
+                (user.data() as Map<String, dynamic>)['name']
+                    ?.toString()
+                    .trim() ??
+                '')
+            .where((name) => name.isNotEmpty)
+            .toList();
+        final displayedNames = names.take(6).toList();
+        final extraOccupants = names.length - displayedNames.length;
+        final occupantsText = displayedNames.join('  •  ') +
+            (extraOccupants > 0 ? '  •  +$extraOccupants' : '');
 
-    return GlassCard(
-      padding: EdgeInsets.zero,
-      onTap: () => _joinRoom(room),
-      child: Column(
-        children: [
-          Expanded(
+        return GestureDetector(
+          onTap: () => _joinRoom(room),
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: const Color(0xFF102333),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: const Color(0xFF176074), width: 1.2),
+              boxShadow: const [
+                BoxShadow(
+                    color: Colors.black38,
+                    blurRadius: 12,
+                    offset: Offset(0, 5)),
+              ],
+            ),
             child: Stack(
+              fit: StackFit.expand,
               children: [
-                Container(
+                _roomCardBackground(displayImage),
+                const DecoratedBox(
                   decoration: BoxDecoration(
-                    borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(DesignTokens.borderRadiusXl2)),
-                    image: DecorationImage(
-                      image: _getRoomImageProvider(displayImage),
-                      fit: BoxFit.cover,
-                      onError: (error, stackTrace) {},
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x24000000),
+                        Color(0x16000000),
+                        Color(0xEE071725),
+                      ],
+                      stops: [0, 0.42, 1],
                     ),
                   ),
-                  width: double.infinity,
                 ),
                 Positioned(
-                  top: DesignTokens.spacingSm,
-                  left: DesignTokens.spacingSm,
+                  top: 10,
+                  right: 10,
                   child: Row(
                     children: [
-                      StableStreamBuilder<QuerySnapshot>(
-                        stream: FirebaseFirestore.instance
-                            .collection('rooms')
-                            .doc(room['id'])
-                            .collection('online_users')
-                            .snapshots(),
-                        builder: (context, snapshot) {
-                          int onlineCount = 0;
-                          if (snapshot.hasData) {
-                            onlineCount = snapshot.data!.docs.length;
-                          }
-                          return Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: DesignTokens.spacingSm,
-                                vertical: 2),
-                            decoration: BoxDecoration(
-                                color: DesignTokens.neutralBlack
-                                    .withValues(alpha: 0.54),
-                                borderRadius: BorderRadius.circular(
-                                    DesignTokens.borderRadiusMd)),
-                            child: Row(children: [
-                              const Icon(Icons.people,
-                                  color: DesignTokens.primaryGold, size: 10),
-                              const SizedBox(width: 4),
-                              Text("$onlineCount",
-                                  style: const TextStyle(
-                                      color: DesignTokens.neutralWhite,
-                                      fontSize: 9)),
-                            ]),
-                          );
-                        },
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.62),
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text('${onlineUsers.length}',
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold)),
+                          const SizedBox(width: 5),
+                          const Icon(Icons.groups_2_outlined,
+                              color: Colors.white, size: 15),
+                        ]),
                       ),
                       if (isLocked) ...[
-                        const SizedBox(width: 5),
-                        Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: Colors.black54,
-                            borderRadius: BorderRadius.circular(
-                                DesignTokens.borderRadiusMd),
-                          ),
-                          child: const Icon(Icons.lock,
-                              color: Colors.amber, size: 10),
-                        ),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.lock_outline,
+                            color: Colors.amber, size: 16),
                       ],
+                    ],
+                  ),
+                ),
+                Positioned(
+                  left: 10,
+                  right: 10,
+                  bottom: 86,
+                  child: _RoomCardTicker(
+                    key: ValueKey('room-ticker-${room['id']}'),
+                    text: names.isEmpty
+                        ? announcement
+                        : 'الموجودون: $occupantsText',
+                    isAd: names.isEmpty,
+                  ),
+                ),
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 12,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        room['name']?.toString() ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFFFFD978),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          shadows: [
+                            Shadow(color: Colors.black87, blurRadius: 8)
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: _RoomCardTicker(
+                          key: ValueKey('room-id-${room['id']}'),
+                          text: '#$roomId',
+                          color: roomIdColor,
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(DesignTokens.spacingSm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                BodyText(room['name'] ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    fontSize: DesignTokens.fontSizeSm,
-                    fontWeight: DesignTokens.fontWeightBold),
-                const SizedBox(height: 4),
-                const Row(children: [
-                  Icon(Icons.circle,
-                      color: DesignTokens.primaryEmerald, size: 8),
-                  SizedBox(width: 5),
-                  CaptionText("Active Now", fontSize: 9)
-                ]),
-              ],
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -816,7 +894,7 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
 
           return GestureDetector(
             onTap: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const ProfilePage())),
+                MaterialPageRoute(builder: (_) => const TopRoomsPage())),
             child: Container(
               padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
@@ -831,7 +909,7 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
                   backgroundColor:
                       DesignTokens.neutralWhite.withValues(alpha: 0.1),
                   backgroundImage: (profilePic != null && profilePic.isNotEmpty)
-                      ? NetworkImage(profilePic)
+                      ? CachedNetworkImageProvider(profilePic)
                       : null,
                   child: (profilePic == null || profilePic.isEmpty)
                       ? Icon(Icons.person,
@@ -844,5 +922,47 @@ class _VoiceRoomsPageState extends State<VoiceRoomsPage>
             ),
           );
         });
+  }
+}
+
+class _RoomCardTicker extends StatelessWidget {
+  const _RoomCardTicker({
+    super.key,
+    required this.text,
+    this.isAd = false,
+    this.color,
+  });
+
+  final String text;
+  final bool isAd;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = this.color ??
+        (isAd ? const Color(0xFFFFD978) : Colors.white);
+
+    return SizedBox(
+      height: 32,
+      child: Marquee(
+        text: text,
+        style: TextStyle(
+          color: color,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          shadows: const [
+            Shadow(color: Colors.black87, blurRadius: 8),
+            Shadow(color: Colors.black54, blurRadius: 14),
+          ],
+        ),
+        scrollAxis: Axis.horizontal,
+        blankSpace: 48.0,
+        velocity: 55.0,
+        pauseAfterRound: const Duration(seconds: 1),
+        showFadingOnlyWhenScrolling: false,
+        fadingEdgeStartFraction: 0.06,
+        fadingEdgeEndFraction: 0.06,
+      ),
+    );
   }
 }

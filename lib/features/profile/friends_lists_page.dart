@@ -163,14 +163,14 @@ class _FriendsList extends StatelessWidget {
               children: [
                 const Icon(Icons.error_outline, color: Colors.red, size: 48),
                 const SizedBox(height: 16),
-                Text(
+                const Text(
                   'حدث خطأ في تحميل الأصدقاء',
                   style: TextStyle(color: Colors.white70),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   snapshot.error.toString(),
-                  style: TextStyle(color: Colors.white38, fontSize: 12),
+                  style: const TextStyle(color: Colors.white38, fontSize: 12),
                   textAlign: TextAlign.center,
                 ),
               ],
@@ -181,17 +181,17 @@ class _FriendsList extends StatelessWidget {
         final friends = snapshot.data ?? [];
 
         if (friends.isEmpty) {
-          return Center(
+          return const Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(Icons.people_outline, color: Colors.white24, size: 64),
-                const SizedBox(height: 16),
+                SizedBox(height: 16),
                 Text(
                   'لا يوجد أصدقاء حالياً',
                   style: TextStyle(color: Colors.white24, fontSize: 16),
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: 8),
                 Text(
                   'ابدأ بإضافة أصدقاء للعب معهم',
                   style: TextStyle(color: Colors.white38, fontSize: 14),
@@ -248,7 +248,7 @@ class _FriendTile extends StatelessWidget {
             backgroundColor: Colors.white10,
             backgroundImage: photo.isNotEmpty ? NetworkImage(photo) : null,
             child: photo.isEmpty
-                ? Icon(Icons.person, color: Colors.white38, size: 32)
+                ? const Icon(Icons.person, color: Colors.white38, size: 32)
                 : null,
           ),
         ),

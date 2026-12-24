@@ -38,7 +38,7 @@ export const adjustLoyaltyWallet = functions.region("us-central1").https.onCall(
   }
 
   const userRef = db.collection("users").doc(userId);
-  return db.runTransaction(async (transaction) => {
+  const result = await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(userRef);
     if (!snapshot.exists) throw new functions.https.HttpsError("not-found", "المستخدم غير موجود");
 
@@ -78,4 +78,45 @@ export const adjustLoyaltyWallet = functions.region("us-central1").https.onCall(
 
     return {success: true, wallet, before, after};
   });
+
+  // إشعار المستخدم بالعملية — لا يُفشل الطلب عند الخطأ
+  try {
+    const walletLabel = wallet === "gems" ? "جواهر الولاء" : "دينار الولاء";
+    const opLabel = operation === "increase" ? "تم شحن" : "تم خصم";
+    const userSnap = await userRef.get();
+    const fcmToken = userSnap.data()?.fcmToken;
+    const title = `${opLabel} ${amount} ${walletLabel} 💰`;
+    const body = `قام الديوان الملكي بـ${operation === "increase" ? "شحن" : "خصم"} ${amount} ${walletLabel} من محفظتك. السبب: ${reason}. الرصيد الجديد: ${result.after}`;
+    if (typeof fcmToken === "string" && fcmToken.trim()) {
+      try {
+        await admin.messaging().send({
+          token: fcmToken.trim(),
+          notification: {title, body},
+          data: {type: "system", kind: "royal_grant", wallet, operation},
+          android: {priority: "high"},
+        });
+      } catch (error: unknown) {
+        const code = (error as {code?: string})?.code;
+        if (code === "messaging/registration-token-not-registered" ||
+            code === "messaging/invalid-registration-token") {
+          await userRef.update({fcmToken: admin.firestore.FieldValue.delete()});
+        }
+      }
+    }
+    await db.collection("notifications").doc(userId).collection("items").add({
+      title,
+      body,
+      message: body,
+      type: "system",
+      data: {wallet, operation, amount: amount, reason},
+      isRead: false,
+      read: false,
+      senderId: context.auth?.uid || "royal_court",
+      timestamp: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  } catch (error) {
+    console.error("adjustLoyaltyWallet notify failed:", error);
+  }
+
+  return result;
 });

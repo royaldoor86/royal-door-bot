@@ -8,6 +8,7 @@ import '../../../widgets/point_apple_icon.dart';
 import '../../../widgets/purchase_feedback.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
+import '../../../services/storage_service.dart';
 
 /// استوديو خلفيات محادثات المجموعات — نفس موضوعات الغرف لكن يُطبَّق
 /// على chatRooms/{roomId}.wallpaperUrl بدل خلفية الغرفة الصوتية.
@@ -513,16 +514,20 @@ class _ChatStudioSheetState extends State<ChatStudioSheet>
     if (image == null) return;
     try {
       final bytes = await image.readAsBytes();
+      final mimeType = guessUploadMimeType(image.name);
+      final parts = image.name.split('.');
+      final extension = parts.length > 1
+          ? parts.last.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')
+          : 'jpg';
       final ref = FirebaseStorage.instance.ref().child(
-          'group_wallpapers/${widget.roomId}/custom_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await ref.putData(bytes,
-          SettableMetadata(contentType: 'image/jpeg'));
+          'group_wallpapers/${widget.roomId}/custom_${DateTime.now().millisecondsSinceEpoch}.${extension.isEmpty ? 'jpg' : extension}');
+      await ref.putData(bytes, SettableMetadata(contentType: mimeType));
       final url = await ref.getDownloadURL();
       await _applyWallpaper(url);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('فشل رفع الصورة ❌'),
+            content: Text('فشل رفع الصورة — تحقق من اتصالك أو صلاحيات الرفع'),
             backgroundColor: Colors.redAccent));
       }
     }

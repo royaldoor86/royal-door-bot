@@ -176,9 +176,9 @@ class MicFrameWidget extends StatelessWidget {
             ),
             padding: const EdgeInsets.all(3),
             child: Container(
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 shape: BoxShape.circle,
-                color: const Color(0xFF0B0B12),
+                color: Color(0xFF0B0B12),
               ),
               padding: const EdgeInsets.all(2),
               child: ClipOval(child: child),

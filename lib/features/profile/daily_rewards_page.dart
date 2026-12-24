@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -26,7 +25,7 @@ class _DailyRewardsPageState extends State<DailyRewardsPage>
   bool _canClaim = false;
   bool _isSyncing = false;
   bool _showClaimAnimation = false;
-  int _rewardAmount = 500;
+  String _rewardText = '';
   DateTime? _lastClaimedAt;
 
   final List<Map<String, dynamic>> rewards = [
@@ -68,12 +67,11 @@ class _DailyRewardsPageState extends State<DailyRewardsPage>
         }
       } catch (e) {
         debugPrint("Error loading status: $e");
-        // في حالة الخطأ، ابدأ من اليوم 1
+        // في حالة الخطأ لا نعيد تعيين السلسلة — نُبقي الحالة الحالية
+        // ونعطّل الاستلام حتى لا يظهر خطأ already-exists من السيرفر
         if (mounted) {
           setState(() {
-            _rawStreak = 0;
-            _canClaim = true;
-            _lastClaimedAt = null;
+            _canClaim = false;
           });
         }
       }
@@ -102,6 +100,94 @@ class _DailyRewardsPageState extends State<DailyRewardsPage>
     final diff = nextClaim.difference(DateTime.now());
     if (diff.isNegative) return "جاهز";
     return "${diff.inHours}س ${diff.inMinutes % 60}د";
+  }
+
+  /// التنبؤ بالستريك التالي محلياً لمطابقة منطق السيرفر (فرق يوم تقويمي)
+  int _predictNextStreak() {
+    if (_lastClaimedAt == null) return 1;
+    final dayDiff = DateUtils.dateOnly(DateTime.now())
+        .difference(DateUtils.dateOnly(_lastClaimedAt!))
+        .inDays;
+    return dayDiff == 1 ? _rawStreak + 1 : 1;
+  }
+
+  /// نص المكافأة المتوقع بناءً على نفس جدول السيرفر (دورة 7 أيام)
+  String _rewardTextForStreak(int streak) {
+    switch ((streak - 1) % 7) {
+      case 0:
+        return '10 نجوم';
+      case 1:
+        return '5 نقاط';
+      case 2:
+        return '15 نجمة';
+      case 3:
+        return '10 نقاط';
+      case 4:
+        return '20 نجمة';
+      case 5:
+        return '15 نقطة';
+      default:
+        return '10 نجوم + 10 نقاط + 1 XP';
+    }
+  }
+
+  String _rewardTextFromResult(Map<String, dynamic> result) {
+    final parts = <String>[];
+    final stars = (result['stars'] as num?)?.toInt() ?? 0;
+    final points = (result['points'] as num?)?.toInt() ?? 0;
+    final xp = (result['xp'] as num?)?.toInt() ?? 0;
+    if (stars > 0) parts.add('$stars ${stars == 1 ? "نجمة" : "نجوم"}');
+    if (points > 0) parts.add('$points ${points == 1 ? "نقطة" : "نقاط"}');
+    if (xp > 0) parts.add('$xp XP');
+    return parts.isEmpty ? 'مكافأة' : parts.join(' + ');
+  }
+
+  /// استلام فوري: نظهر النتيجة مباشرة ثم نزامن مع السيرفر في الخلفية
+  Future<void> _claimReward() async {
+    if (_isSyncing || !_canClaim) return;
+    _playSound('sounds/popup.mp3');
+
+    final predictedStreak = _predictNextStreak();
+    setState(() {
+      _isSyncing = true;
+      _rawStreak = predictedStreak;
+      _lastClaimedAt = DateTime.now();
+      _canClaim = false;
+      _showClaimAnimation = true;
+      _rewardText = _rewardTextForStreak(predictedStreak);
+    });
+    _confettiController.play();
+
+    try {
+      final result = await DailyLoginService.claimDailyLogin();
+      if (mounted) {
+        // تصحيح الحالة بالقيم الفعلية من السيرفر
+        setState(() {
+          _rawStreak = (result['streak'] as num?)?.toInt() ?? predictedStreak;
+          _rewardText = _rewardTextFromResult(result);
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        String errorMsg = e.toString();
+        if (errorMsg.contains('already-exists')) {
+          errorMsg = 'لقد استلمت مكافأة اليوم بالفعل';
+        } else {
+          errorMsg = 'حدث خطأ';
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errorMsg), backgroundColor: Colors.redAccent),
+        );
+        // إعادة مزامنة الحالة الحقيقية من السيرفر
+        await _loadStatus();
+        if (mounted) setState(() => _showClaimAnimation = false);
+      }
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
+      Future.delayed(const Duration(milliseconds: 1500), () {
+        if (mounted) setState(() => _showClaimAnimation = false);
+      });
+    }
   }
 
   @override
@@ -152,7 +238,7 @@ class _DailyRewardsPageState extends State<DailyRewardsPage>
             ),
           ),
           if (_showClaimAnimation)
-            _build3DClaimOverlay(_rewardAmount),
+            _build3DClaimOverlay(_rewardText),
           Align(
             alignment: Alignment.topCenter,
             child: ConfettiWidget(
@@ -266,13 +352,13 @@ class _DailyRewardsPageState extends State<DailyRewardsPage>
     return Container(
       decoration: BoxDecoration(
         gradient: isCurrent
-            ? LinearGradient(
+            ? const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  const Color(0xFFFFD700),
-                  const Color(0xFFFFA500),
-                  const Color(0xFFFF8C00),
+                  Color(0xFFFFD700),
+                  Color(0xFFFFA500),
+                  Color(0xFFFF8C00),
                 ],
               )
             : isClaimed
@@ -522,47 +608,7 @@ class _DailyRewardsPageState extends State<DailyRewardsPage>
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: _canClaim && !_isSyncing
-              ? () async {
-                  setState(() => _isSyncing = true);
-                  _playSound('sounds/popup.mp3');
-                  try {
-                    final result = await DailyLoginService.claimDailyLogin();
-                    if (mounted) {
-                      // تحديث الحالة فوراً بعد الاستلام
-                      final newStreak = result['streak'] ?? (_rawStreak + 1);
-                      setState(() {
-                        _rawStreak = newStreak;
-                        _lastClaimedAt = DateTime.now();
-                        _canClaim = false; // لا يمكن الاستلام الآن
-                        _showClaimAnimation = true;
-                        _rewardAmount = result['stars'] ?? 500;
-                      });
-                      _confettiController.play();
-                      _playSound('sounds/popup.mp3');
-                      Future.delayed(const Duration(milliseconds: 1500), () {
-                        if (mounted) {
-                          setState(() => _showClaimAnimation = false);
-                        }
-                      });
-                    }
-                  } catch (e) {
-                    String errorMsg = e.toString();
-                    if (errorMsg.contains('already-exists')) {
-                      errorMsg = 'لقد استلمت مكافأة اليوم بالفعل';
-                    } else {
-                      errorMsg = 'حدث خطأ';
-                    }
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(errorMsg), backgroundColor: Colors.redAccent),
-                      );
-                    }
-                  } finally {
-                    if (mounted) setState(() => _isSyncing = false);
-                  }
-                }
-              : null,
+          onTap: _canClaim && !_isSyncing ? _claimReward : null,
           borderRadius: BorderRadius.circular(30),
           child: Center(
             child: _isSyncing
@@ -588,7 +634,7 @@ class _DailyRewardsPageState extends State<DailyRewardsPage>
     );
   }
 
-  Widget _build3DClaimOverlay(int rewardAmount) {
+  Widget _build3DClaimOverlay(String rewardText) {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0.0, end: 1.0),
       duration: const Duration(milliseconds: 300),
@@ -672,7 +718,7 @@ class _DailyRewardsPageState extends State<DailyRewardsPage>
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        '+$rewardAmount نجوم',
+                        '+$rewardText',
                         style: const TextStyle(
                           color: Colors.amber,
                           fontSize: 24,

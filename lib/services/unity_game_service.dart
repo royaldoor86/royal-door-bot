@@ -96,7 +96,7 @@ class UnityGameRegistry {
       sceneName: 'MenuScene',
       entryCost: 50,
       winReward: 100,
-      imageAsset: 'assets/images/tic_tac_toe.png',
+      imageAsset: 'assets/images/xo1.png',
       themeColor: Color(0xFF0D47A1),
       description: 'اللعبة الكلاسيكية السريعة XO بلمسة ملكية ⚔️',
     ),

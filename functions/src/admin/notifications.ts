@@ -42,8 +42,11 @@ export const sendPushNotification = functions.region("us-central1").https.onCall
   await admin.firestore().collection("notifications").doc(targetUid).collection("items").add({
     title,
     body,
+    message: body,
     type: type || "general",
+    data: additionalData || {},
     isRead: false,
+    read: false,
     senderId: context.auth.uid,
     timestamp: admin.firestore.FieldValue.serverTimestamp(),
   });

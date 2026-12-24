@@ -348,7 +348,6 @@ class _RegisterPageState extends State<RegisterPage> {
         'lastActive': FieldValue.serverTimestamp(),
         'points': 0,
         'stars': 0,
-        'stars': 0,
         'userLevel': 1,
         'royalId': user.uid.substring(0, 8),
         'royalIdKey': royalIdKey(user.uid.substring(0, 8)),

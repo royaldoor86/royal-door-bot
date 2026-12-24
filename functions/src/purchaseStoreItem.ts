@@ -52,7 +52,7 @@ export const purchaseStoreItem = functions.region("us-central1").https.onCall(as
       itemId,
       name: item.name ?? "عنصر ملكي",
       icon: item.icon ?? "",
-      imageUrl: item.lottieUrl ?? item.imageUrl ?? "",
+      imageUrl: item.lottieUrl ?? item.imageUrl ?? item.videoUrl ?? item.effectUrl ?? "",
       isImage: item.isImage === true,
       boughtAt: admin.firestore.FieldValue.serverTimestamp(),
     });

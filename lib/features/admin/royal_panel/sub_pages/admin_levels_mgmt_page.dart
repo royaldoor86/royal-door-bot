@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
+import 'package:royaldoor/services/notifications_service.dart';
 
 class AdminLevelsMgmtPage extends StatefulWidget {
   const AdminLevelsMgmtPage({super.key});
@@ -59,10 +60,8 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
           centerTitle: true,
         ),
         body: StableStreamBuilder<QuerySnapshot>(
-          stream: _db
-              .collection('users')
-              .orderBy('userLevel', descending: true)
-              .snapshots(),
+          // بدون orderBy حتى لا تُستبعد الحسابات التي لا تملك حقل userLevel
+          stream: _db.collection('users').snapshots(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(
@@ -73,12 +72,19 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
                   child: Text('خطأ: ${snapshot.error}',
                       style: const TextStyle(color: Colors.red)));
             }
-            final docs = snapshot.data?.docs ?? [];
+            final docs = [...?snapshot.data?.docs]..sort((a, b) {
+                int levelOf(DocumentSnapshot d) {
+                  final v = (d.data() as Map<String, dynamic>?)?['userLevel'] ??
+                      (d.data() as Map<String, dynamic>?)?['level'];
+                  return v is num ? v.toInt() : 1;
+                }
+                return levelOf(b).compareTo(levelOf(a));
+              });
             debugPrint('عدد المستخدمين المعروضين: ${docs.length}');
 
             return GridView.builder(
                   gridDelegate: adminGridDelegate(context,
-                      childAspectRatio: 1.3, spacing: 10),
+                      childAspectRatio: 1.0, spacing: 10),
               padding: const EdgeInsets.all(16),
               itemCount: docs.length,
               itemBuilder: (context, index) {
@@ -95,10 +101,10 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
   }
 
   Widget _buildUserLevelCard(String uid, Map<String, dynamic> data) {
-    final currentLevel = ((data['userLevel'] ?? 1) as num)
-      .toInt()
-      .clamp(1, 30)
-      .toInt();
+    final rawLevel = data['userLevel'] ?? data['level'] ?? 1;
+    final currentLevel = (rawLevel is num ? rawLevel.toInt() : 1)
+        .clamp(1, 30)
+        .toInt();
     return Container(
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.03),
@@ -108,11 +114,11 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
       child: Material(
         color: Colors.transparent,
         child: Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(8),
           child: Column(
             children: [
               CircleAvatar(
-                radius: 24,
+                radius: 20,
                 backgroundColor: accentGold.withValues(alpha: 0.1),
                 backgroundImage: (data['profilePic'] != null &&
                         data['profilePic'].toString().isNotEmpty)
@@ -122,7 +128,7 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
                     ? Icon(Icons.person, color: accentGold)
                     : null,
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Expanded(
                 child: Text(data['name'] ?? 'مستخدم ملكي',
                     maxLines: 1,
@@ -142,6 +148,8 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
                 children: [
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(),
+                    padding: EdgeInsets.zero,
                     icon: const Icon(Icons.keyboard_double_arrow_up_rounded,
                         color: Colors.greenAccent, size: 20),
                     onPressed: () =>
@@ -150,6 +158,8 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(),
+                    padding: EdgeInsets.zero,
                     icon: const Icon(Icons.keyboard_double_arrow_down_rounded,
                         color: Colors.redAccent, size: 20),
                     onPressed: () => _updateUserLevel(
@@ -177,6 +187,12 @@ class _AdminLevelsMgmtPageState extends State<AdminLevelsMgmtPage> {
         'xp': xp,
         'lastAdminLevelUpdateAt': FieldValue.serverTimestamp(),
       });
+
+      await NotificationsService.notifyRoyalGrant(
+        userId: uid,
+        title: 'تحديث مستواك الملكي 📈',
+        body: 'قام الديوان الملكي بتحديث مستواك الملكي إلى ROYAL $level.',
+      );
       debugPrint('تم تحديث المستوى بنجاح');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

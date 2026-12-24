@@ -16,6 +16,7 @@ import '../../widgets/feature_lock_wrapper.dart';
 import '../../widgets/royal_frame_widget.dart';
 import 'widgets/mention_text.dart';
 import 'diaries_utils.dart';
+import 'story_filters.dart';
 import '../../widgets/social_autocomplete_field.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 
@@ -55,6 +56,7 @@ class _StoryViewerState extends State<StoryViewer> {
   int _innerIndex = 0;
 
   VideoPlayerController? _videoController;
+  bool _videoFailed = false;
   Timer? _progressTimer;
   double _progress = 0.0;
   bool _isPaused = false;
@@ -141,16 +143,21 @@ class _StoryViewerState extends State<StoryViewer> {
   StoryModel get _currentStory => _groups[_groupIndex].stories[_innerIndex];
 
   List<StoryGroup> _groupStories(List<StoryModel> flat) {
+    // تجميع كل قصص نفس المستخدم معاً حتى لو لم تكن متجاورة زمنياً
+    final Map<String, StoryGroup> byUser = {};
     final List<StoryGroup> groups = [];
     for (final s in flat) {
-      if (groups.isEmpty || groups.last.userId != s.userId) {
-        groups.add(StoryGroup(
+      final existing = byUser[s.userId];
+      if (existing != null) {
+        existing.stories.add(s);
+      } else {
+        final group = StoryGroup(
             userId: s.userId,
             userName: s.userName,
             userPic: s.userPic,
-            stories: [s]));
-      } else {
-        groups.last.stories.add(s);
+            stories: [s]);
+        byUser[s.userId] = group;
+        groups.add(group);
       }
     }
     return groups;
@@ -158,13 +165,15 @@ class _StoryViewerState extends State<StoryViewer> {
 
   Map<String, int> _flatIndexToGroupInner(int flatIndex) {
     int idx = flatIndex.clamp(0, widget.stories.length - 1);
-    int acc = 0;
-    for (int g = 0; g < _groups.length; g++) {
-      final len = _groups[g].stories.length;
-      if (idx < acc + len) return {'group': g, 'inner': idx - acc};
-      acc += len;
+    final target = widget.stories[idx];
+    int inner = 0;
+    for (int i = 0; i <= idx; i++) {
+      if (widget.stories[i].userId == target.userId) inner++;
     }
-    return {'group': 0, 'inner': 0};
+    inner -= 1;
+    int groupIdx = _groups.indexWhere((g) => g.userId == target.userId);
+    if (groupIdx < 0) groupIdx = 0;
+    return {'group': groupIdx, 'inner': inner};
   }
 
   Future<void> _markViewed(StoryModel s) async {
@@ -177,6 +186,7 @@ class _StoryViewerState extends State<StoryViewer> {
     _disposeVideo();
     _progress = 0.0;
     _isPaused = false;
+    _videoFailed = false;
     final story = _currentStory;
 
     if (story.videoUrl != null && story.videoUrl!.isNotEmpty) {
@@ -188,7 +198,9 @@ class _StoryViewerState extends State<StoryViewer> {
         _startProgressForVideo(_videoController!.value.duration);
         setState(() {});
       }).catchError((e) {
+        _videoFailed = true;
         _startProgressForImage(_defaultImageDuration);
+        if (mounted && !_isClosing) setState(() {});
         return null;
       });
     } else {
@@ -353,7 +365,7 @@ class _StoryViewerState extends State<StoryViewer> {
               itemBuilder: (context, idx) {
                 final st =
                     (idx == _groupIndex) ? story : _groups[idx].stories[0];
-                return _buildContent(st);
+                return _buildContent(st, isCurrent: idx == _groupIndex);
               },
             ),
 
@@ -732,8 +744,12 @@ class _StoryViewerState extends State<StoryViewer> {
     );
   }
 
-  Widget _buildContent(StoryModel story) {
+  Widget _buildContent(StoryModel story, {bool isCurrent = true}) {
     if (story.videoUrl != null && story.videoUrl!.isNotEmpty) {
+      if (!isCurrent || _videoFailed) {
+        // الصفحة المجاورة أو فشل التحميل: عرض ثابت بدون مشغّل الفيديو
+        return _buildStaticMediaPreview(story, isVideo: true);
+      }
       if (_videoController == null || !_videoController!.value.isInitialized) {
         return const Center(
             child: CircularProgressIndicator(color: AppTheme.royalGold));
@@ -756,20 +772,25 @@ class _StoryViewerState extends State<StoryViewer> {
         Uri.tryParse(story.imageUrl!)?.host.isNotEmpty == true;
 
     if (isValidUrl) {
+      final filter = storyFilterById(story.storyFilter);
+      Widget image = SmartCachedImage(
+        imageUrl: story.imageUrl!,
+        fit: BoxFit.contain,
+        fadeOutDuration: Duration.zero,
+        fadeInDuration: Duration.zero,
+        placeholder: (c, u) => const Center(
+            child: CircularProgressIndicator(
+                color: AppTheme.royalGold, strokeWidth: 2)),
+        errorWidget: (context, url, error) =>
+            const Center(child: Icon(Icons.error, color: Colors.white30)),
+      );
+      if (filter != null) {
+        image = ColorFiltered(colorFilter: filter, child: image);
+      }
       return Stack(
         fit: StackFit.expand,
         children: [
-          SmartCachedImage(
-            imageUrl: story.imageUrl!,
-            fit: BoxFit.contain,
-            fadeOutDuration: Duration.zero,
-            fadeInDuration: Duration.zero,
-            placeholder: (c, u) => const Center(
-                child: CircularProgressIndicator(
-                    color: AppTheme.royalGold, strokeWidth: 2)),
-            errorWidget: (context, url, error) =>
-                const Center(child: Icon(Icons.error, color: Colors.white30)),
-          ),
+          image,
           if (story.postReference != null ||
               (story.postContent != null && story.postContent!.isNotEmpty))
             Positioned(
@@ -861,6 +882,41 @@ class _StoryViewerState extends State<StoryViewer> {
 
     return const Center(
         child: Icon(Icons.broken_image, color: Colors.white30, size: 50));
+  }
+
+  /// معاينة ثابتة للصفحات المجاورة في PageView (بدون تشغيل الفيديو)
+  Widget _buildStaticMediaPreview(StoryModel story, {required bool isVideo}) {
+    final hasImage = story.imageUrl != null &&
+        story.imageUrl!.isNotEmpty &&
+        Uri.tryParse(story.imageUrl!)?.host.isNotEmpty == true;
+    Widget content;
+    if (hasImage) {
+      content = SmartCachedImage(
+        imageUrl: story.imageUrl!,
+        fit: BoxFit.cover,
+        fadeOutDuration: Duration.zero,
+        fadeInDuration: Duration.zero,
+        placeholder: (c, u) => Container(color: Colors.black),
+        errorWidget: (context, url, error) => Container(color: Colors.black),
+      );
+    } else {
+      content = Container(color: Colors.black);
+    }
+    final filter = storyFilterById(story.storyFilter);
+    if (filter != null) {
+      content = ColorFiltered(colorFilter: filter, child: content);
+    }
+    if (!isVideo) return content;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        content,
+        const Center(
+          child: Icon(Icons.play_circle_fill,
+              color: Colors.white54, size: 64),
+        ),
+      ],
+    );
   }
 
   Color? _parseBackgroundColor(String? value) {
@@ -1137,13 +1193,18 @@ class _StoryViewerState extends State<StoryViewer> {
               onPressed: () async {
                 if (reasonController.text.trim().isEmpty) return;
                 final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+                String reporterName = 'مستخدم';
+                try {
+                  final data = await _fs.getUserData(uid);
+                  reporterName = data?['name']?.toString() ?? 'مستخدم';
+                } catch (_) {}
                 await FirebaseFirestore.instance.collection('reports').add({
                   'type': 'story',
                   'targetId': _currentStory.id,
                   'targetName': _currentStory.userName,
                   'reason': reasonController.text.trim(),
                   'reporterId': uid,
-                  'reporterName': 'User',
+                  'reporterName': reporterName,
                   'createdAt': FieldValue.serverTimestamp(),
                   'status': 'new',
                 });

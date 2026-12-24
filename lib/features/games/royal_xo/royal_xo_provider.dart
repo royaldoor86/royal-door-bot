@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../services/wallet_service.dart';
-import '../../../models/wallet_model.dart';
 import 'royal_xo_ai.dart';
 import 'royal_xo_online.dart';
 import 'royal_xo_sound_service.dart';

@@ -31,10 +31,12 @@ class _StorePageState extends State<StorePage>
     with TickerProviderStateMixin, AutomaticKeepAliveClientMixin {
   late TabController _tabController;
   late TabController _idCategoryTabController;
+  late TabController _roomIdCategoryTabController;
   late TabController _profileGifTabController;
   final FirestoreService _firestoreService = FirestoreService();
   final FirebaseFirestore _db = FirebaseFirestore.instance;
-  final FirebaseFunctions _functions = FirebaseFunctions.instance;
+  final FirebaseFunctions _functions =
+      FirebaseFunctions.instanceFor(region: 'us-central1');
   final List<String> _idCategories = [
     'مقترح',
     'الأفضل',
@@ -70,12 +72,15 @@ class _StorePageState extends State<StorePage>
   bool get wantKeepAlive => true;
 
   int _lastIdCategoryIndex = 0;
+  int _lastRoomIdCategoryIndex = 0;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 11, vsync: this);
+    _tabController = TabController(length: 12, vsync: this);
     _idCategoryTabController =
+        TabController(length: _idCategories.length, vsync: this);
+    _roomIdCategoryTabController =
         TabController(length: _idCategories.length, vsync: this);
     _profileGifTabController = TabController(length: 4, vsync: this);
     // شبكة الأرقام المميزة تعتمد على index التبويب — بدون setState
@@ -87,12 +92,20 @@ class _StorePageState extends State<StorePage>
         setState(() {});
       }
     });
+    _roomIdCategoryTabController.addListener(() {
+      if (_roomIdCategoryTabController.index != _lastRoomIdCategoryIndex &&
+          mounted) {
+        _lastRoomIdCategoryIndex = _roomIdCategoryTabController.index;
+        setState(() {});
+      }
+    });
   }
 
   @override
   void dispose() {
     _tabController.dispose();
     _idCategoryTabController.dispose();
+    _roomIdCategoryTabController.dispose();
     _profileGifTabController.dispose();
     super.dispose();
   }
@@ -141,6 +154,7 @@ class _StorePageState extends State<StorePage>
                             Tab(text: 'المؤثرات'),
                             Tab(text: 'الشارات'),
                             Tab(text: 'الأرقام المميزة'),
+                            Tab(text: 'ايديات الغرف'),
                             Tab(text: 'التوثيق'),
                             Tab(text: 'موضوعات الغرف'),
                             Tab(text: 'تثبيت الغرف'),
@@ -178,6 +192,10 @@ class _StorePageState extends State<StorePage>
                           Padding(
                             padding: const EdgeInsets.only(bottom: 80),
                             child: _buildDynamicSpecialIdGrid(userData),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 80),
+                            child: _buildDynamicRoomIdGrid(userData),
                           ),
                           Padding(
                             padding: const EdgeInsets.only(bottom: 80),
@@ -538,7 +556,6 @@ class _StorePageState extends State<StorePage>
                       size: 60,
                       effectId: effectId,
                       effectKind: 'frame',
-                      fillChild: false,
                       child: CircleAvatar(
                         radius: 19,
                         backgroundColor: DesignTokens.neutralWhite
@@ -615,7 +632,6 @@ class _StorePageState extends State<StorePage>
                 size: 200,
                 effectId: effectId,
                 effectKind: 'frame',
-                fillChild: false,
                 child: CircleAvatar(
                   radius: 64,
                   backgroundColor:
@@ -1595,7 +1611,7 @@ class _StorePageState extends State<StorePage>
                                 child: CircularProgressIndicator(
                                     color: Colors.amber)),
                             errorWidget: (_, __, ___) => const Icon(
-                                Icons.broken_image_outlined,
+                                Icons.broken_image,
                                 color: Colors.white24,
                                 size: 50),
                           )
@@ -1628,7 +1644,7 @@ class _StorePageState extends State<StorePage>
                                 child: CircularProgressIndicator(
                                     color: Colors.amber)),
                             errorWidget: (_, __, ___) => const Icon(
-                                Icons.broken_image_outlined,
+                                Icons.broken_image,
                                 color: Colors.white24,
                                 size: 50),
                           )
@@ -1973,7 +1989,12 @@ class _StorePageState extends State<StorePage>
   Widget _buildEntryEffectStoreCard(
       String docId, Map<String, dynamic> data, UserModel? userData) {
     int price = data['price'] ?? 0;
-    final String url = data['lottieUrl'] ?? '';
+    final String url = (data['lottieUrl'] ??
+            data['imageUrl'] ??
+            data['videoUrl'] ??
+            data['effectUrl'] ??
+            '')
+        .toString();
     final bool isLottie = url.contains('.json');
 
     return Container(
@@ -2052,7 +2073,12 @@ class _StorePageState extends State<StorePage>
   void _showEntryEffectPreviewDialog(
       String docId, Map<String, dynamic> data, UserModel? userData) {
     int price = data['price'] ?? 0;
-    final String url = data['lottieUrl'] ?? '';
+    final String url = (data['lottieUrl'] ??
+            data['imageUrl'] ??
+            data['videoUrl'] ??
+            data['effectUrl'] ??
+            '')
+        .toString();
     final bool isLottie = url.contains('.json');
     String name = data['name'] ?? 'تأثير دخول';
 
@@ -2676,6 +2702,35 @@ class _StorePageState extends State<StorePage>
     );
   }
 
+  Widget _buildRoomIdCircleIcon(
+      Map<String, dynamic> data, Map<String, dynamic> rarityColors) {
+    final imageUrl = (data['imageUrl'] ?? '').toString().trim();
+    if (imageUrl.isEmpty) {
+      return _buildIDCircleIcon(rarityColors['iconColor'] as Color);
+    }
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+            color: Colors.white.withValues(alpha: 0.8), width: 1.5),
+        color: (rarityColors['iconColor'] as Color).withValues(alpha: 0.3),
+      ),
+      child: ClipOval(
+        child: SmartCachedImage(
+          imageUrl: imageUrl,
+          fit: BoxFit.cover,
+          placeholder: (_, __) => const SizedBox.shrink(),
+          errorWidget: (_, __, ___) => Center(
+            child: Image.asset('assets/id.n/id.gif',
+                width: 24, height: 24, fit: BoxFit.contain),
+          ),
+        ),
+      ),
+    );
+  }
+
   Map<String, dynamic> _getRarityColors(String category) {
     switch (category) {
       case 'مقترح':
@@ -2851,6 +2906,528 @@ class _StorePageState extends State<StorePage>
                 ? () {
                     Navigator.pop(ctx);
                     _handlePurchaseId(docId, price, currency, userData);
+                  }
+                : null,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: DesignTokens.primaryGold,
+              foregroundColor: Colors.black,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text('شراء الآن',
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontFamily: DesignTokens.primaryFont)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handlePurchaseId(
+      String docId, int price, String currency, UserModel? user) async {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    final scaffold = ScaffoldMessenger.of(context);
+
+    if (user == null || currentUser == null) {
+      if (mounted) {
+        scaffold.showSnackBar(const SnackBar(
+            content: Text('يجب تسجيل الدخول أولاً لإتمام عملية الشراء')));
+      }
+      return;
+    }
+
+    if (mounted) {
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => const Center(
+          child: CircularProgressIndicator(color: DesignTokens.primaryGold),
+        ),
+      );
+    }
+
+    try {
+      // الشراء يتم عبر Cloud Function — تحقق ذري من الرصيد وحالة المعرف
+      await _functions.httpsCallable('purchaseRoyalId').call({
+        'specialIdDocId': docId,
+      });
+
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+
+      if (mounted) {
+        scaffold.showSnackBar(const SnackBar(
+            content: Text('تم شراء المعرف بنجاح ✅'),
+            backgroundColor: Colors.green));
+      }
+      return;
+    } catch (e) {
+      if (mounted) {
+        if (Navigator.canPop(context)) {
+          Navigator.of(context, rootNavigator: true).pop();
+        }
+        scaffold.showSnackBar(
+            SnackBar(content: Text(e.toString()), backgroundColor: Colors.red));
+      }
+    }
+  }
+
+  // ---------- تبويب "ايديات الغرف" — منفصل عن الأرقام المميزة ----------
+
+  Widget _buildDynamicRoomIdGrid(UserModel? userData) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFF0E5E4E),
+      ),
+      child: SingleChildScrollView(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: CustomPaint(
+                painter: ShelvesPainter(),
+              ),
+            ),
+            Column(
+              children: [
+                _buildRoomIdsHeader(userData),
+                _buildRoomIdPremiumTabs(),
+                StableStreamBuilder<QuerySnapshot>(
+                    stream: _stableStream(
+                        'roomIds:${_idCategories[_roomIdCategoryTabController.index]}',
+                        () => _db
+                            .collection('room_ids')
+                            .where('showInStore', isEqualTo: true)
+                            .where('isSold', isEqualTo: false)
+                            .where('category',
+                                isEqualTo:
+                                    _idCategories[_roomIdCategoryTabController.index])
+                            .snapshots()),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Center(
+                            child: Padding(
+                          padding: EdgeInsets.all(40.0),
+                          child: CircularProgressIndicator(
+                              color: Color(0xFF00E5FF)),
+                        ));
+                      }
+                      if (snapshot.hasError) {
+                        return _buildErrorState();
+                      }
+                      final docs = snapshot.data?.docs ?? [];
+                      if (docs.isEmpty) {
+                        return _buildEmptyState(
+                            'لا توجد معرفات غرف في هذه الفئة حالياً');
+                      }
+                      return GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 20),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                childAspectRatio: 1.6,
+                                crossAxisSpacing: 16,
+                                mainAxisSpacing: 35),
+                        itemCount: docs.length,
+                        itemBuilder: (context, index) {
+                          final data =
+                              docs[index].data() as Map<String, dynamic>;
+                          return _buildRoomIdCard(
+                              docs[index].id, data, userData, index);
+                        },
+                      );
+                    }),
+                const SizedBox(height: 100),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRoomIdsHeader(UserModel? userData) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            DesignTokens.primaryEmerald.withValues(alpha: 0.3),
+            DesignTokens.primaryEmeraldDark.withValues(alpha: 0.1),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: DesignTokens.primaryEmerald.withValues(alpha: 0.5),
+          width: 2,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: DesignTokens.primaryGold, width: 3),
+            ),
+            child: ClipOval(
+              child: userData == null
+                  ? const Icon(Icons.person_rounded,
+                      color: DesignTokens.primaryGold, size: 28)
+                  : StableStreamBuilder<QuerySnapshot>(
+                      stream: _stableStream(
+                        'ownedRoomImage:${userData.uid}',
+                        () => _db
+                            .collection('rooms')
+                            .where('ownerId', isEqualTo: userData.uid)
+                            .limit(1)
+                            .snapshots(),
+                      ),
+                      builder: (context, snapshot) {
+                        String imageUrl = '';
+                        if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
+                          final room = snapshot.data!.docs.first.data()
+                              as Map<String, dynamic>?;
+                          imageUrl = (room?['roomImage'] ?? room?['image'] ?? '')
+                              .toString()
+                              .trim();
+                        }
+
+                        if (imageUrl.isEmpty) {
+                          imageUrl = userData.profilePic.trim();
+                        }
+
+                        if (imageUrl.isEmpty) {
+                          return const Icon(Icons.person_rounded,
+                              color: DesignTokens.primaryGold, size: 28);
+                        }
+
+                        return SmartCachedImage(
+                          imageUrl: imageUrl,
+                          fit: BoxFit.cover,
+                          width: 56,
+                          height: 56,
+                          errorWidget: (_, __, ___) => const Icon(
+                            Icons.person_rounded,
+                            color: DesignTokens.primaryGold,
+                            size: 28,
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('ايديات الغرف',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        fontFamily: DesignTokens.primaryFont)),
+                const SizedBox(height: 4),
+                Text(
+                  'اشترِ معرفاً قصراً مخصصاً لأي صيغة (8/6/1 رموز) واستبدل به معرف أي غرفة تملكها من معلومات الغرفة',
+                  style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.7),
+                      fontSize: 12,
+                      fontFamily: DesignTokens.primaryFont),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRoomIdPremiumTabs() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: TabBar(
+        controller: _roomIdCategoryTabController,
+        isScrollable: true,
+        indicator: BoxDecoration(
+          gradient: const LinearGradient(
+              colors: [Color(0xFF00E5FF), Color(0xFF00B8D4)]),
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF00E5FF).withValues(alpha: 0.4),
+              blurRadius: 15,
+              spreadRadius: 0,
+            ),
+          ],
+        ),
+        labelColor: Colors.black,
+        unselectedLabelColor: Colors.white.withValues(alpha: 0.6),
+        labelStyle: const TextStyle(
+          fontFamily: DesignTokens.primaryFont,
+          fontWeight: FontWeight.bold,
+          fontSize: 14,
+        ),
+        unselectedLabelStyle: const TextStyle(
+          fontFamily: DesignTokens.primaryFont,
+          fontWeight: FontWeight.normal,
+          fontSize: 14,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        labelPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        tabs: _idCategories.map((cat) => Tab(text: cat)).toList(),
+      ),
+    );
+  }
+
+  Widget _buildRoomIdCard(
+      String docId, Map<String, dynamic> data, UserModel? userData, int index) {
+    final value = (data['value'] ?? data['roomId'] ?? '---').toString();
+    final category = data['category'] ?? 'شائع';
+    final price = data['price'] ?? 0;
+    final currencyType = data['currencyType'] ?? 'stars';
+    final currency =
+        (currencyType == 'gems' || currencyType == 'points') ? 'points' : 'stars';
+
+    final rarityColors = _getRarityColors(category.toString());
+
+    return GestureDetector(
+      onTap: () => _showRoomIdPurchaseDialog(docId, data, userData),
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: rarityColors['border'] as Color,
+            width: (category == 'ملكي' || category == 'ملحمي') ? 2 : 1,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black26,
+              blurRadius: 8,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: rarityColors['gradient'] as List<Color>,
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: Opacity(
+                opacity: 0.2,
+                child: CustomPaint(
+                  painter: RadialBurstPainter(),
+                ),
+              ),
+            ),
+            Column(
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            value,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
+                              fontFamily: DesignTokens.primaryFont,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black38,
+                                  offset: Offset(0, 2),
+                                  blurRadius: 4,
+                                ),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        _buildRoomIdCircleIcon(data, rarityColors),
+                      ],
+                    ),
+                  ),
+                ),
+                Container(
+                  height: 24,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.25),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        '$price',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        currency == 'points'
+                            ? Icons.diamond
+                            : Icons.stars_rounded,
+                        color: currency == 'points'
+                            ? const Color(0xFF00E5FF)
+                            : DesignTokens.primaryGold,
+                        size: 12,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showRoomIdPurchaseDialog(
+      String docId, Map<String, dynamic> data, UserModel? userData) {
+    final value = (data['value'] ?? data['roomId'] ?? '---').toString();
+    final price = data['price'] ?? 0;
+    final currencyType = data['currencyType'] ?? 'stars';
+    final currency =
+        (currencyType == 'gems' || currencyType == 'points') ? 'points' : 'stars';
+    final category = data['category'] ?? 'شائع';
+
+    final currencyIcon =
+        currency == 'points' ? Icons.diamond : Icons.stars_rounded;
+    final currencyName = currency == 'points' ? 'جوهرة' : 'كوينز';
+    final userBalance = currency == 'points'
+        ? (userData?.points ?? 0)
+        : (userData?.stars ?? 0);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0A2F2A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(
+              color: DesignTokens.primaryGold.withValues(alpha: 0.3), width: 2),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.meeting_room, color: DesignTokens.primaryGold, size: 28),
+            SizedBox(width: 12),
+            Text('تأكيد شراء معرف الغرفة',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontFamily: DesignTokens.primaryFont)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                    colors: _getRarityColors(category)['gradient'] as List<Color>),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                children: [
+                  Text(value,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w900,
+                        fontFamily: DesignTokens.primaryFont,
+                        shadows: [Shadow(color: Colors.black, blurRadius: 10)],
+                      )),
+                  const SizedBox(height: 8),
+                  const Text('معرف غرفة مخصص',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontFamily: DesignTokens.primaryFont)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'بعد الشراء يمكنك تعيينه على أي غرفة تملكها من معلومات الغرفة',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.7),
+                  fontSize: 12,
+                  fontFamily: DesignTokens.primaryFont),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(currencyIcon, color: DesignTokens.primaryGold, size: 24),
+                const SizedBox(width: 8),
+                Text('$price $currencyName',
+                    style: const TextStyle(
+                      color: DesignTokens.primaryGold,
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: DesignTokens.primaryFont,
+                    )),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text('رصيدك الحالي: $userBalance $currencyName',
+                style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    fontSize: 14,
+                    fontFamily: DesignTokens.primaryFont)),
+            if (userBalance < price)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('⚠️ رصيدك غير كافٍ',
+                    style: TextStyle(
+                      color: Colors.red.withValues(alpha: 0.8),
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: DesignTokens.primaryFont,
+                    )),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء',
+                style: TextStyle(
+                    color: Colors.white70,
+                    fontFamily: DesignTokens.primaryFont)),
+          ),
+          ElevatedButton(
+            onPressed: userBalance >= price
+                ? () {
+                    Navigator.pop(ctx);
+                    _handlePurchaseRoomId(docId);
                   }
                 : null,
             style: ElevatedButton.styleFrom(
@@ -3057,51 +3634,46 @@ class _StorePageState extends State<StorePage>
     );
   }
 
-  Future<void> _handlePurchaseId(
-      String docId, int price, String currency, UserModel? user) async {
+  Future<void> _handlePurchaseRoomId(
+      String docId) async {
     final currentUser = FirebaseAuth.instance.currentUser;
     final scaffold = ScaffoldMessenger.of(context);
 
-    if (user == null || currentUser == null) {
-      if (mounted) {
-        scaffold.showSnackBar(const SnackBar(
-            content: Text('يجب تسجيل الدخول أولاً لإتمام عملية الشراء')));
-      }
+    if (currentUser == null) {
+      scaffold.showSnackBar(const SnackBar(
+          content: Text('يجب تسجيل الدخول أولاً لإتمام عملية الشراء')));
       return;
     }
 
-    if (mounted) {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => const Center(
-          child: CircularProgressIndicator(color: DesignTokens.primaryGold),
-        ),
-      );
-    }
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(
+        child: CircularProgressIndicator(color: DesignTokens.primaryGold),
+      ),
+    );
 
     try {
-      // الشراء يتم عبر Cloud Function — تحقق ذري من الرصيد وحالة المعرف
-      await _functions.httpsCallable('purchaseRoyalId').call({
-        'specialIdDocId': docId,
+      await _functions.httpsCallable('purchaseRoomId').call({
+        'roomIdDocId': docId,
       });
 
-      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (mounted && Navigator.of(context, rootNavigator: true).canPop()) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
 
-      if (mounted) {
-        scaffold.showSnackBar(const SnackBar(
-            content: Text('تم شراء المعرف بنجاح ✅'),
-            backgroundColor: Colors.green));
-      }
-      return;
+      scaffold.showSnackBar(const SnackBar(
+          content: Text(
+              'تم شراء معرف الغرفة بنجاح ✅ — يمكنك تعيينه من معلومات الغرفة'),
+          backgroundColor: Colors.green));
     } catch (e) {
-      if (mounted) {
-        if (Navigator.canPop(context)) {
-          Navigator.of(context, rootNavigator: true).pop();
-        }
-        scaffold.showSnackBar(
-            SnackBar(content: Text(e.toString()), backgroundColor: Colors.red));
+      if (mounted && Navigator.of(context, rootNavigator: true).canPop()) {
+        Navigator.of(context, rootNavigator: true).pop();
       }
+
+      final message = e.toString().replaceFirst(RegExp(r'^\[firebase_functions/[^]]+\]\s*'), '');
+      scaffold.showSnackBar(SnackBar(
+          content: Text(message), backgroundColor: Colors.red));
     }
   }
 
@@ -3264,7 +3836,7 @@ class _StorePageState extends State<StorePage>
       {
         'id': 'pin_7d',
         'title': 'تثبيت أسبوع',
-        'duration': 7,
+        'duration:': 7,
         'price': 250000,
         'gradient': [const Color(0xFF134E5E), const Color(0xFF71B280)]
       },

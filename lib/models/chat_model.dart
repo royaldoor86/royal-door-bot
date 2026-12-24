@@ -99,6 +99,34 @@ class ChatRoomModel {
       'archivedBy': archivedBy,
     };
   }
+
+  ChatRoomModel copyWith({
+    String? wallpaperUrl,
+    String? groupImage,
+    String? groupName,
+    String? groupDescription,
+  }) {
+    return ChatRoomModel(
+      id: id,
+      participants: participants,
+      lastMessage: lastMessage,
+      lastMessageTime: lastMessageTime,
+      unreadCounts: unreadCounts,
+      typingStatus: typingStatus,
+      wallpaperUrl: wallpaperUrl ?? this.wallpaperUrl,
+      lastRead: lastRead,
+      isGroup: isGroup,
+      groupName: groupName ?? this.groupName,
+      groupImage: groupImage ?? this.groupImage,
+      groupDescription: groupDescription ?? this.groupDescription,
+      createdBy: createdBy,
+      admins: admins,
+      mutedBy: mutedBy,
+      pinnedMessages: pinnedMessages,
+      pinnedBy: pinnedBy,
+      archivedBy: archivedBy,
+    );
+  }
 }
 
 class MessageModel {

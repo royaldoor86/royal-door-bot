@@ -12,7 +12,7 @@ class DailyRewardPopup extends StatelessWidget {
       context: context,
       barrierDismissible: true,
       barrierLabel: '',
-      barrierColor: Colors.black.withOpacity(0.85),
+      barrierColor: Colors.black.withValues(alpha: 0.85),
       transitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (context, anim1, anim2) => DailyRewardPopup(nextReward: reward),
       transitionBuilder: (context, anim1, anim2, child) {

@@ -58,7 +58,9 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
   Future<void> _updateSetting(String key, dynamic value) async {
     try {
       await _db.collection('users').doc(_currentUserId).update({key: value});
-      if (key == 'isPrivate' || key == 'profileVisibilityPublic') {
+      if (key == 'isPrivate' ||
+          key == 'profileVisibilityPublic' ||
+          key == 'notificationsFromNonFriends') {
         ContentVisibilityService.instance.invalidate();
       }
       HapticFeedback.lightImpact();

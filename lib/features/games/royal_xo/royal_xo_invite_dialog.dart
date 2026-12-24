@@ -52,7 +52,7 @@ class RoyalXoInviteDialog extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'صديقك يدعوك لجولة XO بنقاط دخول قدرها $entryCost، وهدية الفوز ${rewardAmount} نقطة',
+              'صديقك يدعوك لجولة XO بنقاط دخول قدرها $entryCost، وهدية الفوز $rewardAmount نقطة',
               style: const TextStyle(color: Colors.white70, fontSize: 16),
               textAlign: TextAlign.center,
             ),

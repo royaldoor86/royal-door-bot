@@ -5,12 +5,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:rxdart/rxdart.dart';
 import '../models/user_model.dart';
 import '../models/post_model.dart';
 import '../models/story_model.dart';
 import '../models/reel_model.dart';
 import '../models/chat_model.dart';
 import 'notifications_service.dart';
+import 'blocked_users_service.dart';
 import 'content_moderation_service.dart';
 import '../utils/social_text_parser.dart';
 import '../models/privacy_model.dart';
@@ -18,6 +20,8 @@ import 'storage_service.dart';
 
 class FirestoreService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
+
+  static final Map<String, List<PostModel>> _postFeedCache = {};
 
   bool _isValidId(String id) => id.isNotEmpty && !id.contains('{');
 
@@ -515,7 +519,7 @@ class FirestoreService {
     required Map<String, dynamic> data,
   }) async {
     if (!_isValidId(toUid) || !_isValidId(fromUid)) return;
-    final notif = {
+    final notification = {
       'to': toUid,
       'from': fromUid,
       'type': type,
@@ -523,21 +527,21 @@ class FirestoreService {
       'read': false,
       'timestamp': FieldValue.serverTimestamp(),
     };
-    await _db.collection('notifications').add(notif);
+    await _db.collection('notifications').add(notification);
     await _db
         .collection('users')
         .doc(toUid)
         .collection('notifications')
-        .add(notif);
+        .add(notification);
   }
 
-  // --- الدردشة ---
   Stream<List<ChatRoomModel>> streamChatRooms(String userId) {
     if (!_isValidId(userId)) return Stream.value([]);
     return _db
         .collection('chatRooms')
         .where('participants', arrayContains: userId)
         .orderBy('lastMessageTime', descending: true)
+        .limit(100)
         .snapshots()
         .map((snapshot) => snapshot.docs
             .map((doc) => ChatRoomModel.fromMap(doc.data(), doc.id))
@@ -555,22 +559,19 @@ class FirestoreService {
         .limit(limit)
         .snapshots()
         .map((snapshot) => snapshot.docs
-                .map((doc) => MessageModel.fromMap(doc.data(), doc.id))
-                .where((msg) {
-              // إخفاء الرسائل المنتهية (الرسائل المختفية)
-              final exp = msg.expiresAt;
-              if (exp != null && exp.isBefore(DateTime.now())) return false;
-              // Filter out messages deleted for the current user
-              if (userId != null && msg.deletedFor != null) {
-                return !msg.deletedFor!.contains(userId);
+            .map((doc) => MessageModel.fromMap(doc.data(), doc.id))
+            .where((message) {
+              final expiresAt = message.expiresAt;
+              if (expiresAt != null && expiresAt.isBefore(DateTime.now())) {
+                return false;
+              }
+              if (userId != null && message.deletedFor != null) {
+                return !message.deletedFor!.contains(userId);
               }
               return true;
             }).toList());
   }
 
-  // --- تحسينات المحادثات العالمية ---
-
-  // دالة الإرسال الأساسية (تم تحسينها لدعم الردود وتحديث بيانات الغرفة وإرسال الإشعارات)
   Future<void> sendMessage(String roomId, MessageModel message) async {
     if (!_isValidId(roomId)) return;
     if (message.text.trim().isNotEmpty) {
@@ -580,27 +581,27 @@ class FirestoreService {
       }
     }
     final roomRef = _db.collection('chatRooms').doc(roomId);
-    final msgRef = roomRef.collection('messages').doc();
-
-    await msgRef.set(message.toMap());
-
-    // تحديث بيانات الغرفة (آخر رسالة، التوقيت)
+    final messageRef = roomRef.collection('messages').doc();
+    await messageRef.set(message.toMap());
     try {
+      String preview = message.text;
+      if (preview.startsWith('POST_CARD|')) {
+        preview = '📮 منشور مشترك';
+      } else if (preview.startsWith('REEL_CARD|')) {
+        preview = '🎬 ريلز مشترك';
+      }
       await roomRef.update({
         'lastMessage': message.type == MessageType.image
             ? '📷 صورة'
             : message.type == MessageType.audio
                 ? '🎤 رسالة صوتية'
-                : message.text,
+                : preview,
         'lastMessageTime': FieldValue.serverTimestamp(),
       });
     } on FirebaseException catch (e) {
       _handleError('updateChatRoomPreview', e);
     }
-
     earnMessageXP(roomId);
-
-    // يتم إرسال إشعار الرسالة من Cloud Function عند إنشاء المستند.
   }
 
   Future<void> chargeChatMediaPoints(String userId, int cost) async {
@@ -987,6 +988,21 @@ class FirestoreService {
   }
 
   Future<void> sendFriendRequest(String senderId, String receiverId) async {
+    if (senderId != FirebaseAuth.instance.currentUser?.uid ||
+        await BlockedUsersService.instance.isBlockedEitherWay(receiverId)) {
+      throw StateError('لا يمكن إرسال طلب صداقة بسبب الحظر');
+    }
+    // احترام إعداد "قبول طلبات الصداقة" للمستلم
+    try {
+      final publicData = await getPublicUserProfileData(receiverId);
+      if (publicData != null &&
+          publicData['allowFriendRequests'] == false) {
+        throw StateError('هذا المستخدم لا يقبل طلبات الصداقة');
+      }
+    } catch (e) {
+      if (e is StateError) rethrow;
+      debugPrint('Error checking friend request permission: $e');
+    }
     // منع تكرار الطلبات لنفس الثنائية (كان .add() ينشئ وثائق مكررة
     // فتختل أعداد الأصدقاء)
     final existing = await _db
@@ -1017,6 +1033,10 @@ class FirestoreService {
   Future<void> acceptFriendRequest(
       String requestId, String senderId, String receiverId) async {
     try {
+      if (receiverId != FirebaseAuth.instance.currentUser?.uid ||
+          await BlockedUsersService.instance.isBlockedEitherWay(senderId)) {
+        throw StateError('لا يمكن قبول طلب صداقة بسبب الحظر');
+      }
       // التحقق من صحة المعرفات
       if (requestId.isEmpty || senderId.isEmpty || receiverId.isEmpty) {
         debugPrint(
@@ -1053,23 +1073,23 @@ class FirestoreService {
         receiverId = actualReceiverId;
       }
 
-      final batch = _db.batch();
-      batch.update(_db.collection('friendRequests').doc(requestId),
-          {'status': 'accepted', 'acceptedAt': FieldValue.serverTimestamp()});
-      batch.update(_db.collection('users').doc(senderId), {
-        'friends': FieldValue.arrayUnion([receiverId])
-      });
-      batch.update(_db.collection('users').doc(receiverId), {
-        'friends': FieldValue.arrayUnion([senderId])
-      });
-      await batch.commit();
-
-      debugPrint(
-          'Friend request accepted successfully: $requestId, sender=$senderId, receiver=$receiverId');
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('manageFriendship')
+          .call({'action': 'accept', 'requestId': requestId});
     } catch (e) {
       debugPrint('Error accepting friend request: $e');
       rethrow;
     }
+  }
+
+  Future<void> removeFriend(String currentUid, String friendUid) async {
+    if (currentUid != FirebaseAuth.instance.currentUser?.uid ||
+        friendUid.isEmpty || currentUid == friendUid) {
+      throw StateError('لا يمكن إزالة هذا الصديق');
+    }
+    await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('manageFriendship')
+        .call({'action': 'remove', 'targetUid': friendUid});
   }
 
   Future<void> rejectFriendRequest(String requestId) async {
@@ -1132,6 +1152,66 @@ class FirestoreService {
     return {'status': 'none', 'requestId': null};
   }
 
+  /// نفس getFriendshipState لكن لعدة مستخدمين دفعة واحدة —
+  /// 3 استعلامات إجمالاً بدل 3 استعلامات لكل شخص (مهم لقوائم فيسبوك).
+  Future<Map<String, Map<String, dynamic>>> getFriendshipStatesBatch(
+      String currentUid, List<String> otherUids) async {
+    final result = <String, Map<String, dynamic>>{};
+    final others = otherUids
+        .map((u) => u.trim())
+        .where((u) => u.isNotEmpty && u != currentUid)
+        .toSet()
+        .toList();
+    if (others.isEmpty) return result;
+
+    final userDoc = await _db.collection('users').doc(currentUid).get();
+    final friends = (userDoc.data()?['friends'] as List?)
+            ?.whereType<String>()
+            .toSet() ??
+        <String>{};
+
+    final sentSnap = await _db
+        .collection('friendRequests')
+        .where('senderId', isEqualTo: currentUid)
+        .where('status', isEqualTo: 'pending')
+        .get();
+    final incomingSnap = await _db
+        .collection('friendRequests')
+        .where('receiverId', isEqualTo: currentUid)
+        .where('status', isEqualTo: 'pending')
+        .get();
+
+    final sentByReceiver = <String, String>{};
+    for (final doc in sentSnap.docs) {
+      final receiver = doc.data()['receiverId']?.toString() ?? '';
+      if (receiver.isNotEmpty) sentByReceiver[receiver] = doc.id;
+    }
+    final incomingBySender = <String, String>{};
+    for (final doc in incomingSnap.docs) {
+      final sender = doc.data()['senderId']?.toString() ?? '';
+      if (sender.isNotEmpty) incomingBySender[sender] = doc.id;
+    }
+
+    for (final other in others) {
+      if (friends.contains(other)) {
+        result[other] = {'status': 'friends', 'requestId': null};
+      } else if (sentByReceiver.containsKey(other)) {
+        result[other] = {
+          'status': 'pending',
+          'requestId': sentByReceiver[other],
+        };
+      } else if (incomingBySender.containsKey(other)) {
+        result[other] = {
+          'status': 'incoming',
+          'requestId': incomingBySender[other],
+        };
+      } else {
+        result[other] = {'status': 'none', 'requestId': null};
+      }
+    }
+    return result;
+  }
+
   // --- نظام المكافآت الاجتماعية (Social Rewards System) ---
   Future<void> _rewardSocialAction({
     required String userId,
@@ -1164,48 +1244,53 @@ class FirestoreService {
 
   Future<void> toggleFollow(String currentUid, String targetUid) async {
     if (currentUid == targetUid) return;
-    final targetRef = _db.collection('users').doc(targetUid);
+    if (currentUid != FirebaseAuth.instance.currentUser?.uid) {
+      throw StateError('لا يمكن تعديل متابعة حساب آخر');
+    }
     final currentRef = _db.collection('users').doc(currentUid);
-    // قراءة وثيقة الهدف مقيّدة بالقواعد — نعتمد على حقل following في وثيقة
-    // المستخدم نفسه لمعرفة حالة المتابعة ثم نزامن الوثيقتين
     final selfDoc = await currentRef.get();
     final following = List<String>.from(selfDoc.data()?['following'] ?? []);
-    if (following.contains(targetUid)) {
-      await targetRef.update({
-        'followers': FieldValue.arrayRemove([currentUid])
-      });
-      await currentRef.update({
-        'following': FieldValue.arrayRemove([targetUid])
-      });
-    } else {
-      await targetRef.update({
-        'followers': FieldValue.arrayUnion([currentUid])
-      });
-      await currentRef.update({
-        'following': FieldValue.arrayUnion([targetUid])
-      });
-      // مكافأة المتابعة
+    final shouldFollow = !following.contains(targetUid);
+    await setFollow(currentUid, targetUid, shouldFollow);
+    if (shouldFollow) {
       await _rewardSocialAction(
           userId: currentUid, actionType: 'follow', targetId: targetUid);
     }
   }
 
+  Future<void> setFollow(
+      String currentUid, String targetUid, bool shouldFollow) async {
+    if (currentUid == targetUid) return;
+    if (currentUid != FirebaseAuth.instance.currentUser?.uid) {
+      throw StateError('لا يمكن تعديل متابعة حساب آخر');
+    }
+    if (shouldFollow &&
+        await BlockedUsersService.instance.isBlockedEitherWay(targetUid)) {
+      throw StateError('لا يمكن متابعة هذا المستخدم بسبب الحظر');
+    }
+    await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('setUserFollow')
+        .call({'targetUid': targetUid, 'following': shouldFollow});
+  }
+
   Future<void> blockUser(String currentUid, String targetUid) async {
-    final userRef = _db.collection('users').doc(currentUid);
-    await userRef.update({
-      'blockedUsers': FieldValue.arrayUnion([targetUid])
-    });
-    await userRef.collection('blockedUsers').doc(targetUid).set({
-      'blockedAt': FieldValue.serverTimestamp(),
-    });
+    if (currentUid != FirebaseAuth.instance.currentUser?.uid) {
+      throw StateError('لا يمكن حظر مستخدم من حساب آخر');
+    }
+    await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('manageUserBlock')
+        .call({'targetUid': targetUid, 'blocked': true});
+    await BlockedUsersService.instance.refresh();
   }
 
   Future<void> unblockUser(String currentUid, String targetUid) async {
-    final userRef = _db.collection('users').doc(currentUid);
-    await userRef.update({
-      'blockedUsers': FieldValue.arrayRemove([targetUid])
-    });
-    await userRef.collection('blockedUsers').doc(targetUid).delete();
+    if (currentUid != FirebaseAuth.instance.currentUser?.uid) {
+      throw StateError('لا يمكن إلغاء حظر مستخدم من حساب آخر');
+    }
+    await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('manageUserBlock')
+        .call({'targetUid': targetUid, 'blocked': false});
+    await BlockedUsersService.instance.refresh();
   }
 
   // --- نظام البلاغات (UGC Compliance) ---
@@ -1266,50 +1351,176 @@ class FirestoreService {
   }
 
   // --- المنشورات (اليوميات) ---
-  Stream<List<PostModel>> streamUserPosts(String userId) {
-    return _db
+  /// يدمج منشورات المستخدم الحالي (بلا قيد privacy — القواعد تسمح له برؤيتها)
+  /// مع النتائج العامة، مع إزالة التكرار حسب id.
+  Stream<List<PostModel>> _mergeOwnPosts(
+      Stream<List<PostModel>> base, int maxResults,
+      {int limit = 300, String? hashtag}) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return base;
+    // بدون orderBy/where إضافية: يكفي فهرس authorId المفرد — الفرز
+    // والفلترة (hashtag) تتم في الكود لتفادي حاجة فهارس مركّبة
+    final own = _db
         .collection('posts')
-        .where('authorId', isEqualTo: userId)
-        .orderBy('createdAt', descending: true)
+        .where('authorId', isEqualTo: uid)
+        .limit(limit)
         .snapshots()
         .map((snap) => snap.docs
+            .where((doc) =>
+                hashtag == null ||
+                (doc.data()['hashtags'] as List?)
+                        ?.contains(hashtag) ==
+                    true)
             .map((doc) => PostModel.fromMap(doc.data(), doc.id))
             .toList());
+    return Rx.combineLatest2(base, own, (publicPosts, ownPosts) {
+      final byId = <String, PostModel>{for (final p in publicPosts) p.id: p};
+      for (final p in ownPosts) {
+        byId[p.id] = p;
+      }
+      final merged = byId.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return merged.take(maxResults).toList();
+    });
+  }
+
+  /// يعيد قائمة أصدقاء الكاتب — تُستخدم لملء visibleTo على المحتوى غير العام
+  Future<List<String>> _friendsOfAuthor(String authorId) async {
+    try {
+      final doc = await _db.collection('users').doc(authorId).get();
+      final friends = doc.data()?['friends'];
+      if (friends is List) {
+        return friends.map((e) => e.toString()).toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  /// يدمج المنشورات غير العامة التي أتاحت ليvisibilityها (visibleTo)
+  /// مع نتائج الاستعلام العامة — يكمّل قيد privacy الذي لا تستطيع
+  /// القواعد إثباته للاستعلامات
+  Stream<List<PostModel>> _mergeVisibleToMePosts(
+      Stream<List<PostModel>> base, int maxResults,
+      {Set<String>? allowedAuthorIds, String? hashtag}) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return base;
+    final visible = _db
+        .collection('posts')
+        .where('visibleTo', arrayContains: uid)
+        .limit(300)
+        .snapshots()
+        .handleError((error) {
+          // إن رفضت القواعد الاستعلام لا نكسر الفيد — نكمل بالنتائج العامة فقط
+          debugPrint('visibleTo posts query failed: $error');
+        })
+        .map((snap) => snap.docs
+            .where((doc) {
+              final data = doc.data();
+              if (allowedAuthorIds != null &&
+                  !allowedAuthorIds.contains(data['authorId'])) {
+                return false;
+              }
+              if (hashtag != null &&
+                  !((data['hashtags'] as List?)?.contains(hashtag) ??
+                      false)) {
+                return false;
+              }
+              return true;
+            })
+            .map((doc) => PostModel.fromMap(doc.data(), doc.id))
+            .toList());
+    return Rx.combineLatest2(base, visible, (publicPosts, visiblePosts) {
+      final byId = <String, PostModel>{for (final p in publicPosts) p.id: p};
+      for (final p in visiblePosts) {
+        byId[p.id] = p;
+      }
+      final merged = byId.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return merged.take(maxResults).toList();
+    });
   }
 
   Stream<List<PostModel>> streamPostsFromAuthors(List<String> uids,
       {int perBatchLimit = 50, int maxResults = 200}) {
     if (uids.isEmpty) return Stream.value([]);
 
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    final mergeOwn = currentUid != null &&
+        currentUid.isNotEmpty &&
+        uids.contains(currentUid);
+
     final batches = <List<String>>[];
     for (var i = 0; i < uids.length; i += 10) {
       batches.add(uids.sublist(i, i + 10 > uids.length ? uids.length : i + 10));
     }
 
+    final cacheKey = uids.toSet().toList()..sort();
+    final cacheId = cacheKey.join('|');
+
     if (batches.length == 1) {
-      return _db
-          .collection('posts')
-          .where('authorId', whereIn: batches.first)
-          .where('privacy', isEqualTo: 'public')
-          .orderBy('createdAt', descending: true)
-          .limit(perBatchLimit)
-          .snapshots()
-          .handleError((error) {
-        debugPrint('Error in streamPostsFromAuthors: $error');
-      }).map((snap) => snap.docs
+      Stream<List<PostModel>> stream() async* {
+        final cached = _postFeedCache[cacheId];
+        if (cached != null && cached.isNotEmpty) yield List<PostModel>.from(cached);
+
+        await for (final snapshot in _db
+            .collection('posts')
+            .where('authorId', whereIn: batches.first)
+            .where('privacy', isEqualTo: 'public')
+            .orderBy('createdAt', descending: true)
+            .limit(perBatchLimit)
+            .snapshots()) {
+          final posts = snapshot.docs
               .map((doc) => PostModel.fromMap(doc.data(), doc.id))
               .take(maxResults)
-              .toList());
+              .toList();
+          _postFeedCache[cacheId] = List<PostModel>.from(posts);
+          yield posts;
+        }
+      }
+
+      final base = stream().handleError((error) {
+        debugPrint('Error in streamPostsFromAuthors: $error');
+      });
+      final combined =
+          mergeOwn ? _mergeOwnPosts(base, maxResults, limit: 300) : base;
+      return _mergeVisibleToMePosts(combined, maxResults,
+          allowedAuthorIds: uids.toSet());
     }
 
-    final latestBatchResults = List<List<PostModel>>.filled(batches.length, []);
+    final latestBatchResults = List<List<PostModel>>.generate(
+      batches.length,
+      (_) => <PostModel>[],
+    );
     final subscriptions = <StreamSubscription<List<PostModel>>>[];
-    final controller = StreamController<List<PostModel>>.broadcast(
-      onListen: () {},
+    late final StreamController<List<PostModel>> controller;
+    controller = StreamController<List<PostModel>>.broadcast(
+      onListen: () {
+        final cached = _postFeedCache[cacheId];
+        if (cached != null && cached.isNotEmpty && !controller.isClosed) {
+          controller.add(List<PostModel>.from(cached));
+        }
+      },
       onCancel: () async {
         await Future.wait(subscriptions.map((s) => s.cancel()));
       },
     );
+
+    void publishMerged() {
+      // الدمج بالـ id يزيل التكرار بين دفعات whereIn ودفعة "منشوراتي"
+      final byId = <String, PostModel>{};
+      for (final list in latestBatchResults) {
+        for (final post in list) {
+          byId[post.id] = post;
+        }
+      }
+      final mergedPosts = byId.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      final limited = mergedPosts.take(maxResults).toList();
+      _postFeedCache[cacheId] = List<PostModel>.from(limited);
+      if (!controller.isClosed) {
+        controller.add(limited);
+      }
+    }
 
     for (var batchIndex = 0; batchIndex < batches.length; batchIndex++) {
       final batch = batches[batchIndex];
@@ -1328,18 +1539,135 @@ class FirestoreService {
               .toList())
           .listen((posts) {
             latestBatchResults[batchIndex] = posts;
-            final merged = latestBatchResults.expand((list) => list).toList()
-              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-            if (!controller.isClosed) {
-              controller.add(merged.take(maxResults).toList());
-            }
+            publishMerged();
           }, onError: (error) {
             if (!controller.isClosed) controller.addError(error);
           });
       subscriptions.add(sub);
     }
 
+    // دفعة إضافية: منشورات المستخدم الحالي بلا قيد privacy
+    if (mergeOwn) {
+      final ownIndex = latestBatchResults.length;
+      latestBatchResults.add(<PostModel>[]);
+      final ownSub = _db
+          .collection('posts')
+          .where('authorId', isEqualTo: currentUid)
+          .limit(perBatchLimit)
+          .snapshots()
+          .handleError((error) {
+            debugPrint('Error in streamPostsFromAuthors own batch: $error');
+          })
+          .map((snap) => snap.docs
+              .map((doc) => PostModel.fromMap(doc.data(), doc.id))
+              .toList())
+          .listen((posts) {
+            latestBatchResults[ownIndex] = posts;
+            publishMerged();
+          }, onError: (error) {
+            if (!controller.isClosed) controller.addError(error);
+          });
+      subscriptions.add(ownSub);
+    }
+
+    return _mergeVisibleToMePosts(controller.stream, maxResults,
+        allowedAuthorIds: uids.toSet());
+  }
+
+  Stream<List<T>> _mergeAuthorStreams<T>(
+    List<String> authorIds,
+    Stream<List<T>> Function(List<String> authorBatch) streamForBatch,
+    int Function(T first, T second) compare,
+    int maxResults,
+  ) {
+    final uniqueIds = authorIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (uniqueIds.isEmpty) return Stream.value(const []);
+
+    final authorBatches = <List<String>>[];
+    for (var index = 0; index < uniqueIds.length; index += 10) {
+      authorBatches.add(uniqueIds.sublist(
+          index, index + 10 > uniqueIds.length ? uniqueIds.length : index + 10));
+    }
+
+    final latestResults = List<List<T>>.generate(
+        authorBatches.length, (_) => <T>[]);
+    final subscriptions = <StreamSubscription<List<T>>>[];
+    final controller = StreamController<List<T>>.broadcast(
+      onCancel: () async {
+        await Future.wait(subscriptions.map((subscription) => subscription.cancel()));
+      },
+    );
+
+    for (var batchIndex = 0; batchIndex < authorBatches.length; batchIndex++) {
+      final subscription = streamForBatch(authorBatches[batchIndex]).listen(
+        (items) {
+          latestResults[batchIndex] = items;
+          final merged = latestResults.expand((batch) => batch).toList()
+            ..sort(compare);
+          if (!controller.isClosed) {
+            controller.add(merged.take(maxResults).toList());
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!controller.isClosed) controller.addError(error, stackTrace);
+        },
+      );
+      subscriptions.add(subscription);
+    }
     return controller.stream;
+  }
+
+  Stream<List<PostModel>> streamTaggedPostsFromAuthors(
+      List<String> authorIds, String hashtag) {
+    final base = _mergeAuthorStreams(
+      authorIds,
+      (batch) => _db
+          .collection('posts')
+          .where('authorId', whereIn: batch)
+          .where('hashtags', arrayContains: hashtag)
+          .where('privacy', isEqualTo: 'public')
+          .snapshots()
+          .map((snapshot) => snapshot.docs
+              .map((doc) => PostModel.fromMap(doc.data(), doc.id))
+              .toList()),
+      (first, second) => second.createdAt.compareTo(first.createdAt),
+      300,
+    );
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty || !authorIds.contains(uid)) {
+      return _mergeVisibleToMePosts(base, 300,
+          allowedAuthorIds: authorIds.toSet(), hashtag: hashtag);
+    }
+    return _mergeVisibleToMePosts(
+        _mergeOwnPosts(base, 300, limit: 300, hashtag: hashtag), 300,
+        allowedAuthorIds: authorIds.toSet(), hashtag: hashtag);
+  }
+
+  Stream<List<ReelModel>> streamTaggedReelsFromAuthors(
+      List<String> authorIds, String hashtag) {
+    final base = _mergeAuthorStreams(
+      authorIds,
+      (batch) => _db
+          .collection('reels')
+          .where('authorId', whereIn: batch)
+          .where('hashtags', arrayContains: hashtag)
+          .where('privacy', isEqualTo: 'public')
+          .snapshots()
+          .map((snapshot) => snapshot.docs
+              .map((doc) => ReelModel.fromMap(doc.data(), doc.id))
+              .where((reel) => reel.privacy == PrivacyLevel.public)
+              .toList()),
+      (first, second) => second.createdAt.compareTo(first.createdAt),
+      300,
+    );
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty || !authorIds.contains(uid)) {
+      return _mergeVisibleToMeReels(base, 300,
+          allowedAuthorIds: authorIds.toSet(), hashtag: hashtag);
+    }
+    return _mergeVisibleToMeReels(
+        _mergeOwnReels(base, 300, limit: 300, hashtag: hashtag), 300,
+        allowedAuthorIds: authorIds.toSet(), hashtag: hashtag);
   }
 
   Future<PostModel?> getPostById(String postId) async {
@@ -1349,24 +1677,45 @@ class FirestoreService {
     return null;
   }
 
+  /// كلمات محظورة — تُطابَق ككلمات كاملة فقط (حدود غير-حرفية حولها)
+  /// لتفادي رفض كلمات بريئة تحتوي المقطع داخلها (مثل «تجنس» أو «مجانسة»)
+  static final RegExp _bannedWordsPattern = RegExp(
+    r'(?:^|[^ء-يa-zA-Z0-9])(سكس|جنس|مخدرات|قتل|إرهاب|ارهاب|تحرش)(?:[^ء-يa-zA-Z0-9]|$)',
+    caseSensitive: false,
+  );
+
+  static bool _hasBannedWord(String text) {
+    // توحيد الألف والتطويل والتشكيل قبل المطابقة
+    final normalized = text
+        .replaceAll(RegExp(r'[ً-ْٰ]'), '')
+        .replaceAll('أ', 'ا')
+        .replaceAll('إ', 'ا')
+        .replaceAll('آ', 'ا')
+        .replaceAll('ة', 'ه');
+    return _bannedWordsPattern.hasMatch(normalized);
+  }
+
+  /// نص للعرض في المعاينة بدون وسم البطاقة
+  static String cardPreviewText(String text) {
+    if (text.startsWith('POST_CARD|')) return '📮 منشور مشترك';
+    if (text.startsWith('REEL_CARD|')) return '🎬 ريلز مشترك';
+    return text;
+  }
+
   Future<void> addPost(PostModel post) async {
     // نظام الرقابة الآلية البسيط (Automated Content Moderation)
-    final bannedKeywords = ['سكس', 'جنس', 'مخدرات', 'قتل', 'إرهاب', 'تحرش'];
-    bool isBanned = false;
-    for (var word in bannedKeywords) {
-      if (post.content.contains(word)) {
-        isBanned = true;
-        break;
-      }
-    }
-
-    if (isBanned) {
+    if (_hasBannedWord(post.content)) {
       throw Exception(
           'عذراً، يحتوي منشورك على كلمات تخالف قوانين رويال دور الملكية 🛡️');
     }
 
     final map = post.toMap();
     map['hashtags'] = extractHashtags(post.content);
+    // المحتوى غير العام: نزرع visibleTo = أصدقاء الكاتب حتى تستطيع
+    // القواعد إثبات صلاحية الاستعلام (arrayContains) وعرضه للأصدقاء
+    if (post.privacy != PrivacyLevel.public) {
+      map['visibleTo'] = await _friendsOfAuthor(post.authorId);
+    }
     await _db.collection('posts').add(map);
 
     // إشعار نشر اليوميات وإشعارات المنشن/الهاشتاق ستُرسَل من Cloud Functions
@@ -1391,17 +1740,45 @@ class FirestoreService {
     }
   }
 
-  Future<void> togglePinPost(String postId, bool pin) =>
-      _db.collection('posts').doc(postId).update({'isPinned': pin});
+  Future<void> deletePost(String postId) async {
+    if (postId.isEmpty) return;
 
-  Future<void> deletePost(String postId) =>
-      _db.collection('posts').doc(postId).delete();
+    // جلب بيانات المنشور لحذف وسائطه من Storage
+    List<String> mediaUrls = [];
+    try {
+      final doc = await _db.collection('posts').doc(postId).get();
+      final data = doc.data() ?? {};
+      for (final key in ['imageUrl', 'videoUrl', 'audioUrl']) {
+        final value = data[key]?.toString();
+        if (value != null && value.isNotEmpty) mediaUrls.add(value);
+      }
+      final imageUrls = data['imageUrls'];
+      if (imageUrls is List) {
+        mediaUrls.addAll(imageUrls.map((e) => e.toString()));
+      }
+    } catch (_) {}
 
-  Future<void> updatePostContent(String postId, String content) =>
-      _db.collection('posts').doc(postId).update({
-        'content': content,
-        'hashtags': extractHashtags(content),
-      });
+    // حذف تعليقات المنشور
+    try {
+      final commentsSnap = await _db
+          .collection('posts')
+          .doc(postId)
+          .collection('comments')
+          .get();
+      for (var doc in commentsSnap.docs) {
+        await doc.reference.delete();
+      }
+    } catch (e) {
+      debugPrint('Error deleting post comments: $e');
+    }
+
+    await _db.collection('posts').doc(postId).delete();
+
+    // حذف ملفات الوسائط من Storage
+    for (final url in mediaUrls.toSet()) {
+      await StorageService.deleteFileByUrl(url);
+    }
+  }
 
   Future<void> updatePost(String postId, Map<String, dynamic> data) =>
       _db.collection('posts').doc(postId).update(data);
@@ -1451,20 +1828,33 @@ class FirestoreService {
           .doc(postId)
           .collection('comments')
           .doc(commentId)
-          .update({'text': text});
+          .update({'text': text, 'hashtags': extractHashtags(text)});
 
   Future<void> deletePostComment(String postId, String commentId) async {
+    final commentsRef = _db
+        .collection('posts')
+        .doc(postId)
+        .collection('comments');
+
+    // حذف الردود المرتبطة بالتعليق أولاً (parentId)
+    int deletedReplies = 0;
+    try {
+      final repliesSnap =
+          await commentsRef.where('parentId', isEqualTo: commentId).get();
+      deletedReplies = repliesSnap.docs.length;
+      for (var doc in repliesSnap.docs) {
+        await doc.reference.delete();
+      }
+    } catch (e) {
+      debugPrint('Error deleting comment replies: $e');
+    }
+
+    await commentsRef.doc(commentId).delete();
+    // تقليل عداد التعليقات (التعليق + ردوده)
     await _db
         .collection('posts')
         .doc(postId)
-        .collection('comments')
-        .doc(commentId)
-        .delete();
-    // تقليل عداد التعليقات
-    await _db
-        .collection('posts')
-        .doc(postId)
-        .update({'commentCount': FieldValue.increment(-1)});
+        .update({'commentCount': FieldValue.increment(-(1 + deletedReplies))});
   }
 
   Future<void> togglePostCommentLike(
@@ -1486,24 +1876,58 @@ class FirestoreService {
   }
 
   // --- القصص (Stories) ---
-  Stream<List<StoryModel>> streamStories() {
+  Stream<List<StoryModel>> streamStoriesFromAuthors(List<String> authorIds) {
+    final cutoff = DateTime.now().subtract(const Duration(hours: 24));
+    return _mergeAuthorStreams(
+      authorIds,
+      (batch) => _db
+          .collection('stories')
+          .where('userId', whereIn: batch)
+          .where('createdAt', isGreaterThan: cutoff)
+          .where('privacy', isEqualTo: 'public')
+          .orderBy('createdAt', descending: true)
+          .limit(50)
+          .snapshots()
+          .map((snapshot) => snapshot.docs.map((doc) {
+                final story = StoryModel.fromMap(doc.data(), doc.id);
+                return story.copyWith(
+                    viewers: _visibleViewers(story.viewers, story.userId));
+              }).toList()),
+      (first, second) => second.createdAt.compareTo(first.createdAt),
+      300,
+    );
+  }
+
+  /// القصص التي قام المستخدم الحالي بحفظها (أرشيفه الشخصي) — بلا قيد 24 ساعة
+  Stream<List<StoryModel>> streamArchivedStories(String userId) {
+    if (userId.isEmpty) return Stream.value(const <StoryModel>[]);
     return _db
         .collection('stories')
-        .where('createdAt',
-            isGreaterThan: DateTime.now().subtract(const Duration(hours: 24)))
-        .where('privacy', isEqualTo: 'public')
+        .where('archivedBy', arrayContains: userId)
         .snapshots()
         .handleError((error) {
-      _handleError("streamStories", error);
-    }).map((snap) {
-      final list = snap.docs.map((doc) {
-        final story = StoryModel.fromMap(doc.data(), doc.id);
-        return story.copyWith(
-            viewers: _visibleViewers(story.viewers, story.userId));
-      }).toList();
-      // ترتيب القصص برمجياً لتجنب الحاجة لـ Index مركب
-      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return list;
+          debugPrint('Error streaming archived stories: $error');
+        })
+        .map((snapshot) {
+          final stories = snapshot.docs
+              .map((doc) {
+                final story = StoryModel.fromMap(doc.data(), doc.id);
+                return story.copyWith(
+                    viewers: _visibleViewers(story.viewers, story.userId));
+              })
+              .toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return stories;
+        });
+  }
+
+  Stream<List<StoryModel>> streamStories() {
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    if (uid.isEmpty) return Stream.value(const <StoryModel>[]);
+
+    return streamUserData(uid).switchMap((user) {
+      final authorIds = <String>{uid, ...user.following, ...user.friends}.toList();
+      return streamStoriesFromAuthors(authorIds);
     });
   }
 
@@ -1620,20 +2044,6 @@ class FirestoreService {
           });
   }
 
-  Stream<List<StoryModel>> streamArchivedStories(String userId) {
-    return _db
-        .collection('stories')
-        .where('archivedBy', arrayContains: userId)
-        .orderBy('createdAt', descending: true)
-        .snapshots()
-        .map((snap) => snap.docs.map((doc) {
-              final data = doc.data();
-              final story = StoryModel.fromMap(data, doc.id);
-              return story.copyWith(
-                  viewers: _visibleViewers(story.viewers, story.userId));
-            }).toList());
-  }
-
   Future<void> addStoryReply(String storyId, String userId, String name,
       String pic, String text) async {
     await _db.collection('stories').doc(storyId).collection('replies').add({
@@ -1678,9 +2088,24 @@ class FirestoreService {
         } catch (e) {
           debugPrint('خطأ في حذف فيديو القصة: $e');
         }
+      } else {
+        // قصص قديمة بدون مسار تخزين — نحذف عبر رابط التحميل
+        final videoUrl = data['videoUrl']?.toString();
+        if (videoUrl != null && videoUrl.isNotEmpty) {
+          await StorageService.deleteFileByUrl(videoUrl);
+        }
       }
 
-      // حذف القصة والردود عليها
+      // صورة قديمة بدون مسار تخزين
+      final imageStoragePath = data['imageStoragePath']?.toString();
+      if (imageStoragePath == null || imageStoragePath.isEmpty) {
+        final imageUrl = data['imageUrl']?.toString();
+        if (imageUrl != null && imageUrl.isNotEmpty) {
+          await StorageService.deleteFileByUrl(imageUrl);
+        }
+      }
+
+      // حذف الردود على القصة
       final repliesSnap = await _db
           .collection('stories')
           .doc(storyId)
@@ -1732,28 +2157,20 @@ class FirestoreService {
         visitorId == targetUid) {
       return;
     }
-    final targetRef = _db.collection('users').doc(targetUid);
+    if (visitorId != FirebaseAuth.instance.currentUser?.uid) {
+      throw StateError('لا يمكن التفاعل من حساب آخر');
+    }
     final selfRef = _db.collection('users').doc(visitorId);
 
     // قراءة وثائق المستخدمين الآخرين مقيّدة بالقواعد — نقرأ حالة الإعجاب
     // من حقل likedProfiles في وثيقة الزائر نفسه ثم نعدّل مصفوفة الهدف فقط
     final selfDoc = await selfRef.get();
     final liked = List<String>.from(selfDoc.data()?['likedProfiles'] ?? []);
-
-    if (liked.contains(targetUid)) {
-      await targetRef.update({
-        'profileLikes': FieldValue.arrayRemove([visitorId])
-      });
-      await selfRef.update({
-        'likedProfiles': FieldValue.arrayRemove([targetUid])
-      });
-    } else {
-      await targetRef.update({
-        'profileLikes': FieldValue.arrayUnion([visitorId])
-      });
-      await selfRef.update({
-        'likedProfiles': FieldValue.arrayUnion([targetUid])
-      });
+    final shouldLike = !liked.contains(targetUid);
+    await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('setUserProfileLike')
+        .call({'targetUid': targetUid, 'liked': shouldLike});
+    if (shouldLike) {
       // مكافأة الإعجاب بالبروفايل
       await _rewardSocialAction(
           userId: visitorId, actionType: 'like', targetId: targetUid);
@@ -1822,9 +2239,10 @@ class FirestoreService {
 
   Future<Map<String, dynamic>> getDailyRewardStatus(String uid) async {
     final doc = await _db.collection('users').doc(uid).get();
+    final data = doc.data();
     return {
-      'lastClaimed': doc.data()?['lastClaimedAt'],
-      'streak': doc.data()?['rewardStreak'] ?? 0
+      'lastClaimed': data?['lastClaimedAt'] ?? data?['lastDailyLogin'],
+      'streak': data?['rewardStreak'] ?? data?['dailyStreak'] ?? 0
     };
   }
 
@@ -1854,7 +2272,7 @@ class FirestoreService {
 
     if (followingRooms[roomId] == true) {
       followingRooms.remove(roomId);
-    } else {
+       } else {
       followingRooms[roomId] = true;
     }
 
@@ -1869,17 +2287,103 @@ class FirestoreService {
     return viewers.contains(uid) ? [uid] : const [];
   }
 
+  /// يدمج الريلز غير العامة الظاهرة لي (visibleTo) مع النتائج العامة
+  Stream<List<ReelModel>> _mergeVisibleToMeReels(
+      Stream<List<ReelModel>> base, int maxResults,
+      {Set<String>? allowedAuthorIds, String? hashtag}) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return base;
+    final visible = _db
+        .collection('reels')
+        .where('visibleTo', arrayContains: uid)
+        .limit(300)
+        .snapshots()
+        .handleError((error) {
+          debugPrint('visibleTo reels query failed: $error');
+        })
+        .map((snap) => snap.docs
+            .where((doc) {
+              final data = doc.data();
+              if (allowedAuthorIds != null &&
+                  !allowedAuthorIds.contains(data['authorId'])) {
+                return false;
+              }
+              if (hashtag != null &&
+                  !((data['hashtags'] as List?)?.contains(hashtag) ??
+                      false)) {
+                return false;
+              }
+              return true;
+            })
+            .map((doc) {
+              final reel = ReelModel.fromMap(doc.data(), doc.id);
+              return reel.copyWith(
+                  viewers: _visibleViewers(reel.viewers, reel.authorId));
+            })
+            .toList());
+    return Rx.combineLatest2(base, visible, (publicReels, visibleReels) {
+      final byId = <String, ReelModel>{for (final r in publicReels) r.id: r};
+      for (final r in visibleReels) {
+        byId[r.id] = r;
+      }
+      final merged = byId.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return merged.take(maxResults).toList();
+    });
+  }
+
   // --- الريلز المنفصلة عن اليوميات ---
+  /// يدمج ريلزات المستخدم الحالي (بلا قيد privacy) مع النتائج العامة
+  Stream<List<ReelModel>> _mergeOwnReels(
+      Stream<List<ReelModel>> base, int maxResults,
+      {int limit = 300, String? hashtag}) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return base;
+    final own = _db
+        .collection('reels')
+        .where('authorId', isEqualTo: uid)
+        .limit(limit)
+        .snapshots()
+        .map((snap) => snap.docs
+            .where((doc) =>
+                hashtag == null ||
+                (doc.data()['hashtags'] as List?)
+                        ?.contains(hashtag) ==
+                    true)
+            .map((doc) {
+              final reel = ReelModel.fromMap(doc.data(), doc.id);
+              return reel.copyWith(
+                  viewers: _visibleViewers(reel.viewers, reel.authorId));
+            })
+            .toList());
+    return Rx.combineLatest2(base, own, (publicReels, ownReels) {
+      final byId = <String, ReelModel>{for (final r in publicReels) r.id: r};
+      for (final r in ownReels) {
+        byId[r.id] = r;
+      }
+      final merged = byId.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return merged.take(maxResults).toList();
+    });
+  }
+
   Stream<List<ReelModel>> streamReels({String? authorId}) {
     Query<Map<String, dynamic>> query = _db.collection('reels');
     if (authorId != null && authorId.isNotEmpty) {
+     
+
       query = query.where('authorId', isEqualTo: authorId);
     } else {
       // العرض العام: أحدث الريلز فقط — بدون حد كان يُسحب كامل كولكشن الريلز
       query = query.orderBy('createdAt', descending: true).limit(80);
     }
 
-    return query.snapshots().handleError((error) {
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    final isOwnAuthor = authorId != null &&
+        currentUid != null &&
+        authorId == currentUid;
+
+    final base = query.snapshots().handleError((error) {
       debugPrint('Error streaming reels: $error');
     }).map((snapshot) {
       final reels = snapshot.docs
@@ -1888,31 +2392,78 @@ class FirestoreService {
             return reel.copyWith(
                 viewers: _visibleViewers(reel.viewers, reel.authorId));
           })
-          .where((reel) => reel.privacy == PrivacyLevel.public)
+          // الريلز غير العامة تظهر لصاحبها فقط — الباقي يقتصر على العامة
+          .where((reel) =>
+              isOwnAuthor || reel.privacy == PrivacyLevel.public)
           .toList();
       reels.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return reels;
     });
+
+    // الريلز غير العامة التي أتاحها صاحبها لي (visibleTo) — مقيّدة
+    // بنفس الكاتب عند العرض على ملف شخصي
+    return _mergeVisibleToMeReels(base, 300,
+        allowedAuthorIds: authorId != null && authorId.isNotEmpty
+            ? {authorId}
+            : null);
   }
 
-  Stream<List<ReelModel>> streamUserReels(String userId) {
+  Stream<List<ReelModel>> streamReelsFromAuthors(List<String> authorIds) {
+    final base = _mergeAuthorStreams(
+      authorIds,
+      (batch) => _db
+          .collection('reels')
+          .where('authorId', whereIn: batch)
+          .where('privacy', isEqualTo: 'public')
+          .orderBy('createdAt', descending: true)
+          .limit(80)
+          .snapshots()
+          .map((snapshot) => snapshot.docs.map((doc) {
+                final reel = ReelModel.fromMap(doc.data(), doc.id);
+                return reel.copyWith(
+                    viewers: _visibleViewers(reel.viewers, reel.authorId));
+              }).toList()),
+      (first, second) => second.createdAt.compareTo(first.createdAt),
+      200,
+    );
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty || !authorIds.contains(uid)) {
+      return _mergeVisibleToMeReels(base, 200,
+          allowedAuthorIds: authorIds.toSet());
+    }
+    return _mergeVisibleToMeReels(
+        _mergeOwnReels(base, 200, limit: 300), 200,
+        allowedAuthorIds: authorIds.toSet());
+  }
+
+  /// الريلز التي حفظها المستخدم (savedBy) — تظهر في "الريلزات المحفوظة"
+  Stream<List<ReelModel>> streamSavedReels(String userId) {
     if (userId.isEmpty) return Stream.value(const <ReelModel>[]);
     return _db
         .collection('reels')
-        .where('authorId', isEqualTo: userId)
-        .orderBy('createdAt', descending: true)
-        .limit(60)
+        .where('savedBy', arrayContains: userId)
+        .limit(200)
         .snapshots()
-        .map((snapshot) => snapshot.docs.map((doc) {
-              final reel = ReelModel.fromMap(doc.data(), doc.id);
-              return reel.copyWith(
-                  viewers: _visibleViewers(reel.viewers, reel.authorId));
-            }).toList());
+        .handleError((error) {
+          debugPrint('Error streaming saved reels: $error');
+        })
+        .map((snapshot) {
+          final reels = snapshot.docs.map((doc) {
+            final reel = ReelModel.fromMap(doc.data(), doc.id);
+            return reel.copyWith(
+                viewers: _visibleViewers(reel.viewers, reel.authorId));
+          }).toList();
+          reels.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return reels;
+        });
   }
 
   Future<String> addReel(ReelModel reel) async {
     final map = reel.toMap();
     map['hashtags'] = extractHashtags(reel.caption);
+    if (reel.privacy != PrivacyLevel.public) {
+      map['visibleTo'] = await _friendsOfAuthor(reel.authorId);
+    }
     final ref = await _db.collection('reels').add(map);
 
     // إشعارات المنشن/الهاشتاق ستُرسَل من Cloud Functions
@@ -2037,14 +2588,25 @@ class FirestoreService {
 
   Future<void> deleteReelComment(String reelId, String commentId) async {
     if (reelId.isEmpty || commentId.isEmpty) return;
-    await _db
-        .collection('reels')
-        .doc(reelId)
-        .collection('comments')
-        .doc(commentId)
-        .delete();
+    final commentsRef =
+        _db.collection('reels').doc(reelId).collection('comments');
+
+    // حذف الردود المرتبطة بالتعليق أولاً
+    int deletedReplies = 0;
+    try {
+      final repliesSnap =
+          await commentsRef.where('parentId', isEqualTo: commentId).get();
+      deletedReplies = repliesSnap.docs.length;
+      for (var doc in repliesSnap.docs) {
+        await doc.reference.delete();
+      }
+    } catch (e) {
+      debugPrint('Error deleting reel comment replies: $e');
+    }
+
+    await commentsRef.doc(commentId).delete();
     await _db.collection('reels').doc(reelId).update({
-      'commentCount': FieldValue.increment(-1),
+      'commentCount': FieldValue.increment(-(1 + deletedReplies)),
     });
   }
 
@@ -2055,19 +2617,60 @@ class FirestoreService {
     });
   }
 
-  Future<void> deleteReel(String reelId, String? storagePath) async {
+  Future<void> deleteReel(String reelId) async {
     if (reelId.isEmpty) return;
+
+    // جلب بيانات الريلز لحذف ملفاتها من Storage
+    String? storagePath;
+    String? thumbnailStoragePath;
+    String? thumbnailUrl;
+    String? videoUrl;
+    try {
+      final doc = await _db.collection('reels').doc(reelId).get();
+      final data = doc.data() ?? {};
+      storagePath = data['storagePath']?.toString();
+      thumbnailStoragePath = data['thumbnailStoragePath']?.toString();
+      thumbnailUrl = data['thumbnailUrl']?.toString();
+      videoUrl = data['videoUrl']?.toString();
+    } catch (_) {}
+
+    // حذف تعليقات الريلز
+    try {
+      final commentsSnap = await _db
+          .collection('reels')
+          .doc(reelId)
+          .collection('comments')
+          .get();
+      for (var doc in commentsSnap.docs) {
+        await doc.reference.delete();
+      }
+    } catch (e) {
+      debugPrint('Error deleting reel comments: $e');
+    }
 
     // حذف من Firestore
     await _db.collection('reels').doc(reelId).delete();
 
-    // حذف الفيديو من Storage إذا كان هناك مسار
+    // حذف الفيديو والصورة المصغرة من Storage
     if (storagePath != null && storagePath.isNotEmpty) {
       try {
         await StorageService.deleteReelVideo(storagePath);
       } catch (e) {
         debugPrint('Error deleting video from storage: $e');
       }
+    } else if (videoUrl != null && videoUrl.isNotEmpty) {
+      // ريلز قديمة بدون مسار تخزين — نحذف عبر رابط التحميل
+      await StorageService.deleteFileByUrl(videoUrl);
+    }
+    if (thumbnailStoragePath != null && thumbnailStoragePath.isNotEmpty) {
+      try {
+        await StorageService.deleteReelVideo(thumbnailStoragePath);
+      } catch (e) {
+        debugPrint('Error deleting reel thumbnail from storage: $e');
+      }
+    } else if (thumbnailUrl != null && thumbnailUrl.isNotEmpty) {
+      // للريلز القديمة بدون مسار تخزين — نحاول الحذف عبر رابط التحميل
+      await StorageService.deleteFileByUrl(thumbnailUrl);
     }
   }
 }

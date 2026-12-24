@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../models/user_model.dart';
+import '../../services/notifications_service.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
 
@@ -143,6 +144,12 @@ class _ManageAgentsPageState extends State<ManageAgentsPage> {
                               FieldValue.serverTimestamp(),
                         }
                       });
+                      await NotificationsService.notifyRoyalGrant(
+                        userId: userDoc.id,
+                        title: 'اعتماد وكالة من الديوان الملكي 🏪',
+                        body:
+                            'قام الديوان الملكي باعتمادك وكيلاً رسمياً باسم "${nameController.text.trim()}".',
+                      );
                       if (context.mounted) {
                         Navigator.pop(context);
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -250,6 +257,13 @@ class _ManageAgentsPageState extends State<ManageAgentsPage> {
                       FieldValue.increment(amount); // Keep in sync
                 }
                 await _db.collection('users').doc(agent.uid).update(updates);
+                await NotificationsService.notifyRoyalGrant(
+                  userId: agent.uid,
+                  title: 'شحن رصيد الوكالة 💰',
+                  body: type == 'points'
+                      ? 'قام الديوان الملكي بشحن $amount نقطة (جواهر بيع) إلى محفظة وكالتك.'
+                      : 'قام الديوان الملكي بشحن $amount نجمة (رصيد بيع) إلى محفظة وكالتك.',
+                );
                 if (context.mounted) {
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -285,6 +299,12 @@ class _ManageAgentsPageState extends State<ManageAgentsPage> {
                 'isAgent': false,
                 'agentData': FieldValue.delete(),
               });
+              await NotificationsService.notifyRoyalGrant(
+                userId: uid,
+                title: 'إلغاء اعتماد الوكالة 📋',
+                body:
+                    'قام الديوان الملكي بإلغاء اعتماد الوكالة "$agencyName" من حسابك.',
+              );
               if (!mounted) return;
               Navigator.pop(context);
             },

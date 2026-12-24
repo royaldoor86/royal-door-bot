@@ -11,6 +11,7 @@ import 'package:video_player/video_player.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
+import 'package:royaldoor/services/notifications_service.dart';
 
 class AdminVehiclesMgmtPage extends StatefulWidget {
   const AdminVehiclesMgmtPage({super.key});
@@ -279,6 +280,99 @@ class _AdminVehiclesMgmtPageState extends State<AdminVehiclesMgmtPage> {
     }
   }
 
+  /// منح المركبة لعضو عبر Royal ID — تضاف للمخزون وتُفعّل مباشرة
+  void _showGrantDialog(String id, Map<String, dynamic> data) {
+    final royalIdCtrl = TextEditingController();
+    var busy = false;
+    final itemName = (data['name'] ?? 'مركبة').toString();
+    final url = (data['url'] ?? '').toString();
+    final vehicleType = (data['type'] ?? 'gif').toString();
+    if (url.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('هذه المركبة غير مكتملة (لا ملف مرفوع)')));
+      return;
+    }
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: const Color(0xFF1A1A2E),
+          title: Text('منح "$itemName" لعضو',
+              style: const TextStyle(color: Colors.white, fontSize: 16)),
+          content: TextField(
+            controller: royalIdCtrl,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(
+              labelText: 'Royal ID للعضو',
+              labelStyle: TextStyle(color: Colors.white54),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setD(() => busy = true);
+                      try {
+                        final userDoc = await NotificationsService
+                            .findUserByRoyalId(royalIdCtrl.text);
+                        if (userDoc == null) {
+                          throw Exception('العضو غير موجود');
+                        }
+                        final uref = userDoc.reference;
+                        final memberUid = userDoc.id;
+                        final batch = _db.batch();
+                        batch.set(
+                          uref.collection('inventory').doc('vehicle_$id'),
+                          {
+                            'type': 'vehicle',
+                            'vehicleId': id,
+                            'name': itemName,
+                            'imageUrl': url,
+                            'vehicleType': vehicleType,
+                            'price': 0,
+                            'grantedByAdmin': true,
+                            'boughtAt': FieldValue.serverTimestamp(),
+                          },
+                        );
+                        batch.update(uref, {
+                          'activeVehicleUrl': url,
+                          'activeVehicleType': vehicleType,
+                        });
+                        await batch.commit();
+                        await NotificationsService.notifyRoyalGrant(
+                          userId: memberUid,
+                          title: 'مركبة ملكية جديدة 🚗',
+                          body:
+                              'قام الديوان الملكي بمنحك مركبة "$itemName" وتم تفعيلها في حسابك.',
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('تم المنح والتفعيل ✅')));
+                        }
+                      } catch (e) {
+                        setD(() => busy = false);
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('خطأ: $e')));
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('منح'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -384,6 +478,13 @@ class _AdminVehiclesMgmtPageState extends State<AdminVehiclesMgmtPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
+                    IconButton(
+                        constraints: const BoxConstraints(),
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.card_giftcard,
+                            color: Colors.greenAccent, size: 20),
+                        tooltip: 'منح لعضو',
+                        onPressed: () => _showGrantDialog(id, data)),
                     IconButton(
                         constraints: const BoxConstraints(),
                         padding: EdgeInsets.zero,

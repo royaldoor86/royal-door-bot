@@ -630,7 +630,7 @@ class RoyalCoinIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Image.asset(
-      'assets/images/golden_dirham.png',
+      'assets/images/app_icon.png',
       width: size,
       height: size,
       errorBuilder: (context, error, stackTrace) => Icon(

@@ -41,13 +41,6 @@ class _AccountLevelPageState extends State<AccountLevelPage> {
     350000000
   ];
 
-  int _calculateLevel(int xp) {
-    for (int i = _levelThresholds.length - 1; i >= 0; i--) {
-      if (xp >= _levelThresholds[i]) return i + 1;
-    }
-    return 1;
-  }
-
   Color _getLevelColor(int level) {
     if (level >= 17) return const Color(0xFFFFD700);
     if (level >= 13) return Colors.purpleAccent;

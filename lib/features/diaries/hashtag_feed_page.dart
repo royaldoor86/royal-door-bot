@@ -2,11 +2,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:rxdart/rxdart.dart';
 
 import '../../app_theme.dart';
 import '../../models/post_model.dart';
 import '../../models/reel_model.dart';
-import '../../models/privacy_model.dart';
 import '../../models/user_model.dart';
 import '../../services/firestore_service.dart';
 import '../../services/blocked_users_service.dart';
@@ -32,8 +32,8 @@ class _HashtagFeedPageState extends State<HashtagFeedPage>
   late final TabController _tabController;
   final FirestoreService _firestore = FirestoreService();
   final String _uid = FirebaseAuth.instance.currentUser?.uid ?? '';
-  late final Stream<List<PostModel>> _posts;
-  late final Stream<List<ReelModel>> _reels;
+  late Stream<List<PostModel>> _posts;
+  late Stream<List<ReelModel>> _reels;
 
   @override
   void initState() {
@@ -50,40 +50,29 @@ class _HashtagFeedPageState extends State<HashtagFeedPage>
   }
 
   Stream<List<PostModel>> _postsStream() {
-    return ContentVisibilityService.instance.filterStream(
+    if (_uid.isEmpty) return Stream.value(const <PostModel>[]);
+    return _firestore.streamUserData(_uid).switchMap((user) {
+      final authorIds = { _uid, ...user.following, ...user.friends }.toList();
+      return ContentVisibilityService.instance.filterStream(
         BlockedUsersService.instance.filterPosts(
-        FirebaseFirestore.instance
-        .collection('posts')
-        .where('hashtags', arrayContains: widget.tag)
-        .where('privacy', isEqualTo: 'public')
-        .snapshots()
-        .map((snap) {
-      final posts = snap.docs
-          .map((doc) => PostModel.fromMap(doc.data(), doc.id))
-          .toList();
-      posts.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return posts;
-    })),
-        authorIdOf: (p) => p.authorId);
+          _firestore.streamTaggedPostsFromAuthors(authorIds, widget.tag),
+        ),
+        authorIdOf: (post) => post.authorId,
+      );
+    });
   }
 
   Stream<List<ReelModel>> _reelsStream() {
-    return ContentVisibilityService.instance.filterStream(
+    if (_uid.isEmpty) return Stream.value(const <ReelModel>[]);
+    return _firestore.streamUserData(_uid).switchMap((user) {
+      final authorIds = { _uid, ...user.following, ...user.friends }.toList();
+      return ContentVisibilityService.instance.filterStream(
         BlockedUsersService.instance.filterReels(
-        FirebaseFirestore.instance
-        .collection('reels')
-        .where('hashtags', arrayContains: widget.tag)
-        .where('privacy', isEqualTo: 'public')
-        .snapshots()
-        .map((snap) {
-      final reels = snap.docs
-          .map((doc) => ReelModel.fromMap(doc.data(), doc.id))
-          .where((r) => r.privacy == PrivacyLevel.public)
-          .toList();
-      reels.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return reels;
-    })),
-        authorIdOf: (r) => r.authorId);
+          _firestore.streamTaggedReelsFromAuthors(authorIds, widget.tag),
+        ),
+        authorIdOf: (reel) => reel.authorId,
+      );
+    });
   }
 
   @override
@@ -153,7 +142,12 @@ class _HashtagFeedPageState extends State<HashtagFeedPage>
         }
         return RefreshIndicator(
           color: AppTheme.royalGold,
-          onRefresh: () async {},
+          onRefresh: () async {
+            setState(() {
+              _posts = _postsStream();
+              _reels = _reelsStream();
+            });
+          },
           child: ListView.builder(
             padding: const EdgeInsets.symmetric(vertical: 8),
             itemCount: posts.length,
@@ -285,11 +279,13 @@ class _HashtagMembersTabState extends State<_HashtagMembersTab> {
           .collection('posts')
           .where('hashtags', arrayContains: widget.tag)
           .where('privacy', isEqualTo: 'public')
+          .limit(200)
           .get();
       final reelsSnap = await FirebaseFirestore.instance
           .collection('reels')
           .where('hashtags', arrayContains: widget.tag)
           .where('privacy', isEqualTo: 'public')
+          .limit(200)
           .get();
 
       final authorIds = <String>{};

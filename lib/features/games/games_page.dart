@@ -4,12 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import '../../widgets/feature_lock_wrapper.dart';
 import 'royal_quest/royal_quest_game.dart';
 import 'royal_quest/providers/game_provider.dart';
-import 'royal_xo/royal_xo_mode_selection.dart';
-import 'unity_game_screen.dart';
 import '../../services/unity_bridge.dart';
 import '../../services/unity_game_service.dart';
 import '../../services/firestore_service.dart';
@@ -80,7 +77,7 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
       {
         'id': 'xo_royal',
         'name': 'XO Royal',
-        'image': 'assets/images/tic_tac_toe.png',
+        'image': 'assets/images/xo1.png',
         'bgImage': 'assets/images/xo1.png',
         'color': const Color(0xFF0D47A1),
         'icon': Icons.grid_3x3,
@@ -145,7 +142,7 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
       {
         'id': 'royal_quest',
         'name': 'Royal Quest',
-        'image': 'assets/images/quest2.png',
+        'image': 'assets/images/quest1.png',
         'bgImage': 'assets/images/quest3.png',
         'color': const Color(0xFF1A237E),
         'icon': Icons.castle,
@@ -659,8 +656,8 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Colors.black.withOpacity(0.3),
-                        Colors.black.withOpacity(0.8),
+                        Colors.black.withValues(alpha: 0.3),
+                        Colors.black.withValues(alpha: 0.8),
                       ],
                     ),
                   ),
@@ -671,14 +668,14 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
               child: Column(
                 children: [
                   const SizedBox(height: 10),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 20),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Icon(Icons.castle,
+                        Icon(Icons.castle,
                             color: Color(0xFFFFD700), size: 28),
-                        const Text(
+                        Text(
                           'مركز الألعاب الملكي',
                           style: TextStyle(
                             color: Colors.white,
@@ -693,7 +690,7 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                             ],
                           ),
                         ),
-                        const Icon(Icons.emoji_events,
+                        Icon(Icons.emoji_events,
                             color: Color(0xFFFFD700), size: 28),
                       ],
                     ),
@@ -804,7 +801,7 @@ class _RoyaleMatchPageState extends State<RoyaleMatchPage> {
                                     ? [
                                         BoxShadow(
                                           color: const Color(0xFFFFD700)
-                                              .withOpacity(0.5),
+                                              .withValues(alpha: 0.5),
                                           blurRadius: 8,
                                         )
                                       ]

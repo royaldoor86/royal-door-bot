@@ -556,6 +556,8 @@ class _AdminRoomsPageState extends State<AdminRoomsPage> {
                                 ),
                                 IconButton(
                                     visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(),
+                                    padding: EdgeInsets.zero,
                                     icon: Icon(
                                         isClosed
                                             ? Icons.lock
@@ -572,6 +574,8 @@ class _AdminRoomsPageState extends State<AdminRoomsPage> {
                                                 {'isClosed': !isClosed})),
                                 IconButton(
                                     visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(),
+                                    padding: EdgeInsets.zero,
                                     icon: const Icon(Icons.delete,
                                         color: Colors.redAccent, size: 18),
                                     onPressed: () =>

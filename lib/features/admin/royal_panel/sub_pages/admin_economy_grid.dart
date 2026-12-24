@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'admin_special_ids_page.dart';
+import 'admin_room_ids_page.dart';
 import 'admin_rewards_wallet_mgmt_page.dart';
 import 'admin_loyalty_packages_page.dart';
 import '../../admin_gifts_page.dart';
@@ -64,6 +65,9 @@ class AdminEconomyGrid extends StatelessWidget {
                     const AdminGiftsPage(initialPlacement: 'chat')),
                 _buildEconomyCard(context, 'الآيدي المميز', Icons.badge_rounded,
                     Colors.orangeAccent, const AdminSpecialIdsPage()),
+                _buildEconomyCard(context, 'ايديات الغرف',
+                    Icons.meeting_room_rounded, Colors.lightGreenAccent,
+                    const AdminRoomIdsPage()),
               ],
             );
           },

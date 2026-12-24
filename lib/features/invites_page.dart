@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:flutter/foundation.dart';
 import '../services/firestore_service.dart';
 import '../models/user_model.dart';
 import '../app_theme.dart';
@@ -115,7 +114,7 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
                 decoration: const BoxDecoration(
                   image: DecorationImage(
                     image: AssetImage(
-                        'assets/images/auth_bg.png'), // خلفية ملكية إن وجدت
+                        'assets/images/games_bg.png'), // خلفية ملكية إن وجدت
                     fit: BoxFit.cover,
                     opacity: 0.1,
                   ),

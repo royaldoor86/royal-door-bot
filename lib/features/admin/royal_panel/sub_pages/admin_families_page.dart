@@ -386,6 +386,8 @@ class _AdminFamiliesPageState extends State<AdminFamiliesPage> {
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(),
+            padding: EdgeInsets.zero,
             icon: const Icon(Icons.delete_forever,
                 color: Colors.redAccent, size: 20),
             onPressed: () => _confirmDelete(family),
@@ -534,6 +536,8 @@ class _AdminFamiliesPageState extends State<AdminFamiliesPage> {
                           isVerified
                               ? IconButton(
                                   visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(),
+                                  padding: EdgeInsets.zero,
                                   icon: const Icon(Icons.verified,
                                       color: Colors.green, size: 18),
                                   onPressed: () =>

@@ -33,6 +33,8 @@ import '../main.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import '../services/effects/effects_cache_service.dart';
 import '../services/effects/effects_settings_service.dart';
+import '../services/user_settings_service.dart';
+import '../services/session_tracking_service.dart';
 
 class AccountSettingsPage extends StatefulWidget {
   const AccountSettingsPage({super.key});
@@ -60,7 +62,6 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
   @override
   void initState() {
     super.initState();
-    _loadSettings();
     _getCacheSize();
     _loadEffectsSettings();
     _loadBannerAd();
@@ -81,13 +82,6 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
   void dispose() {
     _bannerAd?.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadSettings() async {
-    // final prefs = await SharedPreferences.getInstance();
-    // setState(() {
-    //   _isDataSaverEnabled = prefs.getBool('data_saver_enabled') ?? false;
-    // });
   }
 
   Future<void> _loadEffectsSettings() async {
@@ -184,6 +178,8 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
         confirmLabel: trans.get('logout').contains('خروج') ? 'خروج' : 'Logout',
         cancelLabel: trans.get('logout').contains('خروج') ? 'إلغاء' : 'Cancel',
         onConfirm: () async {
+          // تعليم جلسة هذا الجهاز كمنتهية قبل تسجيل الخروج
+          await SessionTrackingService().endSession();
           await FirebaseAuth.instance.signOut();
           if (!mounted) return;
           Navigator.of(context).pushAndRemoveUntil(
@@ -209,7 +205,14 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        bottomNavigationBar: null,
+        bottomNavigationBar: _isAdLoaded && _bannerAd != null
+            ? Container(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                height: _bannerAd!.size.height.toDouble(),
+                width: _bannerAd!.size.width.toDouble(),
+                child: AdWidget(ad: _bannerAd!),
+              )
+            : null,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
@@ -242,11 +245,10 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                   ),
                   children: [
                     if (isOwner) ...[
-                      _buildSectionTitle(
-                          ' السيادة والتحكم الملكي / Admin Panel'),
+                      _buildSectionTitle('السيادة والتحكم الملكي'),
                       _buildSettingCard(
                         icon: Icons.shield_moon_rounded,
-                        title: 'Royal Control Panel',
+                        title: 'لوحة التحكم الملكية',
                         onTap: () {
                           Navigator.push(
                               context,
@@ -340,7 +342,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                     ),
                     _buildSettingCard(
                       icon: Icons.block_flipped,
-                      title: 'Block List',
+                      title: 'قائمة المحظورين',
                       onTap: () => Navigator.push(
                           context,
                           MaterialPageRoute(
@@ -363,10 +365,11 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                         FirebaseFirestore.instance
                             .collection('users')
                             .doc(userData.uid)
-                            .update({'soundEnabled': val});
+                            .update({'soundEnabled': val})
+                          .then((_) => UserSettingsService.refreshCachedFlags());
                       },
                     ),
-                    _buildSectionTitle('Data & Cache'),
+                    _buildSectionTitle('البيانات والتخزين المؤقت'),
                     _buildSettingCard(
                         icon: Icons.storage_outlined,
                         title: 'إعدادات البيانات',
@@ -376,7 +379,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                                 builder: (_) => const DataSettingsPage()))),
                     _buildSettingCard(
                       icon: Icons.delete_sweep_outlined,
-                      title: 'Clear Cache',
+                      title: 'مسح ذاكرة التخزين المؤقت',
                       trailing: Text(_cacheSize,
                           style: const TextStyle(
                               color: Colors.white38, fontSize: 12)),
@@ -575,7 +578,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                     Shadow(
                       color: Color(0x8C000000),
                       blurRadius: 5,
-                      offset: const Offset(0, 1),
+                      offset: Offset(0, 1),
                     ),
                   ])),
           trailing: trailing ??

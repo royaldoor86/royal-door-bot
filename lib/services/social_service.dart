@@ -3,6 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../models/social_points_model.dart';
 import 'challenges_service.dart';
 import 'content_visibility_service.dart';
+import 'blocked_users_service.dart';
+import 'firestore_service.dart';
 
 class SocialService {
   static final _firestore = FirebaseFirestore.instance;
@@ -14,51 +16,7 @@ class SocialService {
   static Future<void> followUser(String targetUid) async {
     final currentUid = _auth.currentUser?.uid;
     if (currentUid == null || currentUid == targetUid) return;
-
-    final batch = _firestore.batch();
-
-    // 1. تحديث قائمة المتابعين للشخص المستهدف
-    final followerRef = _firestore.collection('followers').doc(targetUid);
-    batch.set(
-        followerRef,
-        {
-          'count': FieldValue.increment(1),
-          'lastFollower': currentUid,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true));
-
-    final followerItemRef = followerRef.collection('items').doc(currentUid);
-    batch.set(followerItemRef, {
-      'uid': currentUid,
-      'timestamp': FieldValue.serverTimestamp(),
-    });
-
-    // 2. تحديث قائمة المتابعة للشخص الحالي
-    final followRef = _firestore.collection('follows').doc(currentUid);
-    batch.set(
-        followRef,
-        {
-          'count': FieldValue.increment(1),
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true));
-
-    final followItemRef = followRef.collection('items').doc(targetUid);
-    batch.set(followItemRef, {
-      'uid': targetUid,
-      'timestamp': FieldValue.serverTimestamp(),
-    });
-
-    // 3. تحديث مصفوفات اليوزر
-    batch.update(_firestore.collection('users').doc(currentUid), {
-      'following': FieldValue.arrayUnion([targetUid])
-    });
-    batch.update(_firestore.collection('users').doc(targetUid), {
-      'followers': FieldValue.arrayUnion([currentUid])
-    });
-
-    await batch.commit();
+    await FirestoreService().setFollow(currentUid, targetUid, true);
     ContentVisibilityService.instance.invalidate();
 
     // إضافة نجوم اجتماعية ونجوم ودية ⭐
@@ -79,27 +37,7 @@ class SocialService {
   static Future<void> unfollowUser(String targetUid) async {
     final currentUid = _auth.currentUser?.uid;
     if (currentUid == null || currentUid == targetUid) return;
-
-    final batch = _firestore.batch();
-
-    final followerRef = _firestore.collection('followers').doc(targetUid);
-    batch.set(followerRef, {'count': FieldValue.increment(-1)},
-        SetOptions(merge: true));
-    batch.delete(followerRef.collection('items').doc(currentUid));
-
-    final followRef = _firestore.collection('follows').doc(currentUid);
-    batch.set(followRef, {'count': FieldValue.increment(-1)},
-        SetOptions(merge: true));
-    batch.delete(followRef.collection('items').doc(targetUid));
-
-    batch.update(_firestore.collection('users').doc(currentUid), {
-      'following': FieldValue.arrayRemove([targetUid])
-    });
-    batch.update(_firestore.collection('users').doc(targetUid), {
-      'followers': FieldValue.arrayRemove([currentUid])
-    });
-
-    await batch.commit();
+    await FirestoreService().setFollow(currentUid, targetUid, false);
     ContentVisibilityService.instance.invalidate();
   }
 
@@ -118,6 +56,9 @@ class SocialService {
     // المتابع الجديد يكون قد أُضيف لقائمة followers قبل الإرسال)
     final actorId = _auth.currentUser?.uid;
     if (actorId != null && actorId != targetUid) {
+      if (await BlockedUsersService.instance.isBlockedEitherWay(targetUid)) {
+        return;
+      }
       final allowed =
           await ContentVisibilityService.instance.canNotifyUser(targetUid);
       if (!allowed) {

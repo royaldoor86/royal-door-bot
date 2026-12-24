@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:dio/dio.dart';
 import 'package:gal/gal.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -71,6 +72,15 @@ Future<void> _saveRemoteToGallery(String url, {required bool isVideo}) async {
 Future<void> downloadMedia(BuildContext context, String url,
     {required bool isImage}) async {
   if (url.isEmpty) return;
+  // على الويب لا يوجد معرض صور — نفتح الملف في تبويب جديد
+  if (kIsWeb) {
+    try {
+      await launchUrl(Uri.parse(url),
+          mode: LaunchMode.externalApplication,
+          webOnlyWindowName: '_blank');
+    } catch (_) {}
+    return;
+  }
   try {
     if (!await _ensureGalleryAccess(context)) return;
     await _saveRemoteToGallery(url, isVideo: !isImage);
@@ -106,6 +116,16 @@ Future<void> downloadPostMedia(BuildContext context, PostModel post) async {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('لا توجد وسائط في هذا المنشور')));
     }
+    return;
+  }
+
+  // على الويب لا يوجد معرض — نفتح أول وسائط في تبويب جديد
+  if (kIsWeb) {
+    try {
+      await launchUrl(Uri.parse(media.first.url),
+          mode: LaunchMode.externalApplication,
+          webOnlyWindowName: '_blank');
+    } catch (_) {}
     return;
   }
 
@@ -196,6 +216,19 @@ Future<void> sharePostWithMedia(BuildContext context, PostModel post) async {
             onTap: () {
               Navigator.pop(ctx);
               _sharePostToFamily(context, post);
+            },
+          ),
+          ListTile(
+            leading: const CircleAvatar(
+                backgroundColor: Colors.teal,
+                child: Icon(Icons.groups, color: Colors.white)),
+            title: const Text('مشاركة إلى مجموعة',
+                style: TextStyle(color: Colors.white)),
+            onTap: () {
+              Navigator.pop(ctx);
+              _showShareToGroupSheet(
+                  context,
+                  'POST_CARD|${post.id}|${post.authorName}|${post.content.take(50)}|${(post.imageUrls?.isNotEmpty == true) ? post.imageUrls![0] : (post.imageUrl ?? "")}');
             },
           ),
           ListTile(
@@ -310,20 +343,31 @@ void _showShareToFriendsSheet(
                           onPressed: isSent
                               ? null
                               : () async {
-                                  setModalState(() {
-                                    sentTo.add(f.uid);
-                                  });
-                                  final roomId =
-                                      await fs.ensureChatRoomExists(uid, f.uid);
-                                  await fs.sendMessage(
-                                      roomId,
-                                      MessageModel(
-                                          id: '',
-                                          senderId: uid,
-                                          text:
-                                              'POST_CARD|${post.id}|${post.authorName}|${post.content.take(50)}|${(post.imageUrls?.isNotEmpty == true) ? post.imageUrls![0] : (post.imageUrl ?? "")}',
-                                          timestamp: DateTime.now(),
-                                          type: MessageType.text));
+                                  try {
+                                    final roomId =
+                                        await fs.ensureChatRoomExists(uid, f.uid);
+                                    await fs.sendMessage(
+                                        roomId,
+                                        MessageModel(
+                                            id: '',
+                                            senderId: uid,
+                                            text:
+                                                'POST_CARD|${post.id}|${post.authorName}|${post.content.take(50)}|${(post.imageUrls?.isNotEmpty == true) ? post.imageUrls![0] : (post.imageUrl ?? "")}',
+                                            timestamp: DateTime.now(),
+                                            type: MessageType.text));
+                                    setModalState(() {
+                                      sentTo.add(f.uid);
+                                    });
+                                  } catch (e) {
+                                    debugPrint('Share post to friend failed: $e');
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(SnackBar(
+                                        content: Text('فشل الإرسال: $e'),
+                                        backgroundColor: Colors.red,
+                                      ));
+                                    }
+                                  }
                                 },
                           child: Text(isSent ? 'تم' : 'إرسال'),
                         ),
@@ -843,12 +887,12 @@ void _sharePostToFamily(BuildContext context, PostModel post) async {
     final familyChatRef = FirebaseFirestore.instance
         .collection('families')
         .doc(familyId)
-        .collection('chat');
+        .collection('messages');
 
     await familyChatRef.add({
       'senderId': uid,
-      'senderName': uid == post.authorId ? post.authorName : (userDoc.data()?['name'] ?? ''),
-      'senderPic': post.authorPic,
+      'senderName': userDoc.data()?['name'] ?? '',
+      'senderPic': userDoc.data()?['profilePic'] ?? '',
       'text': 'منشور مشترك: ${post.content.take(100)}',
       'postId': post.id,
       'postAuthorName': post.authorName,
@@ -858,6 +902,7 @@ void _sharePostToFamily(BuildContext context, PostModel post) async {
           : post.imageUrl,
       'timestamp': FieldValue.serverTimestamp(),
       'type': 'post_share',
+      'reactions': <String, String>{},
     });
 
     if (context.mounted) {
@@ -917,6 +962,19 @@ Future<void> shareReelWithMedia(BuildContext context, ReelModel reel) async {
             onTap: () {
               Navigator.pop(ctx);
               _showReelShareToFriendsSheet(context, reel, shareLink);
+            },
+          ),
+          ListTile(
+            leading: const CircleAvatar(
+                backgroundColor: Colors.teal,
+                child: Icon(Icons.groups, color: Colors.white)),
+            title: const Text('مشاركة إلى مجموعة',
+                style: TextStyle(color: Colors.white)),
+            onTap: () {
+              Navigator.pop(ctx);
+              _showShareToGroupSheet(
+                  context,
+                  'REEL_CARD|${reel.id}|${reel.authorName}|${reel.caption.take(50)}|${reel.thumbnailUrl ?? ""}');
             },
           ),
           ListTile(
@@ -1028,20 +1086,158 @@ void _showReelShareToFriendsSheet(
                           onPressed: isSent
                               ? null
                               : () async {
-                                  setModalState(() {
-                                    sentTo.add(f.uid);
-                                  });
-                                  final roomId =
-                                      await fs.ensureChatRoomExists(uid, f.uid);
-                                  await fs.sendMessage(
-                                      roomId,
-                                      MessageModel(
-                                          id: '',
-                                          senderId: uid,
-                                          text:
-                                              'REEL_CARD|${reel.id}|${reel.authorName}|${reel.caption.take(50)}|${reel.thumbnailUrl ?? ""}',
-                                          timestamp: DateTime.now(),
-                                          type: MessageType.text));
+                                  try {
+                                    final roomId =
+                                        await fs.ensureChatRoomExists(uid, f.uid);
+                                    await fs.sendMessage(
+                                        roomId,
+                                        MessageModel(
+                                            id: '',
+                                            senderId: uid,
+                                            text:
+                                                'REEL_CARD|${reel.id}|${reel.authorName}|${reel.caption.take(50)}|${reel.thumbnailUrl ?? ""}',
+                                            timestamp: DateTime.now(),
+                                            type: MessageType.text));
+                                    setModalState(() {
+                                      sentTo.add(f.uid);
+                                    });
+                                  } catch (e) {
+                                    debugPrint('Share reel to friend failed: $e');
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(SnackBar(
+                                        content: Text('فشل الإرسال: $e'),
+                                        backgroundColor: Colors.red,
+                                      ));
+                                    }
+                                  }
+                                },
+                          child: Text(isSent ? 'تم' : 'إرسال'),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// يعرض مجموعات المستخدم (غرف الدردشة الجماعية) لإرسال بطاقة منشور/ريلز إليها
+void _showShareToGroupSheet(BuildContext context, String cardText) {
+  final FirestoreService fs = FirestoreService();
+  final String uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+  final Set<String> sentTo = {};
+
+  if (uid.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+          content: Text('يجب تسجيل الدخول أولاً'), backgroundColor: Colors.red),
+    );
+    return;
+  }
+
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: const Color(0xFF121212),
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
+    builder: (ctx) => StatefulBuilder(
+      builder: (context, setModalState) => DraggableScrollableSheet(
+        initialChildSize: 0.6,
+        minChildSize: 0.4,
+        maxChildSize: 0.9,
+        expand: false,
+        builder: (_, scrollController) => Column(
+          children: [
+            const SizedBox(height: 12),
+            Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2))),
+            const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('مشاركة إلى مجموعة',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold))),
+            Expanded(
+              child: StableStreamBuilder<List<ChatRoomModel>>(
+                stream: fs
+                    .streamChatRooms(uid)
+                    .map((rooms) =>
+                        rooms.where((r) => r.isGroup).toList()),
+                builder: (context, snap) {
+                  if (!snap.hasData) {
+                    return const Center(
+                        child: CircularProgressIndicator(
+                            color: AppTheme.royalGold));
+                  }
+                  final groups = snap.data!;
+                  if (groups.isEmpty) {
+                    return const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('لا توجد مجموعات — أنشئ مجموعة من صفحة الدردشة أولاً',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white54)),
+                      ),
+                    );
+                  }
+                  return ListView.builder(
+                    controller: scrollController,
+                    itemCount: groups.length,
+                    itemBuilder: (context, i) {
+                      final g = groups[i];
+                      final bool isSent = sentTo.contains(g.id);
+                      return ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: Colors.teal.withValues(alpha: 0.3),
+                          child: const Icon(Icons.groups,
+                              color: Colors.white),
+                        ),
+                        title: Text(g.groupName ?? 'مجموعة',
+                            style: const TextStyle(color: Colors.white)),
+                        subtitle: Text('${g.participants.length} عضو',
+                            style: const TextStyle(
+                                color: Colors.white38, fontSize: 12)),
+                        trailing: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor:
+                                  isSent ? Colors.grey : AppTheme.royalGold),
+                          onPressed: isSent
+                              ? null
+                              : () async {
+                                  try {
+                                    await fs.sendMessage(
+                                        g.id,
+                                        MessageModel(
+                                            id: '',
+                                            senderId: uid,
+                                            text: cardText,
+                                            timestamp: DateTime.now(),
+                                            type: MessageType.text));
+                                    setModalState(() {
+                                      sentTo.add(g.id);
+                                    });
+                                  } catch (e) {
+                                    debugPrint('Share to group failed: $e');
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(SnackBar(
+                                        content: Text('فشل الإرسال: $e'),
+                                        backgroundColor: Colors.red,
+                                      ));
+                                    }
+                                  }
                                 },
                           child: Text(isSent ? 'تم' : 'إرسال'),
                         ),
@@ -1064,8 +1260,7 @@ extension StringExtension on String {
 
 class ImageViewer extends StatelessWidget {
   final String imageUrl;
-  final String? postText;
-  const ImageViewer({super.key, required this.imageUrl, this.postText});
+  const ImageViewer({super.key, required this.imageUrl});
 
   @override
   Widget build(BuildContext context) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
+import 'package:royaldoor/services/notifications_service.dart';
 
 class AdminFamilyRequestsPage extends StatefulWidget {
   const AdminFamilyRequestsPage({super.key});
@@ -185,6 +186,15 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
             userRef, {'familyId': familyRef.id, 'familyRole': 'رئيس العائلة'});
         tx.update(requestRef, {'status': 'approved'});
       });
+      final creatorId = data['creatorId']?.toString() ?? '';
+      if (creatorId.isNotEmpty) {
+        await NotificationsService.notifyRoyalGrant(
+          userId: creatorId,
+          title: 'تمت الموافقة على عائلتك 👑',
+          body:
+              'قام الديوان الملكي بالموافقة على طلب عائلتك "${data['name'] ?? ''}" وأصبحت قائدها.',
+        );
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('تمت الموافقة وتأسيس العائلة بنجاح! 🏰')));
@@ -202,6 +212,17 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
         .collection('family_requests')
         .doc(docId)
         .update({'status': 'rejected'});
+    try {
+      final doc = await _db.collection('family_requests').doc(docId).get();
+      final creatorId = doc.data()?['creatorId']?.toString() ?? '';
+      if (creatorId.isNotEmpty) {
+        await NotificationsService.notifyRoyalGrant(
+          userId: creatorId,
+          title: 'تحديث طلب العائلة 📋',
+          body: 'قام الديوان الملكي برفض طلب إنشاء العائلة الخاص بك.',
+        );
+      }
+    } catch (_) {}
   }
 
   // --- التبويب الثاني: إدارة مهام العائلة الملكية ---
@@ -289,6 +310,8 @@ class _AdminFamilyRequestsPageState extends State<AdminFamilyRequestsPage>
               ),
               IconButton(
                 visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(),
+                padding: EdgeInsets.zero,
                 icon: const Icon(Icons.delete_outline,
                     color: Colors.redAccent, size: 18),
                 onPressed: () =>

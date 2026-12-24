@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -15,8 +16,9 @@ class DailyLoginService {
       final callable = _functions.httpsCallable('claimDailyLogin');
       final response = await callable.call();
 
-      // جدولة التذكير التالي بعد 24 ساعة
-      await NotificationsService.scheduleRoyalTreasureReminder();
+      // جدولة التذكير في الخلفية حتى لا تؤخر استلام المكافأة
+      unawaited(NotificationsService.scheduleRoyalTreasureReminder()
+          .catchError((_) {}));
 
       return Map<String, dynamic>.from(response.data);
     } on FirebaseFunctionsException catch (e) {

@@ -186,6 +186,8 @@ class _AdminHarvestWalletMgmtPageState
                             IconButton(
                               tooltip: 'تصفير محفظة الولاء',
                               visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(),
+                              padding: EdgeInsets.zero,
                               icon: const Icon(Icons.restart_alt_rounded,
                                   color: Colors.redAccent, size: 22),
                               onPressed: () => _confirmResetLoyaltyWallet(
@@ -197,6 +199,8 @@ class _AdminHarvestWalletMgmtPageState
                           IconButton(
                             tooltip: 'شحن أو خصم الولاء',
                             visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(),
+                            padding: EdgeInsets.zero,
                             icon: const Icon(Icons.add_circle_outline_rounded,
                                 color: Colors.greenAccent, size: 26),
                             onPressed: () => _showAdjustDialog(

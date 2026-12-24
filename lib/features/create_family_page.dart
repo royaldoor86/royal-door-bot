@@ -27,7 +27,30 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
   String? _selectedRoomId;
   String? _selectedRoomName;
   bool _isLoading = false;
+  bool _hasFreeTournamentCredit = false;
   final int _familyCreationCost = 10000;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTournamentFamilyCredit();
+  }
+
+  Future<void> _loadTournamentFamilyCredit() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    try {
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+      if (!mounted) return;
+      setState(() {
+        _hasFreeTournamentCredit =
+            (userDoc.data()?['freeFamilyCreationCredits'] as num? ?? 0) > 0;
+      });
+    } catch (_) {}
+  }
 
   Future<void> _pickImage() async {
     final ImagePicker picker = ImagePicker();
@@ -150,8 +173,10 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
         title: const Text('مرسوم تأسيس عائلة',
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         content: Text(
-            'هل توافق على خصم $_familyCreationCost نقطة 🍎 لتفعيل العائلة (${_nameController.text})؟',
-            style: const TextStyle(color: Colors.white70)),
+          _hasFreeTournamentCredit
+            ? 'لديك تأسيس مجاني مكتسب من توب الرومات. هل تريد استخدامه لتفعيل العائلة (${_nameController.text})؟'
+            : 'هل توافق على خصم $_familyCreationCost نقطة 🍎 لتفعيل العائلة (${_nameController.text})؟',
+          style: const TextStyle(color: Colors.white70)),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -174,23 +199,36 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
     setState(() => _isLoading = true);
 
     try {
-      // خصم تكلفة تأسيس العائلة يتم في السيرفر
-      await FirebaseFunctions.instance.httpsCallable('debitUserCurrency').call({
-        'currency': 'points',
-        'amount': _familyCreationCost,
-        'reason': 'family_creation',
-      });
-
       final logoUrl =
           await StorageService.uploadFamilyLogo(user.uid, _familyImage!);
-
-      await FamilyService().createFamily(
-        name: _nameController.text.trim(),
-        description: _descController.text.trim(),
-        slogan: _sloganController.text.trim(),
-        logoUrl: logoUrl,
-        roomId: _selectedRoomId,
-      );
+      final familyData = {
+        'name': _nameController.text.trim(),
+        'description': _descController.text.trim(),
+        'slogan': _sloganController.text.trim(),
+        'logoUrl': logoUrl,
+        'roomId': _selectedRoomId,
+      };
+      if (_hasFreeTournamentCredit) {
+        await FirebaseFunctions.instanceFor(region: 'us-central1')
+            .httpsCallable('createFamilyWithRoomTournamentCredit')
+            .call(familyData);
+      } else {
+        // خصم تكلفة تأسيس العائلة يتم في السيرفر
+        await FirebaseFunctions.instance
+            .httpsCallable('debitUserCurrency')
+            .call({
+          'currency': 'points',
+          'amount': _familyCreationCost,
+          'reason': 'family_creation',
+        });
+        await FamilyService().createFamily(
+          name: familyData['name']!,
+          description: familyData['description']!,
+          slogan: familyData['slogan']!,
+          logoUrl: familyData['logoUrl']!,
+          roomId: familyData['roomId'],
+        );
+      }
 
       if (mounted) {
         Navigator.pop(context);
@@ -241,7 +279,10 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
                       const Icon(Icons.circle,
                           color: Colors.blueAccent, size: 20),
                       const SizedBox(width: 10),
-                      Text('تفعيل العائلة: $_familyCreationCost نقطة',
+                        Text(
+                          _hasFreeTournamentCredit
+                            ? 'تفعيل العائلة مجاناً بمكافأة توب الرومات'
+                            : 'تفعيل العائلة: $_familyCreationCost نقطة',
                           style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold)),

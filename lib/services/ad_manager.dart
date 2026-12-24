@@ -88,7 +88,7 @@ class AdManager {
       debugPrint("AdManager: SDK Initialized successfully");
       
       loadRewardedAd();
-      // تم تعطيل تحميل App Open أثناء بدء التطبيق لتقليل الثقل ومنع فقدان الشاشة.
+      loadAppOpenAd();
     } catch (e) {
       debugPrint("AdManager: Initialization error: $e");
       // Even if consent fails, try to set sdkReady so we can attempt loading ads
@@ -197,11 +197,13 @@ class AdManager {
             onAdDismissedFullScreenContent: (ad) {
               ad.dispose();
               _interstitialAd = null;
+              _isFullscreenAdShowing = false;
               loadInterstitialAd();
             },
             onAdFailedToShowFullScreenContent: (ad, error) {
               ad.dispose();
               _interstitialAd = null;
+              _isFullscreenAdShowing = false;
               loadInterstitialAd();
             },
           );

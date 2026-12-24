@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:lottie/lottie.dart';
 import '../services/firestore_service.dart';
 import '../models/user_model.dart';
@@ -313,27 +312,27 @@ class _AppearancePageState extends State<AppearancePage>
                           _buildInventorySection(
                               userData!, 'frame', 'الإطارات', 3),
                           _buildInventorySection(
-                              userData!, 'badge', 'الشارات', 3),
+                              userData, 'badge', 'الشارات', 3),
                           _buildInventorySection(
-                              userData!, 'vehicle', 'المركبات', 3),
+                              userData, 'vehicle', 'المركبات', 3),
                           _buildInventorySection(
-                              userData!, 'entry_effect', 'المؤثرات', 2),
+                              userData, 'entry_effect', 'المؤثرات', 2),
                           _buildInventorySection(
-                              userData!, 'title', 'الألقاب', 2),
+                              userData, 'title', 'الألقاب', 2),
                           _buildInventorySection(
-                              userData!, 'mic_frame', 'إطارات المايك', 3),
+                              userData, 'mic_frame', 'إطارات المايك', 3),
                           _buildInventorySection(
-                              userData!, 'chat_bubble', 'الفقاعات', 3),
+                              userData, 'chat_bubble', 'الفقاعات', 3),
                           _buildInventorySection(
-                              userData!, 'royal_seat', 'مقاعد رويال', 3),
+                              userData, 'royal_seat', 'مقاعد رويال', 3),
                           _buildInventorySection(
-                              userData!, 'elite_frame', 'إطار النخبة', 3),
+                              userData, 'elite_frame', 'إطار النخبة', 3),
                           _buildInventorySection(
-                              userData!, 'military_frame', 'الإطار العسكري', 3),
+                              userData, 'military_frame', 'الإطار العسكري', 3),
                           _buildInventorySection(
-                              userData!, 'animated_profile', 'البروفايل المتحرك', 3),
+                              userData, 'animated_profile', 'البروفايل المتحرك', 3),
                           _buildInventorySection(
-                              userData!, 'profile_deco', 'زخارف البروفايل', 3),
+                              userData, 'profile_deco', 'زخارف البروفايل', 3),
                         ],
                       ),
                     ),
@@ -765,7 +764,7 @@ class _AppearancePageState extends State<AppearancePage>
       {bool isLarge = false, UserModel? userData}) {
     final double size = isLarge ? 200 : 80;
     final double radius = isLarge ? 75 : 30;
-    final double profileRadius = size * 0.32;
+    final double profileRadius = size * 0.44;
     final double iconSize = isLarge ? 80 : 30;
     final double fontSize = isLarge ? 60 : 40;
     final double idIconSize = isLarge ? 40 : 20;
@@ -776,7 +775,6 @@ class _AppearancePageState extends State<AppearancePage>
       return RoyalFrameWidget(
         frameUrl: imageUrl.isNotEmpty ? imageUrl : null,
         size: size,
-        fillChild: false,
         child: CircleAvatar(
           radius: profileRadius,
           backgroundColor: Colors.white10,

@@ -23,7 +23,7 @@ class _GameInviteTestPageState extends State<GameInviteTestPage> {
   final _testRoomNameController = TextEditingController();
   
   String _currentUser = 'غير مسجل';
-  List<String> _testLogs = [];
+  final List<String> _testLogs = [];
   bool _isTestRunning = false;
 
   @override
@@ -89,13 +89,13 @@ class _GameInviteTestPageState extends State<GameInviteTestPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          const Row(
             children: [
-              const Icon(Icons.person, color: Colors.amber),
-              const SizedBox(width: 8),
+              Icon(Icons.person, color: Colors.amber),
+              SizedBox(width: 8),
               Text(
                 'المستخدم الحالي',
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
               ),
             ],
           ),

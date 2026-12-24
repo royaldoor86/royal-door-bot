@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../models/post_model.dart';
@@ -18,16 +19,12 @@ import 'package:royaldoor/widgets/app_network_image.dart';
 class PostCard extends StatefulWidget {
   final PostModel post;
   final String currentUid;
-  final bool isFollowing;
-  final bool isFriend;
   final Function(String) onUpdate;
 
   const PostCard({
     super.key,
     required this.post,
     required this.currentUid,
-    this.isFollowing = false,
-    this.isFriend = false,
     required this.onUpdate,
   });
 
@@ -227,6 +224,27 @@ class _PostCardState extends State<PostCard> {
   }
 
   Widget _buildMediaSection(BuildContext context) {
+    final Widget? media = _buildMediaWidget(context);
+    final bool hasAudio = widget.post.audioUrl != null &&
+        widget.post.audioUrl!.isNotEmpty;
+    if (media == null && !hasAudio) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (media != null) media,
+        if (hasAudio)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: _AudioPostPlayer(
+              audioUrl: widget.post.audioUrl!,
+              durationSeconds: widget.post.audioDuration ?? 0,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget? _buildMediaWidget(BuildContext context) {
     if (widget.post.videoUrl != null && widget.post.videoUrl!.isNotEmpty) {
       return VideoWidget(
           videoUrl: widget.post.videoUrl!,
@@ -236,7 +254,7 @@ class _PostCardState extends State<PostCard> {
     } else if (widget.post.imageUrl != null && widget.post.imageUrl!.isNotEmpty) {
       return _buildImageSection(context, widget.post.imageUrl!);
     }
-    return const SizedBox.shrink();
+    return null;
   }
 
   // --- نظام عرض الصور المتطور (Facebook Style) ---
@@ -329,7 +347,7 @@ class _PostCardState extends State<PostCard> {
   Widget _buildSingleGridItem(String url) {
     final bool isValidUrl = url.isNotEmpty && Uri.tryParse(url)?.host.isNotEmpty == true;
     return GestureDetector(
-      onTap: () => isValidUrl ? Navigator.push(context, MaterialPageRoute(builder: (_) => ImageViewer(imageUrl: url, postText: widget.post.content))) : null,
+      onTap: () => isValidUrl ? Navigator.push(context, MaterialPageRoute(builder: (_) => ImageViewer(imageUrl: url))) : null,
       child: isValidUrl 
         ? SmartCachedImage(
             imageUrl: url,
@@ -346,7 +364,7 @@ class _PostCardState extends State<PostCard> {
   Widget _buildImageSection(BuildContext context, String url) {
     final bool isValidUrl = url.isNotEmpty && Uri.tryParse(url)?.host.isNotEmpty == true;
     return GestureDetector(
-      onTap: () => isValidUrl ? Navigator.push(context, MaterialPageRoute(builder: (_) => ImageViewer(imageUrl: url, postText: widget.post.content))) : null,
+      onTap: () => isValidUrl ? Navigator.push(context, MaterialPageRoute(builder: (_) => ImageViewer(imageUrl: url))) : null,
       child: isValidUrl
         ? SmartCachedImage(
             imageUrl: url,
@@ -500,13 +518,18 @@ class _PostCardState extends State<PostCard> {
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء', style: TextStyle(color: Colors.white38))),
           TextButton(onPressed: () async {
             if (reasonController.text.trim().isEmpty) return;
+            String reporterName = 'مستخدم';
+            try {
+              final data = await _firestoreService.getUserData(widget.currentUid);
+              reporterName = data?['name']?.toString() ?? 'مستخدم';
+            } catch (_) {}
             await FirebaseFirestore.instance.collection('reports').add({
               'type': 'post',
               'targetId': post.id,
               'targetName': post.authorName,
               'reason': reasonController.text.trim(),
               'reporterId': widget.currentUid,
-              'reporterName': 'User', // Could be fetched
+              'reporterName': reporterName,
               'createdAt': FieldValue.serverTimestamp(),
               'status': 'new',
             });
@@ -515,6 +538,94 @@ class _PostCardState extends State<PostCard> {
           }, child: const Text('إرسال', style: TextStyle(color: AppTheme.royalGold))),
         ],
       ),
+    );
+  }
+}
+
+/// مشغّل صوت مبسّط للمنشورات الصوتية (يدعم المنشورات القديمة)
+class _AudioPostPlayer extends StatefulWidget {
+  final String audioUrl;
+  final int durationSeconds;
+  const _AudioPostPlayer({required this.audioUrl, required this.durationSeconds});
+
+  @override
+  State<_AudioPostPlayer> createState() => _AudioPostPlayerState();
+}
+
+class _AudioPostPlayerState extends State<_AudioPostPlayer> {
+  final AudioPlayer _player = AudioPlayer();
+  bool _isPlaying = false;
+  bool _failed = false;
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggle() async {
+    if (_isPlaying) {
+      await _player.stop();
+      if (mounted) setState(() => _isPlaying = false);
+      return;
+    }
+    try {
+      await _player.play(UrlSource(widget.audioUrl));
+      if (mounted) setState(() => _isPlaying = true);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  String _fmt(int seconds) {
+    final m = (seconds ~/ 60).toString().padLeft(2, '0');
+    final s = (seconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: Row(children: [
+          Icon(Icons.error_outline, color: Colors.white38, size: 20),
+          SizedBox(width: 8),
+          Text('تعذر تشغيل المقطع الصوتي',
+              style: TextStyle(color: Colors.white38, fontSize: 12)),
+        ]),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(children: [
+        GestureDetector(
+          onTap: _toggle,
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: const BoxDecoration(
+              color: AppTheme.royalGold,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              color: Colors.black,
+              size: 22,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        const Icon(Icons.graphic_eq_rounded, color: Colors.white38, size: 22),
+        const SizedBox(width: 8),
+        Text(
+          'مقطع صوتي • ${_fmt(widget.durationSeconds)}',
+          style: const TextStyle(color: Colors.white70, fontSize: 12),
+        ),
+      ]),
     );
   }
 }

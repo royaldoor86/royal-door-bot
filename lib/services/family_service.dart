@@ -940,7 +940,6 @@ class FamilyService {
       'description': 'مهمة عشوائية للعائلة',
       'xp': xp,
       'stars': stars,
-      'stars': stars,
       'points': points,
       'type': type,
       'familyId': familyId,
@@ -1208,7 +1207,6 @@ class FamilyService {
       'memberFamilyIds': [familyId],
       'sharedResources': {
         'points': 0,
-        'stars': 0,
         'stars': 0,
       },
       'maxMembers': maxMembers,

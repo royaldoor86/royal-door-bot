@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../app_theme.dart';
+import '../services/session_tracking_service.dart';
 
 class SessionManagementPage extends StatefulWidget {
   const SessionManagementPage({super.key});
@@ -35,11 +36,15 @@ class _SessionManagementPageState extends State<SessionManagementPage> {
           .get();
 
       setState(() {
-        _sessions = snapshot.docs.map((doc) {
-          final data = doc.data();
-          data['id'] = doc.id;
-          return data;
-        }).toList();
+        _sessions = snapshot.docs
+            .map((doc) {
+              final data = doc.data();
+              data['id'] = doc.id;
+              return data;
+            })
+            // عرض الجلسات النشطة فقط
+            .where((s) => s['isActive'] == true)
+            .toList();
         _isLoading = false;
       });
     } catch (e) {
@@ -50,12 +55,14 @@ class _SessionManagementPageState extends State<SessionManagementPage> {
 
   Future<void> _revokeSession(String sessionId) async {
     try {
+      // تعليم الجلسة كغير نشطة بدل حذفها — جهازها يكتشف ذلك
+      // عبر مستمع الجلسة في main.dart ويُسجَّل خروجه تلقائياً
       await _db
           .collection('users')
           .doc(_currentUserId)
           .collection('sessions')
           .doc(sessionId)
-          .delete();
+          .update({'isActive': false});
 
       setState(() {
         _sessions.removeWhere((session) => session['id'] == sessionId);
@@ -110,7 +117,9 @@ class _SessionManagementPageState extends State<SessionManagementPage> {
 
                 final batch = _db.batch();
                 for (var doc in snapshot.docs) {
-                  batch.delete(doc.reference);
+                  // تعليم كغير نشط — الأجهزة الأخرى ستُسجَّل خروجها
+                  // عبر مستمع الجلسة، والجلسة الحالية ستخرج أيضاً
+                  batch.update(doc.reference, {'isActive': false});
                 }
                 await batch.commit();
 
@@ -271,7 +280,11 @@ class _SessionManagementPageState extends State<SessionManagementPage> {
                       }
 
                       final session = _sessions[index];
-                      final isCurrentSession = session['id'] == _currentUserId;
+                      final tracker = SessionTrackingService();
+                      final isCurrentSession =
+                          session['deviceId'] == tracker.deviceId ||
+                              session['id'] == tracker.currentSessionId ||
+                              session['sessionId'] == tracker.currentSessionId;
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 15),

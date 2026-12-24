@@ -1,18 +1,14 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 import 'package:confetti/confetti.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../royal_quest/theme/app_theme.dart';
-import '../royal_quest/providers/game_provider.dart';
 import 'royal_xo_provider.dart';
 import 'royal_xo_board.dart';
 import 'royal_xo_result.dart';
 import 'royal_xo_intro.dart';
-import 'royal_xo_mode_selection.dart';
 import 'royal_xo_sound_service.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 
@@ -398,8 +394,8 @@ class _RoyalXoScreenState extends State<RoyalXoScreen> {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(color: AppTheme.goldAccent, width: 3),
-                      boxShadow: [
-                        BoxShadow(color: Colors.black54, blurRadius: 10, offset: const Offset(0, 5)),
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, 5)),
                       ],
                     ),
                     child: ClipOval(
@@ -426,7 +422,7 @@ class _RoyalXoScreenState extends State<RoyalXoScreen> {
               
               const SizedBox(height: 12),
               
-              Text(
+              const Text(
                 'جاري البحث عن خصم ملكي...',
                 style: TextStyle(
                   fontSize: 16,
@@ -522,7 +518,7 @@ class _RoyalXoScreenState extends State<RoyalXoScreen> {
               Navigator.pop(context);
             },
           ),
-          Text(
+          const Text(
             'Royal XO',
             style: TextStyle(
               fontSize: 24,
@@ -744,7 +740,7 @@ class _RoyalXoScreenState extends State<RoyalXoScreen> {
           ),
           child: Text(
             score.toString(),
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 32,
               fontWeight: FontWeight.bold,
               color: AppTheme.goldLight,

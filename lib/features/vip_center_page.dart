@@ -139,7 +139,7 @@ class _VipCenterPageState extends State<VipCenterPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
             content: Text(success
-                ? 'تم إرسال هدايا VIP اليومية 🎁'
+                ? 'تم إرسال هدايا VIP اليومية 🎁 (+${VIPPrivilegeService.dailyGiftPoints} نقطة +${VIPPrivilegeService.dailyGiftStars} نجمة)'
                 : 'لا يمكن إرسال الهدايا - يجب أن تكون VIP ذهبي أو أعلى'),
             backgroundColor: success ? Colors.pink : Colors.grey),
       );

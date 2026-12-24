@@ -80,10 +80,14 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
 
   Widget _buildOffersList() {
     return StableStreamBuilder<QuerySnapshot>(
-      stream: _db.collection('pin_offers').orderBy('createdAt', descending: true).snapshots(),
+      stream: _db
+          .collection('pin_offers')
+          .orderBy('createdAt', descending: true)
+          .snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator(color: Color(0xFFD4AF37)));
+          return const Center(
+              child: CircularProgressIndicator(color: Color(0xFFD4AF37)));
         }
 
         final offers = snapshot.data!.docs;
@@ -96,8 +100,8 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
         }
 
         return GridView.builder(
-                  gridDelegate: adminGridDelegate(context,
-                      childAspectRatio: 1.2, spacing: 10),
+          gridDelegate:
+              adminGridDelegate(context, childAspectRatio: 1.2, spacing: 10),
           padding: const EdgeInsets.all(16),
           itemCount: offers.length,
           itemBuilder: (context, index) {
@@ -109,7 +113,8 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
               color: const Color(0xFF1A1A2E),
               margin: EdgeInsets.zero,
               child: Padding(
-                padding: const EdgeInsets.all(10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -142,20 +147,20 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
                           value: isActive,
                           onChanged: (value) =>
                               _toggleOffer(offerDoc.id, value),
-                          activeColor: goldColor,
+                          activeThumbColor: goldColor,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    Text('المدة: ${offer['durationDays'] ?? offer['duration']} يوم',
-                        style:
-                            const TextStyle(color: Colors.white38, fontSize: 11)),
+                    const SizedBox(height: 4),
+                    Text(
+                        'المدة: ${offer['durationDays'] ?? offer['duration']} يوم',
+                        style: const TextStyle(
+                            color: Colors.white38, fontSize: 11)),
                     if (offer['priceGems'] != null && offer['priceGems'] > 0)
                       Text('السعر: ${offer['priceGems']} نقاط 🍎',
                           style: const TextStyle(
                               color: Colors.white38, fontSize: 11)),
-                    if (offer['priceCoins'] != null &&
-                        offer['priceCoins'] > 0)
+                    if (offer['priceCoins'] != null && offer['priceCoins'] > 0)
                       Text('السعر: ${offer['priceCoins']} نجوم 🪙',
                           style: const TextStyle(
                               color: Colors.white38, fontSize: 11)),
@@ -164,6 +169,8 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
                       alignment: Alignment.centerLeft,
                       child: IconButton(
                         visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(),
+                        padding: EdgeInsets.zero,
                         icon: const Icon(Icons.delete,
                             color: Colors.red, size: 18),
                         onPressed: () => _deleteOffer(offerDoc.id),
@@ -192,7 +199,6 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
             decoration: _inputDeco('مثال: تثبيت أسبوع مميز'),
           ),
           const SizedBox(height: 15),
-
           _buildLabel('المدة بالأيام'),
           TextField(
             controller: _durationCtrl,
@@ -201,7 +207,6 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
             decoration: _inputDeco('أدخل عدد الأيام'),
           ),
           const SizedBox(height: 15),
-
           _buildLabel('نوع العملة للسعر'),
           Row(
             children: [
@@ -218,7 +223,6 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
             ],
           ),
           const SizedBox(height: 15),
-
           if (_selectedCurrency == 'points') ...[
             _buildLabel('السعر بالنقاط'),
             TextField(
@@ -229,7 +233,6 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
             ),
             const SizedBox(height: 15),
           ],
-
           if (_selectedCurrency == 'stars') ...[
             _buildLabel('السعر بالنجوم'),
             TextField(
@@ -240,7 +243,6 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
             ),
             const SizedBox(height: 15),
           ],
-
           _buildLabel('رابط الصورة (اختياري)'),
           TextField(
             controller: _imageUrlCtrl,
@@ -248,27 +250,28 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
             decoration: _inputDeco('أدخل رابط الصورة'),
           ),
           const SizedBox(height: 15),
-
           SwitchListTile(
             title: const Text('نشط', style: TextStyle(color: Colors.white)),
-            subtitle: const Text('إظهار العرض في المتجر', style: TextStyle(color: Colors.white38)),
+            subtitle: const Text('إظهار العرض في المتجر',
+                style: TextStyle(color: Colors.white38)),
             value: _isActive,
             onChanged: (value) => setState(() => _isActive = value),
-            activeColor: goldColor,
+            activeThumbColor: goldColor,
           ),
           const SizedBox(height: 20),
-
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
               onPressed: () => _addOffer(),
               icon: const Icon(Icons.add_circle, color: Colors.black),
               label: const Text('إضافة العرض',
-                  style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                  style: TextStyle(
+                      color: Colors.black, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: goldColor,
                 padding: const EdgeInsets.symmetric(vertical: 15),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(15)),
               ),
             ),
           ),
@@ -280,7 +283,8 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
   Widget _buildLabel(String text) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Text(text, style: TextStyle(color: goldColor, fontWeight: FontWeight.bold)),
+      child: Text(text,
+          style: TextStyle(color: goldColor, fontWeight: FontWeight.bold)),
     );
   }
 
@@ -297,7 +301,8 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
     );
   }
 
-  Widget _buildChoiceChip(String label, String value, String selected, Function(String) onTap) {
+  Widget _buildChoiceChip(
+      String label, String value, String selected, Function(String) onTap) {
     final isSelected = selected == value;
     return InkWell(
       onTap: () => onTap(value),
@@ -323,7 +328,9 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
   Future<void> _addOffer() async {
     if (_titleCtrl.text.isEmpty || _durationCtrl.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى ملء جميع الحقول المطلوبة'), backgroundColor: Colors.red),
+        const SnackBar(
+            content: Text('يرجى ملء جميع الحقول المطلوبة'),
+            backgroundColor: Colors.red),
       );
       return;
     }
@@ -351,7 +358,9 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إضافة العرض بنجاح'), backgroundColor: Colors.green),
+          const SnackBar(
+              content: Text('تم إضافة العرض بنجاح'),
+              backgroundColor: Colors.green),
         );
         _titleCtrl.clear();
         _durationCtrl.clear();
@@ -387,8 +396,10 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A2E),
-        title: const Text('حذف العرض', style: TextStyle(color: Color(0xFFD4AF37))),
-        content: const Text('هل أنت متأكد من حذف هذا العرض؟', style: TextStyle(color: Colors.white)),
+        title:
+            const Text('حذف العرض', style: TextStyle(color: Color(0xFFD4AF37))),
+        content: const Text('هل أنت متأكد من حذف هذا العرض؟',
+            style: TextStyle(color: Colors.white)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -408,7 +419,8 @@ class _AdminRoomPinningPageState extends State<AdminRoomPinningPage>
         await _db.collection('pin_offers').doc(offerId).delete();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تم حذف العرض'), backgroundColor: Colors.green),
+            const SnackBar(
+                content: Text('تم حذف العرض'), backgroundColor: Colors.green),
           );
         }
       } catch (e) {

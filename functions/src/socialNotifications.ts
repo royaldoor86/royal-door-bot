@@ -138,6 +138,7 @@ async function notifyMentions(params: {
   excerpt: string;
   extraData?: Record<string, string>;
   recipientFilter?: Set<string> | null;
+  blockedUids?: Set<string>;
 }): Promise<void> {
   const resolved = await resolveMentionTokens(params.tokens);
   if (resolved.size === 0) return;
@@ -152,6 +153,7 @@ async function notifyMentions(params: {
   for (const [token, info] of resolved.entries()) {
     if (info.uid === params.senderId) continue;
     if (params.recipientFilter && !params.recipientFilter.has(info.uid)) continue;
+    if (params.blockedUids?.has(info.uid)) continue;
     tasks.push((async () => {
       const userRef = db.collection("users").doc(info.uid);
       const userSnap = await userRef.get();
@@ -215,6 +217,7 @@ async function notifyHashtags(params: {
   excerpt: string;
   extraData?: Record<string, string>;
   recipientFilter?: Set<string> | null;
+  blockedUids?: Set<string>;
 }): Promise<void> {
   const tags = Array.from(new Set(params.tags.map((t) => t.toLowerCase())));
   if (tags.length === 0) return;
@@ -248,6 +251,7 @@ async function notifyHashtags(params: {
     for (const doc of snap.docs) {
       if (doc.id === params.senderId) continue;
       if (params.recipientFilter && !params.recipientFilter.has(doc.id)) continue;
+      if (params.blockedUids?.has(doc.id)) continue;
       const data = doc.data() || {};
       const pushEnabled = data.pushNotificationsEnabled ?? true;
       const internalEnabled = data.internalNotificationsEnabled ?? true;
@@ -328,6 +332,16 @@ async function processSocialContent(params: SocialContentParams): Promise<void> 
     ...((senderData.followers as string[] | undefined) ?? []),
     ...((senderData.friends as string[] | undefined) ?? []),
   ]);
+  const blockedBySender = Array.isArray(senderData.blockedUsers)
+    ? senderData.blockedUsers.filter((uid: unknown): uid is string => typeof uid === "string")
+    : [];
+  const blockedMe = await db.collection("users")
+    .where("blockedUsers", "array-contains", params.senderId)
+    .get();
+  const blockedUids = new Set<string>([
+    ...blockedBySender,
+    ...blockedMe.docs.map((document) => document.id),
+  ]);
 
   const jobs: Array<Promise<void>> = [];
   if (mentions.length > 0) {
@@ -343,6 +357,7 @@ async function processSocialContent(params: SocialContentParams): Promise<void> 
       excerpt,
       extraData: params.extraData,
       recipientFilter,
+      blockedUids,
     }));
   }
   if (hashtags.length > 0) {
@@ -358,6 +373,7 @@ async function processSocialContent(params: SocialContentParams): Promise<void> 
       excerpt,
       extraData: params.extraData,
       recipientFilter,
+      blockedUids,
     }));
   }
   await Promise.all(jobs);

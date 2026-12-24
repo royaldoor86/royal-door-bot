@@ -71,7 +71,7 @@ class _RoyalXoModeSelectionState extends State<RoyalXoModeSelection> {
           // Background Image from the provided design
           Positioned.fill(
             child: Image.asset(
-              'assets/games/royal_xo/xo.png',
+              'assets/images/games_bg.png',
               fit: BoxFit.fill,
               errorBuilder: (context, error, stackTrace) => Container(
                 decoration: const BoxDecoration(
@@ -315,7 +315,7 @@ class _RoyalXoModeSelectionState extends State<RoyalXoModeSelection> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
+          gradient: const LinearGradient(
             colors: [AppTheme.goldAccent, AppTheme.goldLight],
           ),
           borderRadius: BorderRadius.circular(20),
@@ -327,11 +327,11 @@ class _RoyalXoModeSelectionState extends State<RoyalXoModeSelection> {
             ),
           ],
         ),
-        child: Row(
+        child: const Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(Icons.flash_on, color: AppTheme.primaryDark, size: 24),
-            const SizedBox(width: 8),
+            SizedBox(width: 8),
             Flexible(
               child: Text(
                 'بحث سريع عن خصم (عالمي)',
@@ -410,7 +410,7 @@ class _RoyalXoModeSelectionState extends State<RoyalXoModeSelection> {
             const SizedBox(height: 8),
             Text(
               title,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
                 color: AppTheme.goldLight,
@@ -601,7 +601,7 @@ class _RoyalXoModeSelectionState extends State<RoyalXoModeSelection> {
           children: [
             Text(
               value,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
                 color: AppTheme.goldLight,
@@ -609,7 +609,7 @@ class _RoyalXoModeSelectionState extends State<RoyalXoModeSelection> {
             ),
             Text(
               label,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 9,
                 color: AppTheme.silverAccent,
               ),

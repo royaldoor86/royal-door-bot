@@ -7,7 +7,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'dart:io';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import '../app_theme.dart';
 import '../theme/reusable_widgets.dart';
 import 'auth/login_page.dart';
@@ -362,7 +361,7 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
       return snapshot.docs
           .map((doc) => {
                 'path': doc.reference.path,
-                ...((doc.data() as Map<String, dynamic>)),
+                ...doc.data(),
               })
           .toList();
     } catch (e) {
@@ -559,7 +558,12 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
       final backupData = backups.docs.first.data();
       backupData.remove('backupTimestamp');
 
-      await _db.collection('users').doc(_currentUserId).set(backupData);
+      // دمج مع البيانات الحالية بدل الاستبدال الكامل —
+      // حتى لا تُمحى حقول أُنشئت بعد أخذ النسخة
+      await _db.collection('users').doc(_currentUserId).set(
+            backupData,
+            SetOptions(merge: true),
+          );
 
       if (mounted) {
         HapticFeedback.heavyImpact();

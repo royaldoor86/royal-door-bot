@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -7,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as path;
 import '../../../../services/media_uploader.dart';
+import '../../../../services/notifications_service.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
@@ -103,6 +103,15 @@ class _AdminTitlesPageState extends State<AdminTitlesPage> {
           });
         }
       });
+
+      final titleName = title['name']?.toString() ?? 'لقب ملكي';
+      await NotificationsService.notifyRoyalGrant(
+        userId: recipientUid,
+        title: 'منح ملكي جديد 👑',
+        body: _autoActivateGrantedTitle
+            ? 'قام الديوان الملكي بمنحك لقب "$titleName" وتفعيله في ملفك.'
+            : 'قام الديوان الملكي بمنحك لقب "$titleName". يمكنك تفعيله من مظهرك.',
+      );
 
       _recipientIdController.clear();
       if (mounted) {
@@ -567,6 +576,8 @@ class _AdminTitlesPageState extends State<AdminTitlesPage> {
                       children: [
                         IconButton(
                           visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(),
+                          padding: EdgeInsets.zero,
                           tooltip: 'تعديل اللقب',
                           onPressed: () =>
                               _showEditDialog(titles[index].id, title),
@@ -575,6 +586,8 @@ class _AdminTitlesPageState extends State<AdminTitlesPage> {
                         ),
                         IconButton(
                           visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(),
+                          padding: EdgeInsets.zero,
                           tooltip: 'حذف اللقب',
                           onPressed: () => _deleteTitle(titles[index].id),
                           icon: const Icon(Icons.delete_outline,

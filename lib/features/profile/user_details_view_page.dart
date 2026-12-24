@@ -7,8 +7,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart';
 import '../../models/user_model.dart';
 import '../../models/post_model.dart';
 import '../../models/family_model.dart';
@@ -93,6 +91,8 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
   @override
   void initState() {
     super.initState();
+    BlockedUsersService.instance.addListener(_onBlockedUsersChanged);
+    unawaited(BlockedUsersService.instance.ensureLoaded());
     _liveUser = widget.user;
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(() {
@@ -151,6 +151,17 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
     _subscribeToIncomingRequests();
     _checkUserRoomStatus();
+  }
+
+  void _onBlockedUsersChanged() {
+    if (!mounted || _currentUserId == widget.user.uid ||
+        !BlockedUsersService.instance.isBlockedByMe(widget.user.uid) ||
+        _profileAccessDenied) {
+      return;
+    }
+    setState(() => _profileAccessDenied = true);
+    _visitorRefreshTimer?.cancel();
+    _audioPlayer.stop();
   }
 
   void _subscribeToUserData() {
@@ -231,7 +242,9 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         setState(() {
           _blockedByMe = blockedByMe;
           _profileAccessDenied = isBlocked ||
-              (_liveUser.isPrivate && !isFriend && !isFollower);
+              ((_liveUser.isPrivate || !_liveUser.profileVisibilityPublic) &&
+                  !isFriend &&
+                  !isFollower);
           _profileAccessChecked = true;
         });
       }
@@ -553,8 +566,8 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(15)),
                     ),
-                    child: Text('حفظ ($maxPartners كحد أقصى)',
-                        style: const TextStyle(
+                    child: const Text('حفظ ($maxPartners كحد أقصى)',
+                        style: TextStyle(
                             color: Colors.black, fontWeight: FontWeight.bold)),
                   ),
                 ),
@@ -641,42 +654,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     HapticFeedback.lightImpact();
     try {
       if (_isFriend) {
-        final batch = FirebaseFirestore.instance.batch();
-        batch.update(
-            FirebaseFirestore.instance.collection('users').doc(_currentUserId),
-            {
-              'friends': FieldValue.arrayRemove([widget.user.uid])
-            });
-        batch.update(
-            FirebaseFirestore.instance.collection('users').doc(widget.user.uid),
-            {
-              'friends': FieldValue.arrayRemove([_currentUserId])
-            });
-        await batch.commit();
-        // حذف وثائق الصداقة المقبولة حتى لا يبقى في قائمة الأصدقاء
-        try {
-          final acceptedRequests = await FirebaseFirestore.instance
-              .collection('friendRequests')
-              .where('status', isEqualTo: 'accepted')
-              .where(Filter.or(
-                Filter.and(
-                  Filter('senderId', isEqualTo: _currentUserId),
-                  Filter('receiverId', isEqualTo: widget.user.uid),
-                ),
-                Filter.and(
-                  Filter('senderId', isEqualTo: widget.user.uid),
-                  Filter('receiverId', isEqualTo: _currentUserId),
-                ),
-              ))
-              .get();
-          final delBatch = FirebaseFirestore.instance.batch();
-          for (final doc in acceptedRequests.docs) {
-            delBatch.delete(doc.reference);
-          }
-          await delBatch.commit();
-        } catch (e) {
-          debugPrint('Error removing accepted friend requests: $e');
-        }
+        await _firestoreService.removeFriend(_currentUserId, widget.user.uid);
         if (mounted) setState(() => _isFriend = false);
         return;
       }
@@ -983,6 +961,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
 
   @override
   void dispose() {
+    BlockedUsersService.instance.removeListener(_onBlockedUsersChanged);
     _tabController.dispose();
     _frameController.dispose();
     _pulseController.dispose();
@@ -1587,7 +1566,8 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
                                   borderRadius: BorderRadius.circular(10)),
                               child: Builder(builder: (context) {
                                 if (_hasPrivilege('hide_last_seen') ||
-                                    _liveUser.vipIncognito) {
+                                    _liveUser.vipIncognito ||
+                                    !_liveUser.showOnlineStatus) {
                                   return const Text('مخفي',
                                       style: TextStyle(
                                           color: Colors.white38, fontSize: 11));
@@ -2045,7 +2025,7 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         Icon(icon, color: color, size: 14),
         const SizedBox(width: 5),
         Text(value,
-            style: TextStyle(
+            style: const TextStyle(
                 color: Colors.white,
                 fontSize: 12,
                 fontWeight: FontWeight.bold)),
@@ -2363,16 +2343,81 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
     );
   }
 
-  /// استعلام لحظات الملف: الملف الشخصي يعرض كل منشوراته، والزائر يرى العامة فقط
-  /// (قواعد posts تتطلب تقييد privacy في الاستعلامات)
-  Stream<QuerySnapshot> _momentsStream() {
-    Query<Map<String, dynamic>> query = FirebaseFirestore.instance
-        .collection('posts')
-        .where('authorId', isEqualTo: widget.user.uid);
-    if (_currentUserId != widget.user.uid) {
-      query = query.where('privacy', isEqualTo: 'public');
+  /// استعلام لحظات الملف: الملف الشخصي يعرض كل منشوراته، والزائر يرى العامة
+  /// بالإضافة إلى ما أتاحه صاحب الملف له صراحةً (visibleTo)
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _momentsStream() {
+    final authorId = widget.user.uid;
+    if (_currentUserId == authorId) {
+      return FirebaseFirestore.instance
+          .collection('posts')
+          .where('authorId', isEqualTo: authorId)
+          .orderBy('createdAt', descending: true)
+          .snapshots()
+          .map((snap) => snap.docs);
     }
-    return query.orderBy('createdAt', descending: true).snapshots();
+    final publicStream = FirebaseFirestore.instance
+        .collection('posts')
+        .where('authorId', isEqualTo: authorId)
+        .where('privacy', isEqualTo: 'public')
+        .snapshots()
+        .map((snap) => snap.docs);
+    // بلا orderBy/authorId في الاستعلام لتفادي الحاجة لفهرس مركّب —
+    // نرشّح الكاتب في الكود (نفس نهج _mergeVisibleToMePosts)
+    final visibleStream = _currentUserId.isEmpty
+        ? Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>.value(
+            const [])
+        : FirebaseFirestore.instance
+            .collection('posts')
+            .where('visibleTo', arrayContains: _currentUserId)
+            .limit(300)
+            .snapshots()
+            .map((snap) => snap.docs
+                .where((d) => d.data()['authorId'] == authorId)
+                .toList());
+
+    late final StreamController<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+        controller;
+    StreamSubscription<List<QueryDocumentSnapshot<Map<String, dynamic>>>>? subA;
+    StreamSubscription<List<QueryDocumentSnapshot<Map<String, dynamic>>>>? subB;
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> lastA = const [];
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> lastB = const [];
+
+    int timeOf(QueryDocumentSnapshot<Map<String, dynamic>> d) {
+      final v = d.data()['createdAt'];
+      if (v is Timestamp) return v.millisecondsSinceEpoch;
+      return PostModel.fromMap(d.data(), d.id).createdAt.millisecondsSinceEpoch;
+    }
+
+    void emit() {
+      final byId = <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
+      for (final d in lastA) {
+        byId[d.id] = d;
+      }
+      for (final d in lastB) {
+        byId[d.id] = d;
+      }
+      final docs = byId.values.toList()
+        ..sort((a, b) => timeOf(b).compareTo(timeOf(a)));
+      if (!controller.isClosed) controller.add(docs);
+    }
+
+    controller = StreamController.broadcast(
+      onListen: () {
+        subA = publicStream.listen((d) {
+          lastA = d;
+          emit();
+        }, onError: controller.addError);
+        subB = visibleStream.listen((d) {
+          lastB = d;
+          emit();
+        }, onError: controller.addError);
+      },
+      onCancel: () async {
+        await subA?.cancel();
+        await subB?.cancel();
+      },
+    );
+    return controller.stream;
   }
 
   Widget _buildMomentsTab() {
@@ -2395,7 +2440,8 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
         ),
       );
     }
-    return StableStreamBuilder<QuerySnapshot>(
+    return StableStreamBuilder<
+        List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
       stream: _momentsStream(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -2407,14 +2453,14 @@ class _UserDetailsViewPageState extends State<UserDetailsViewPage>
               child: Text('تعذر تحميل اللحظات حالياً',
                   style: TextStyle(color: Colors.white38, fontSize: 13)));
         }
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+        if (!snapshot.hasData || snapshot.data!.isEmpty) {
           return const Center(
               child: Text('لا توجد لحظات ملكية مسجلة',
                   style: TextStyle(color: Colors.white38, fontSize: 13)));
         }
-        final posts = snapshot.data!.docs
+        final posts = snapshot.data!
             .map((doc) =>
-                PostModel.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+                PostModel.fromMap(doc.data(), doc.id))
             .toList();
         return Column(
             children: posts

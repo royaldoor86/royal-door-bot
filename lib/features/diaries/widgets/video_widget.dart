@@ -23,6 +23,7 @@ class VideoWidget extends StatefulWidget {
 class _VideoWidgetState extends State<VideoWidget> {
   late VideoPlayerController _controller;
   bool _isInitialized = false;
+  bool _hasError = false;
   bool _isMuted = true;
 
   @override
@@ -34,14 +35,16 @@ class _VideoWidgetState extends State<VideoWidget> {
   void _initializeController() {
     _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
       ..setLooping(true)
-      ..setVolume(_isMuted ? 0 : 1)
-      ..initialize().then((_) {
-        if (mounted) {
-          setState(() => _isInitialized = true);
-          // سنقوم بتشغيل الفيديو فقط إذا كان مسموحاً له بالتشغيل التلقائي
-          if (widget.autoPlay) _controller.play();
-        }
-      });
+      ..setVolume(_isMuted ? 0 : 1);
+    _controller.initialize().then((_) {
+      if (mounted) {
+        setState(() => _isInitialized = true);
+        // سنقوم بتشغيل الفيديو فقط إذا كان مسموحاً له بالتشغيل التلقائي
+        if (widget.autoPlay) _controller.play();
+      }
+    }).catchError((_) {
+      if (mounted) setState(() => _hasError = true);
+    });
   }
 
   void _handleVisibilityChanged(VisibilityInfo info) {
@@ -86,7 +89,21 @@ class _VideoWidgetState extends State<VideoWidget> {
           child: Stack(
             alignment: Alignment.center,
             children: [
-              if (_isInitialized)
+              if (_hasError)
+                const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.videocam_off_rounded,
+                          color: Colors.white38, size: 40),
+                      SizedBox(height: 6),
+                      Text('تعذر تحميل الفيديو',
+                          style:
+                              TextStyle(color: Colors.white38, fontSize: 12)),
+                    ],
+                  ),
+                )
+              else if (_isInitialized)
                 AspectRatio(
                   aspectRatio: _controller.value.aspectRatio,
                   child: VideoPlayer(_controller),
@@ -112,6 +129,7 @@ class _VideoWidgetState extends State<VideoWidget> {
                         color: AppTheme.royalGold, strokeWidth: 2)),
 
               // زر كتم الصوت
+              if (!_hasError)
               Positioned(
                 bottom: 15,
                 right: 15,

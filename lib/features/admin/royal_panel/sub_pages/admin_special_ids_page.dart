@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'dart:io';
 import '../../../../core/royal_id_key.dart';
+import '../../../../services/notifications_service.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
@@ -210,12 +211,16 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
             children: [
               IconButton(
                 visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(),
+                padding: EdgeInsets.zero,
                 icon: const Icon(Icons.edit,
                     color: Colors.blueAccent, size: 18),
                 onPressed: () => _editSpecialId(id, data),
               ),
               IconButton(
                 visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(),
+                padding: EdgeInsets.zero,
                 icon: const Icon(Icons.delete_forever,
                     color: Colors.redAccent, size: 18),
                 onPressed: () =>
@@ -269,7 +274,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                               Icon(Icons.image_outlined,
                                   size: 50, color: goldColor.withValues(alpha: 0.5)),
                               const SizedBox(height: 8),
-                              Text('لم يتم اختيار صورة',
+                              const Text('لم يتم اختيار صورة',
                                   style: TextStyle(color: Colors.white38)),
                             ],
                           ),
@@ -440,7 +445,7 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
                               Icon(Icons.image_outlined,
                                   size: 50, color: goldColor.withValues(alpha: 0.5)),
                               const SizedBox(height: 8),
-                              Text('لم يتم اختيار صورة',
+                              const Text('لم يتم اختيار صورة',
                                   style: TextStyle(color: Colors.white38)),
                             ],
                           ),
@@ -863,6 +868,12 @@ class _AdminSpecialIdsPageState extends State<AdminSpecialIdsPage>
         'shortIdKey': newIdKey,
         'royalIdUpdatedAt': FieldValue.serverTimestamp(),
       });
+
+      await NotificationsService.notifyRoyalGrant(
+        userId: _foundUserId!,
+        title: 'معرف مميز جديد من الديوان الملكي 🏆',
+        body: 'قام الديوان الملكي بمنحك المعرف المميز "$newId". تهانينا!',
+      );
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(

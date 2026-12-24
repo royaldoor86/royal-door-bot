@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../app_theme.dart';
+import '../services/user_settings_service.dart';
+import '../services/fcm_service.dart';
 
 class NotificationSettingsPage extends StatefulWidget {
   const NotificationSettingsPage({super.key});
@@ -125,7 +127,14 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                 value: _pushNotificationsEnabled,
                 onChanged: (val) {
                   setState(() => _pushNotificationsEnabled = val);
-                  _updateSetting('pushNotificationsEnabled', val);
+                  _updateSetting('pushNotificationsEnabled', val)
+                      .then((_) => UserSettingsService.refreshCachedFlags());
+                  // تطبيق فوري: تسجيل/إلغاء توكن FCM + تحديث الكاش
+                  if (val) {
+                    FcmService.registerTokenForCurrentUser();
+                  } else {
+                    FcmService.unregisterTokenForCurrentUser();
+                  }
                 },
               ),
               const SizedBox(height: 30),

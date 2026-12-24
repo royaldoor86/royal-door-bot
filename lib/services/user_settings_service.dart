@@ -11,21 +11,53 @@ class UserSettingsService {
 
   // ==================== إعدادات الإشعارات ====================
 
-  /// التحقق من تفعيل إشعار معين
-  static Future<bool> isNotificationEnabled(String notificationType) async {
-    final userId = _auth.currentUser?.uid;
-    if (userId == null) return true;
+  /// كاش متزامن للإعدادات التي تحتاج فحصاً سريعاً من أي مكان
+  /// (الصوتيات، Push). يُحدَّث عبر [refreshCachedFlags] عند بدء التطبيق
+  /// وعند تغيير الإعداد من صفحات الإعدادات.
+  static bool _soundEffectsEnabled = true;
+  static bool _pushNotificationsEnabled = true;
 
+  static bool get soundEffectsEnabled => _soundEffectsEnabled;
+  static bool get pushNotificationsEnabled => _pushNotificationsEnabled;
+
+  /// تحديث الكاش من وثيقة المستخدم الحالية — يُستدعى عند إقلاع التطبيق
+  /// وعند تعديل الإعدادات.
+  static Future<void> refreshCachedFlags() async {
+    final userId = _auth.currentUser?.uid;
+    if (userId == null) return;
     try {
-      final doc = await _firestore.collection('users').doc(userId).get();
+      final doc =
+          await _firestore.collection('users').doc(userId).get();
+      final data = doc.data() ?? const <String, dynamic>{};
+      _soundEffectsEnabled = data['soundEnabled'] ?? true;
+      _pushNotificationsEnabled = data['pushNotificationsEnabled'] ?? true;
+    } catch (e) {
+      debugPrint('Error refreshing cached flags: $e');
+    }
+  }
+
+  /// التحقق من إعداد إشعار لمستخدم محدد (المستلم وليس المرسل)
+  static Future<bool> isNotificationEnabledFor(
+      String targetUserId, String notificationType) async {
+    if (targetUserId.isEmpty) return true;
+    try {
+      final doc =
+          await _firestore.collection('users').doc(targetUserId).get();
       if (doc.exists) {
         final data = doc.data() as Map<String, dynamic>;
         return data['${notificationType}NotificationsEnabled'] ?? true;
       }
     } catch (e) {
-      debugPrint('Error checking notification setting: $e');
+      debugPrint('Error checking notification setting for $targetUserId: $e');
     }
     return true;
+  }
+
+  /// التحقق من تفعيل إشعار معين
+  static Future<bool> isNotificationEnabled(String notificationType) async {
+    final userId = _auth.currentUser?.uid;
+    if (userId == null) return true;
+    return isNotificationEnabledFor(userId, notificationType);
   }
 
   /// تحديث إعداد إشعار
@@ -316,7 +348,7 @@ class UserSettingsService {
     try {
       final userDoc = await _firestore.collection('users').doc(currentUserId).get();
       final blockedUsers = List<String>.from(
-          (userDoc.data() as Map<String, dynamic>?)?['blockedUsers'] ?? const []);
+          (userDoc.data())?['blockedUsers'] ?? const []);
       if (blockedUsers.contains(userId)) return true;
 
       final doc = await _firestore
@@ -339,13 +371,7 @@ class UserSettingsService {
     if (currentUserId == null) return;
 
     try {
-      final userRef = _firestore.collection('users').doc(currentUserId);
-      await userRef.update({
-        'blockedUsers': FieldValue.arrayUnion([userId]),
-      });
-      await userRef.collection('blockedUsers').doc(userId).set({
-        'blockedAt': FieldValue.serverTimestamp(),
-      });
+      await FirestoreService().blockUser(currentUserId, userId);
     } catch (e) {
       debugPrint('Error blocking user: $e');
     }
@@ -357,11 +383,7 @@ class UserSettingsService {
     if (currentUserId == null) return;
 
     try {
-      final userRef = _firestore.collection('users').doc(currentUserId);
-      await userRef.update({
-        'blockedUsers': FieldValue.arrayRemove([userId]),
-      });
-      await userRef.collection('blockedUsers').doc(userId).delete();
+      await FirestoreService().unblockUser(currentUserId, userId);
     } catch (e) {
       debugPrint('Error unblocking user: $e');
     }

@@ -15,12 +15,12 @@ import '../services/agora_service.dart';
 import '../services/room_presence_service.dart';
 import '../services/custom_car_service.dart';
 import '../services/preload_service.dart';
+import '../services/user_settings_service.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'rooms/widgets/gift_shop_sheet.dart';
 import 'rooms/widgets/room_info_sheet.dart';
 import 'rooms/widgets/battle_result_dialog.dart';
 import 'rooms/widgets/room_more_menu_sheet.dart';
-import '../widgets/royal_frame_widget.dart' show IDAnimatedText;
 import 'rooms/widgets/lucky_box_dialog.dart';
 import 'rooms/widgets/leaderboard_sheet.dart';
 import 'rooms/widgets/game_selector_sheet.dart';
@@ -103,10 +103,16 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   bool _noiseReduction = false;
   bool _eyeComfort = false;
   bool _dataSaverMode = false;
+  bool _micAutoEnabled = true;
+  bool _speakerAutoEnabled = true;
+  // يسمح بPop برمجي (زر الخروج/التصغير) بينما يعترض زر الرجوع في
+  // الموبايل ويعرض خيارات الخروج بدل مغادرة الغرفة مباشرة
+  bool _allowPop = false;
 
   String _roomNoticeText = VoiceRoomConstants.defaultRoomNotice;
   String? _dynamicBgImage;
   String? _dynamicRoomImage;
+  String _roomDisplayId = '';
   String _micMode = VoiceRoomConstants.defaultMicMode;
   int _maxSeats = VoiceRoomConstants.maxMicSeats;
   String? _micAccentColor;
@@ -263,7 +269,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     _comboAnimController =
         AnimationController(duration: const Duration(seconds: 2), vsync: this);
     _entryAnimController =
-        AnimationController(duration: const Duration(seconds: 4), vsync: this);
+        AnimationController(duration: const Duration(seconds: 5), vsync: this);
     _eventPulseController = AnimationController(
         duration: const Duration(milliseconds: 900), vsync: this)
       ..repeat(reverse: true);
@@ -593,6 +599,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     _agoraService.leave();
     RoomPresenceService().closeMinimized();
 
+    _allowPop = true;
     if (Navigator.canPop(context)) {
       Navigator.pop(context);
     }
@@ -827,8 +834,10 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       }
     });
     try {
-      await _eventAudioPlayer
-          .play(AssetSource(RoomEventFeedback.assetFor(eventType)));
+      if (UserSettingsService.soundEffectsEnabled) {
+        await _eventAudioPlayer
+            .play(AssetSource(RoomEventFeedback.assetFor(eventType)));
+      }
     } catch (e) {
       debugPrint('Unable to play room event sound: $e');
     }
@@ -878,32 +887,58 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     }
   }
 
+  final Set<String> _seenEntryIds = {};
+
   void _listenToNewEntries() {
+    var initialized = false;
     _db
         .collection('rooms')
         .doc(widget.roomId)
         .collection('online_users')
         .orderBy('joinedAt', descending: true)
-        .limit(1)
+        .limit(5)
         .snapshots()
         .listen((snap) async {
-      if (snap.docs.isNotEmpty) {
-        final data = snap.docs.first.data();
-        final String uid = data['uid'];
-        if (uid == _currentUserId || _dataSaverMode) return;
+      // أول لقطة: نسجّل الموجودين كـ "شوهدوا" حتى لا يتكرر عرض ترحيبهم
+      if (!initialized) {
+        initialized = true;
+        for (final doc in snap.docs) {
+          _seenEntryIds.add(doc.id);
+        }
+        return;
+      }
+      for (final doc in snap.docs) {
+        if (_seenEntryIds.contains(doc.id)) continue;
+        _seenEntryIds.add(doc.id);
+        final data = doc.data();
+        final String uid = data['uid']?.toString() ?? doc.id;
+        if (uid == _currentUserId || _dataSaverMode) continue;
         final userDoc = await _db.collection('users').doc(uid).get();
-        String? effect = userDoc.data()?['entryEffect'];
+        final userData = userDoc.data() ?? <String, dynamic>{};
+        String? effect = userData['entryEffect']?.toString();
         // امتياز "تأثير دخول ملكي" يمنح تأثيراً افتراضياً عند غياب عنصر مُجهّز
-        if ((effect == null || effect.toString().isEmpty) &&
-            _userHasPrivilege(userDoc.data() ?? {}, 'entry_effect')) {
+        if ((effect == null || effect.isEmpty) &&
+            _userHasPrivilege(userData, 'entry_effect')) {
           effect = await _fallbackEntryEffectUrl();
         }
-        if (effect != null && effect.toString().isNotEmpty && mounted) {
+        final entrantName = userData['name'] ?? 'مستخدم';
+        if (!mounted) return;
+        if (effect != null && effect.isNotEmpty) {
+          // من يملك مؤثراً → يُعرض مؤثره بدلاً من شريط الترحيب
           _playRoomEventFeedback('welcome');
           _currentEntryEffect = effect;
-          _entryUserName = userDoc.data()?['name'] ?? 'ملك رويال';
+          _entryUserName = entrantName;
           _entryAnimController.forward(from: 0).then((_) {
             if (mounted) _currentEntryEffect = null;
+          });
+        } else if (_roomNotificationPrefs.shouldShow('welcome')) {
+          // من لا يملك مؤثراً → يظهر له شريط الترحيب العادي
+          setState(() {
+            _entryBannerText = 'أهلاً بك $entrantName في الغرفة 👑';
+            _showEntryBanner = true;
+          });
+          Future.delayed(const Duration(seconds: 5), () {
+            if (mounted) setState(() => _showEntryBanner = false);
           });
         }
       }
@@ -938,8 +973,12 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
           .limit(1)
           .get();
       if (snap.docs.isNotEmpty) {
-        _fallbackEntryEffectCache =
-            snap.docs.first.data()['imageUrl']?.toString();
+        final d = snap.docs.first.data();
+        _fallbackEntryEffectCache = (d['lottieUrl'] ??
+                d['imageUrl'] ??
+                d['videoUrl'] ??
+                d['effectUrl'])
+            ?.toString();
       }
     } catch (_) {}
     return _fallbackEntryEffectCache;
@@ -1018,10 +1057,23 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
               '👑 أهلاً بك أيها الحائز على التاج الملكي $name — رويال دور تفتخر بعضويتك';
         }
 
-        // عرض المركبة إذا كانت مفعلة، وإلا عرض الترحيب العادي
+        // عرض المركبة إذا كانت مفعلة، ثم مؤثر الدخول إن وُجد، وإلا شريط الترحيب
+        String? myEntryEffect = udata['entryEffect']?.toString();
+        // امتياز "تأثير دخول ملكي" يمنح تأثيراً افتراضياً عند غياب عنصر مُجهّز
+        if ((myEntryEffect == null || myEntryEffect.isEmpty) &&
+            _userHasPrivilege(udata, 'entry_effect')) {
+          myEntryEffect = await _fallbackEntryEffectUrl();
+        }
         setState(() {
           if (_activeVehicle != null && _activeVehicle!['enabled'] == true) {
             _showVehicleEntry = true;
+          } else if (myEntryEffect != null) {
+            // صاحب المؤثر يرى مؤثره بدل شريط الترحيب
+            _currentEntryEffect = myEntryEffect;
+            _entryUserName = name;
+            _entryAnimController.forward(from: 0).then((_) {
+              if (mounted) _currentEntryEffect = null;
+            });
           } else if (_roomNotificationPrefs.shouldShow('welcome')) {
             _entryBannerText = welcomeMessage;
             _showEntryBanner = true;
@@ -1090,6 +1142,8 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
 
         _noiseReduction = noiseCancel;
         _eyeComfort = data['eyeComfort'] ?? false;
+        _micAutoEnabled = micAutoEnabled;
+        _speakerAutoEnabled = speakerAutoEnabled;
 
         // تطبيق على Agora
         await _agoraService.engine
@@ -1109,14 +1163,13 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
         }
 
         // تطبيق الإعدادات التلقائية
-        if (micAutoEnabled && _mySeat == null) {
-          // تفعيل المايك تلقائياً إذا كان الإعداد مفعل
-          // يمكن إضافة منطق هنا لاتخاذ المايك تلقائياً
-        }
-
-        if (speakerAutoEnabled) {
-          // Speakerphone auto-enable - method not available in AgoraService
-          // Implement setSpeakerphone in AgoraService if needed
+        // السماعة: إذا كان الإعداد معطلاً، نبقي مخرج الصوت مطفأً عند الدخول
+        if (!_speakerAutoEnabled) {
+          try {
+            await _agoraService.muteSpeaker(true);
+          } catch (e) {
+            debugPrint('Error applying speaker auto-enable pref: $e');
+          }
         }
       }
     } catch (e) {
@@ -1132,6 +1185,15 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
           setState(() {
             _dynamicBgImage = data['backgroundImage'];
             _dynamicRoomImage = data['roomImage'];
+            final customId =
+                (data['roomDisplayId'] ?? '').toString().trim();
+            final shortId = (data['shortId'] ?? '').toString().trim();
+            final royalId = (data['royalId'] ?? '').toString().trim();
+            _roomDisplayId = customId.isNotEmpty
+                ? customId
+                : shortId.isNotEmpty
+                    ? shortId
+                    : royalId;
             _roomNoticeText = data['notice'] ?? _roomNoticeText;
             _showRoomMessages = data['showRoomMessage'] ?? true;
             _lockedSeats = Set<int>.from(data['lockedSeats'] ?? []);
@@ -1254,7 +1316,20 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
           debugPrint(
               '🎙️ Auto-activating mic: User assigned to seat $foundMySeat');
           _agoraService.updateClientRole(true);
-          _isMicMuted = false;
+          if (_micAutoEnabled) {
+            _isMicMuted = false;
+          } else {
+            // إعداد المستخدم يفضّل عدم تفعيل المايك تلقائياً
+            _isMicMuted = true;
+            _agoraService.toggleMute(true);
+            _db
+                .collection('rooms')
+                .doc(widget.roomId)
+                .collection('mic_seats')
+                .doc(foundMySeat.toString())
+                .update({'isMuted': true})
+                .catchError((_) {});
+          }
           _playRoomEventFeedback('mic');
         } else if (wasOnMic && !isNowOnMic) {
           debugPrint('🔇 Auto-deactivating mic: User left seat');
@@ -1802,8 +1877,18 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     bool isBattleActive = _battleData != null && _battleData!['active'] == true;
-    return GestureDetector(
+    return PopScope(
+      canPop: _allowPop,
+      onPopInvokedWithResult: (didPop, result) {
+        // زر الرجوع في الموبايل = نفس خيارات زر الخروج
+        // (احتفاظ / خروج نهائي) بدل المغادرة الفورية
+        if (!didPop) {
+          _showExitOptions();
+        }
+      },
+      child: GestureDetector(
       onTap: () {
         FocusScope.of(context).unfocus();
       },
@@ -2044,6 +2129,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
               ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -2806,14 +2892,31 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
                     ),
                     const SizedBox(width: 8),
                     Flexible(
-                      child: _buildAutoScaleText(
-                        _roomName,
-                        const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14),
-                        maxFontSize: 14,
-                        minFontSize: 8,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildAutoScaleText(
+                            _roomName,
+                            const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14),
+                            maxFontSize: 14,
+                            minFontSize: 8,
+                          ),
+                          if (_roomDisplayId.isNotEmpty)
+                            Text(
+                              '#$_roomDisplayId',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFFD4AF37),
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 5),
@@ -4901,6 +5004,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
   Future<void> _performAppBackgroundExit() async {
     if (!mounted) return;
     await _cleanupRoomPresence();
+    _allowPop = true;
     if (mounted && Navigator.canPop(context)) {
       Navigator.pop(context);
     }
@@ -4944,6 +5048,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
     );
 
     // الخروج من الصفحة الحالية (تصغير)
+    _allowPop = true;
     Navigator.pop(context);
   }
 
@@ -4969,6 +5074,7 @@ class _VoiceRoomPageState extends State<VoiceRoomPage>
       HapticFeedback.mediumImpact();
       await _cleanupRoomPresence();
     } finally {
+      _allowPop = true;
       if (mounted && Navigator.canPop(context)) {
         Navigator.pop(context);
       }

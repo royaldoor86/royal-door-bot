@@ -210,6 +210,39 @@ class NotificationsService {
     return Map<String, dynamic>.from(result.data);
   }
 
+  /// البحث عن مستخدم بواسطة Royal ID — يُرجع مستند المستخدم أو null
+  static Future<DocumentSnapshot<Map<String, dynamic>>?>
+      findUserByRoyalId(String royalId) async {
+    final q = await _firestore
+        .collection('users')
+        .where('royalId', isEqualTo: royalId.trim())
+        .limit(1)
+        .get();
+    return q.docs.isEmpty ? null : q.docs.first;
+  }
+
+  /// إشعار الديوان الملكي: يصل للمستخدم المستهدف فقط كـ Push + سجل داخلي.
+  /// لا يُرمى أي خطأ حتى لا يوقف عملية المنح نفسها.
+  static Future<void> notifyRoyalGrant({
+    required String userId,
+    required String title,
+    required String body,
+    String type = 'system',
+  }) async {
+    if (userId.isEmpty) return;
+    try {
+      await sendPushNotification({
+        'targetUid': userId,
+        'title': title,
+        'body': body,
+        'type': type,
+        'additionalData': {'kind': 'royal_grant'},
+      });
+    } catch (e) {
+      debugPrint('notifyRoyalGrant failed for $userId: $e');
+    }
+  }
+
   /// جلب الإشعارات من Firestore
   static Stream<QuerySnapshot<Map<String, dynamic>>> notificationsStream(
       String uid) {
@@ -233,53 +266,66 @@ class NotificationsService {
     Map<String, dynamic>? data,
   }) async {
     try {
-      // التحقق من إعدادات الإشعارات للمستخدم
       final currentUserId = FirebaseAuth.instance.currentUser?.uid;
-      if (currentUserId == userId) {
-        // التحقق من تفعيل الإشعارات الداخلية
-        final internalEnabled = await UserSettingsService.areInternalNotificationsEnabled();
-        if (!internalEnabled) {
-          debugPrint('Internal notifications disabled for user $userId');
-          return;
-        }
+
+      // التحقق من تفعيل الإشعارات الداخلية — إعدادات المستلم (userId)
+      // وليس المرسل، حتى يحترم تفضيلات من يستقبل الإشعار فعلاً
+      final internalEnabled = await UserSettingsService
+          .isNotificationEnabledFor(userId, 'internal');
+      if (!internalEnabled) {
+        debugPrint('Internal notifications disabled for user $userId');
+        return;
       }
 
-      // التحقق من نوع الإشعار المحدد
+      // التحقق من نوع الإشعار المحدد — حسب إعدادات المستلم
       bool shouldSend = true;
       switch (type) {
         case 'follow':
-          shouldSend = await UserSettingsService.areFollowNotificationsEnabled();
+          shouldSend = await UserSettingsService.isNotificationEnabledFor(
+              userId, 'follow');
           break;
         case 'like':
-          shouldSend = await UserSettingsService.areLikeNotificationsEnabled();
+          shouldSend = await UserSettingsService.isNotificationEnabledFor(
+              userId, 'like');
           break;
         case 'comment':
-          shouldSend = await UserSettingsService.areCommentNotificationsEnabled();
+          shouldSend = await UserSettingsService.isNotificationEnabledFor(
+              userId, 'comment');
           break;
         case 'gift':
-          shouldSend = await UserSettingsService.areGiftNotificationsEnabled();
+          shouldSend = await UserSettingsService.isNotificationEnabledFor(
+              userId, 'gift');
           break;
         case 'badge':
-          shouldSend = await UserSettingsService.areBadgeNotificationsEnabled();
+          shouldSend = await UserSettingsService.isNotificationEnabledFor(
+              userId, 'badge');
           break;
         case 'battle':
-          shouldSend = await UserSettingsService.areBattleNotificationsEnabled();
+          shouldSend = await UserSettingsService.isNotificationEnabledFor(
+              userId, 'battle');
           break;
         case 'reward':
-          shouldSend = await UserSettingsService.areRewardNotificationsEnabled();
+          shouldSend = await UserSettingsService.isNotificationEnabledFor(
+              userId, 'reward');
           break;
         case 'friend_request':
-          shouldSend = await UserSettingsService.areFriendRequestNotificationsEnabled();
+          shouldSend = await UserSettingsService.isNotificationEnabledFor(
+              userId, 'friendRequest');
           break;
         case 'chat':
-          shouldSend = await UserSettingsService.areChatNotificationsEnabled();
+          shouldSend = await UserSettingsService.isNotificationEnabledFor(
+              userId, 'chat');
           break;
         case 'system':
-          shouldSend = await UserSettingsService.areSystemNotificationsEnabled();
+          shouldSend = await UserSettingsService.isNotificationEnabledFor(
+              userId, 'system');
+          break;
+        case 'push':
+          shouldSend = await UserSettingsService.isNotificationEnabledFor(
+              userId, 'push');
           break;
         default:
-          // للإشعارات العامة، نتحقق من الإشعارات الداخلية
-          shouldSend = await UserSettingsService.areInternalNotificationsEnabled();
+          shouldSend = true;
       }
 
       if (!shouldSend) {

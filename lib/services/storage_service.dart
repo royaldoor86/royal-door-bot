@@ -5,7 +5,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:cross_file/cross_file.dart';
-import 'package:flutter/material.dart';
 
 class StorageService {
   static final FirebaseStorage _storage = FirebaseStorage.instance;
@@ -32,21 +31,23 @@ class StorageService {
   }
 
   /// 🏠 رفع صورة الغرفة الصوتية (تم تبسيط المسار لحل مشكلة الصلاحيات)
+  /// يقبل File أو XFile على كل المنصات — تمرير XFile مباشرة يحل مشكلة الويب
+  /// حيث File(image.path) لا يعمل.
   static Future<String> uploadRoomImage(dynamic imageFile) async {
     final fileName = 'room_${DateTime.now().millisecondsSinceEpoch}.jpg';
     // رفع الصورة إلى مجلد عام مسموح بالكتابة فيه للمسجلين
     final ref = _storage.ref().child('rooms_images').child(fileName);
-    
+
     if (kIsWeb) {
       // Web: Use XFile from cross_file
-      final xFile = imageFile as XFile;
+      final xFile = imageFile is XFile ? imageFile : XFile((imageFile as File).path);
       final bytes = await xFile.readAsBytes();
       final uploadTask = await ref.putData(
           bytes, SettableMetadata(contentType: 'image/jpeg'));
       return await uploadTask.ref.getDownloadURL();
     } else {
-      // Mobile: Use File
-      final file = imageFile as File;
+      // Mobile: File أو XFile (نحوّله إلى File)
+      final file = imageFile is File ? imageFile : File((imageFile as XFile).path);
       final uploadTask = await ref.putFile(
           file, SettableMetadata(contentType: 'image/jpeg'));
       return await uploadTask.ref.getDownloadURL();
@@ -56,7 +57,7 @@ class StorageService {
   /// 🎨 رفع ثيم الروم الملكي وترجع رابط URL
   static Future<String> uploadRoomTheme(String themeName, dynamic file) async {
     String ext;
-    if (kIsWeb && file is XFile) {
+    if (file is XFile) {
       ext = file.name.split('.').last.toLowerCase();
     } else {
       ext = (file as File).path.split('.').last.toLowerCase();
@@ -69,7 +70,7 @@ class StorageService {
   /// 🏆 رفع صورة البطولة وترجع رابط URL
   static Future<String> uploadTournamentImage(dynamic file) async {
     String ext;
-    if (kIsWeb && file is XFile) {
+    if (file is XFile) {
       ext = file.name.split('.').last.toLowerCase();
     } else {
       ext = (file as File).path.split('.').last.toLowerCase();
@@ -82,7 +83,7 @@ class StorageService {
   /// 🖼️ رفع إطار ملكي وترجع رابط URL
   static Future<String> uploadAvatarFrame(String frameName, dynamic file) async {
     String ext;
-    if (kIsWeb && file is XFile) {
+    if (file is XFile) {
       ext = file.name.split('.').last.toLowerCase();
     } else {
       ext = (file as File).path.split('.').last.toLowerCase();
@@ -150,7 +151,7 @@ class StorageService {
   static Future<String> uploadDailyPostAudio(dynamic audioFile) async {
     final uid = _currentUid();
     String ext;
-    if (kIsWeb && audioFile is XFile) {
+    if (audioFile is XFile) {
       ext = audioFile.name.split('.').last.toLowerCase();
     } else {
       ext = (audioFile as File).path.split('.').last.toLowerCase();
@@ -166,20 +167,24 @@ class StorageService {
     final uid = _currentUid();
     final fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
     final ref = _storage.ref().child('stories').child(uid).child(fileName);
-    
-    if (kIsWeb && imageFile is XFile) {
-      final bytes = await imageFile.readAsBytes();
-      final task = await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
+
+    if (kIsWeb) {
+      final xFile = imageFile is XFile
+          ? imageFile
+          : XFile((imageFile as File).path);
+      final bytes = await xFile.readAsBytes();
+      final task = await ref.putData(
+          bytes, SettableMetadata(contentType: 'image/jpeg'));
       final url = await task.ref.getDownloadURL();
-      final path = task.ref.fullPath;
-      return {'url': url, 'path': path};
-    } else {
-      final task = await ref.putFile(
-          imageFile as File, SettableMetadata(contentType: 'image/jpeg'));
-      final url = await task.ref.getDownloadURL();
-      final path = task.ref.fullPath;
-      return {'url': url, 'path': path};
+      return {'url': url, 'path': task.ref.fullPath};
     }
+    final file = imageFile is File
+        ? imageFile
+        : File((imageFile as XFile).path);
+    final task = await ref.putFile(
+        file, SettableMetadata(contentType: 'image/jpeg'));
+    final url = await task.ref.getDownloadURL();
+    return {'url': url, 'path': task.ref.fullPath};
   }
 
   /// مثل uploadStoryVideo لكن يرجع downloadUrl و storagePath
@@ -188,20 +193,24 @@ class StorageService {
     final uid = _currentUid();
     final fileName = '${DateTime.now().millisecondsSinceEpoch}.mp4';
     final ref = _storage.ref().child('stories').child(uid).child(fileName);
-    
-    if (kIsWeb && videoFile is XFile) {
-      final bytes = await videoFile.readAsBytes();
-      final task = await ref.putData(bytes, SettableMetadata(contentType: 'video/mp4'));
+
+    if (kIsWeb) {
+      final xFile = videoFile is XFile
+          ? videoFile
+          : XFile((videoFile as File).path);
+      final bytes = await xFile.readAsBytes();
+      final task = await ref.putData(
+          bytes, SettableMetadata(contentType: 'video/mp4'));
       final url = await task.ref.getDownloadURL();
-      final path = task.ref.fullPath;
-      return {'url': url, 'path': path};
-    } else {
-      final task = await ref.putFile(
-          videoFile as File, SettableMetadata(contentType: 'video/mp4'));
-      final url = await task.ref.getDownloadURL();
-      final path = task.ref.fullPath;
-      return {'url': url, 'path': path};
+      return {'url': url, 'path': task.ref.fullPath};
     }
+    final file = videoFile is File
+        ? videoFile
+        : File((videoFile as XFile).path);
+    final task = await ref.putFile(
+        file, SettableMetadata(contentType: 'video/mp4'));
+    final url = await task.ref.getDownloadURL();
+    return {'url': url, 'path': task.ref.fullPath};
   }
 
   /// رفع صورة الملف الشخصي لأي مستخدم (للاستخدام من قبل الأدمن)
@@ -296,6 +305,45 @@ class StorageService {
     final fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
     final path = 'reels/$uid/thumbnails/$fileName';
     return await _uploadFile(imageFile, path, 'image/jpeg');
+  }
+
+  /// مثل uploadReelThumbnail لكن يرجع downloadUrl و storagePath
+  static Future<Map<String, String>> uploadReelThumbnailWithPath(
+      dynamic imageFile) async {
+    final uid = _currentUid();
+    final fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
+    final ref = _storage
+        .ref()
+        .child('reels')
+        .child(uid)
+        .child('thumbnails')
+        .child(fileName);
+    if (imageFile is XFile) {
+      final bytes = await imageFile.readAsBytes();
+      final task = await ref.putData(
+          bytes, SettableMetadata(contentType: 'image/jpeg'));
+      return {'url': await task.ref.getDownloadURL(), 'path': task.ref.fullPath};
+    }
+    final task = await ref.putFile(
+        imageFile as File, SettableMetadata(contentType: 'image/jpeg'));
+    return {'url': await task.ref.getDownloadURL(), 'path': task.ref.fullPath};
+  }
+
+  /// حذف ملف من Storage انطلاقاً من رابط التحميل الخاص به
+  static Future<void> deleteFileByUrl(String url) async {
+    if (url.isEmpty) return;
+    try {
+      final uri = Uri.parse(url);
+      final segments = uri.pathSegments;
+      final oIndex = segments.indexOf('o');
+      if (oIndex >= 0 && oIndex + 1 < segments.length) {
+        final path = Uri.decodeComponent(
+            segments.sublist(oIndex + 1).join('/'));
+        await _storage.ref(path).delete();
+      }
+    } catch (e) {
+      debugPrint('Error deleting file by url: $e');
+    }
   }
 
   static String _getContentType(String ext) {

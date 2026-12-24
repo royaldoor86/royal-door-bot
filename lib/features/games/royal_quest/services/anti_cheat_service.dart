@@ -98,7 +98,7 @@ class AntiCheatService {
       return docRef.id;
     } catch (e) {
       debugPrint('Error creating game session: $e');
-      throw e;
+      rethrow;
     }
   }
 
@@ -151,7 +151,7 @@ class AntiCheatService {
       // التحقق من أن الجلسات نشطة (أقل من ساعة)
       final now = DateTime.now();
       for (var doc in snapshot.docs) {
-        final data = doc.data() as Map<String, dynamic>;
+        final data = doc.data();
         final startTime = (data['startTime'] as Timestamp).toDate();
         if (now.difference(startTime).inHours < 1) {
           return true;
@@ -185,7 +185,7 @@ class AntiCheatService {
       int total = 0;
 
       for (var doc in snapshot.docs) {
-        final data = doc.data() as Map<String, dynamic>;
+        final data = doc.data();
         if (data['cheatDetected'] == true) continue;
 
         total++;

@@ -393,6 +393,16 @@ class _ChatsPageState extends State<ChatsPage>
       stream: BlockedUsersService.instance
           .filterChatRooms(_firestoreService.streamChatRooms(uid), uid),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: TextButton.icon(
+              onPressed: () => setState(() {}),
+              icon: const Icon(Icons.refresh, color: AppTheme.royalGold),
+              label: const Text('إعادة تحميل المحادثات',
+                  style: TextStyle(color: AppTheme.royalGold)),
+            ),
+          );
+        }
         if (!snapshot.hasData) {
           return const RoyalShimmerList(itemCount: 8, itemHeight: 70);
         }
@@ -403,14 +413,7 @@ class _ChatsPageState extends State<ChatsPage>
         }
         if (_filter == 'groups') rooms = rooms.where((r) => r.isGroup).toList();
 
-        return ListView.builder(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          itemCount: rooms.length,
-          itemBuilder: (context, index) {
-            final room = rooms[index];
-            return _ChatTile(room: room, myUid: uid);
-          },
-        );
+        return _ChatRoomsList(rooms: rooms, myUid: uid);
       },
     );
   }
@@ -429,6 +432,8 @@ class _CreateGroupDialogState extends State<_CreateGroupDialog> {
   final FirestoreService _firestoreService = FirestoreService();
   final ImagePicker _picker = ImagePicker();
   Uint8List? _groupImageBytes;
+  XFile? _groupImageFile;
+  String? _createdRoomId;
   final Set<String> _selectedMemberIds = {};
   bool _isSaving = false;
 
@@ -446,7 +451,19 @@ class _CreateGroupDialogState extends State<_CreateGroupDialog> {
         source: ImageSource.gallery, imageQuality: 70);
     if (image == null) return;
     final bytes = await image.readAsBytes();
-    setState(() => _groupImageBytes = bytes);
+    setState(() {
+      _groupImageFile = image;
+      _groupImageBytes = bytes;
+    });
+  }
+
+  String _guessImageMimeType(XFile file) {
+    final name = file.name.toLowerCase();
+    if (name.endsWith('.png')) return 'image/png';
+    if (name.endsWith('.gif')) return 'image/gif';
+    if (name.endsWith('.webp')) return 'image/webp';
+    if (name.endsWith('.bmp')) return 'image/bmp';
+    return 'image/jpeg';
   }
 
   Future<void> _createGroup() async {
@@ -456,24 +473,29 @@ class _CreateGroupDialogState extends State<_CreateGroupDialog> {
 
     setState(() => _isSaving = true);
     try {
-      final roomId = await _firestoreService.createGroupChat(
+      final roomId = _createdRoomId ?? await _firestoreService.createGroupChat(
         name: name,
         description: _descController.text.trim(),
         memberIds: _selectedMemberIds.toList(),
       );
+      _createdRoomId = roomId;
 
-      // رفع صورة المجموعة بعد إنشاء الغرفة إن اختارها المستخدم
       String? imageUrl;
       if (_groupImageBytes != null) {
-        try {
-          final ref = FirebaseStorage.instance.ref().child(
-              'group_pics/$roomId/cover_${DateTime.now().millisecondsSinceEpoch}.jpg');
-          await ref.putData(_groupImageBytes!,
-              SettableMetadata(contentType: 'image/jpeg'));
-          imageUrl = await ref.getDownloadURL();
-          await _firestoreService
-              .updateGroupInfo(roomId, imageUrl: imageUrl);
-        } catch (_) {}
+        final parts = _groupImageFile?.name.split('.') ?? const <String>[];
+        final extension = parts.length > 1
+            ? parts.last.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')
+            : 'jpg';
+        final ref = FirebaseStorage.instance.ref().child(
+            'group_pics/$roomId/cover_${DateTime.now().millisecondsSinceEpoch}.${extension.isEmpty ? 'jpg' : extension}');
+        await ref.putData(
+          _groupImageBytes!,
+          SettableMetadata(contentType: _groupImageFile == null
+              ? 'image/jpeg'
+              : _guessImageMimeType(_groupImageFile!)),
+        );
+        imageUrl = await ref.getDownloadURL();
+        await _firestoreService.updateGroupInfo(roomId, imageUrl: imageUrl);
       }
 
       if (mounted) {
@@ -502,7 +524,12 @@ class _CreateGroupDialogState extends State<_CreateGroupDialog> {
       if (mounted) {
         setState(() => _isSaving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر إنشاء المجموعة')),
+          SnackBar(
+            content: Text(_createdRoomId != null
+                ? 'تم إنشاء المجموعة، لكن تعذر رفع الصورة. اضغط إنشاء للمحاولة مجدداً'
+                : 'تعذر إنشاء المجموعة أو رفع الصورة'),
+            backgroundColor: Colors.redAccent,
+          ),
         );
       }
     }
@@ -673,10 +700,135 @@ class _CreateGroupDialogState extends State<_CreateGroupDialog> {
   }
 }
 
+/// يحمّل بيانات دفعة واحدة لمجموعة معرفات عبر [loader]، ويعيد الجلب
+/// فقط عند تغيّر مجموعة المعرفات — بدل طلب شبكة منفصل لكل عنصر في القائمة.
+class _IdBatchLoader<T> extends StatefulWidget {
+  final List<String> ids;
+  final Future<Map<String, T>> Function(List<String> ids) loader;
+  final Widget Function(
+      BuildContext context, Map<String, T> data, bool loading) builder;
+
+  const _IdBatchLoader({
+    required this.ids,
+    required this.loader,
+    required this.builder,
+  });
+
+  @override
+  State<_IdBatchLoader<T>> createState() => _IdBatchLoaderState<T>();
+}
+
+class _IdBatchLoaderState<T> extends State<_IdBatchLoader<T>> {
+  Map<String, T> _data = const {};
+  bool _loading = false;
+  String _key = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(_IdBatchLoader<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _load();
+  }
+
+  void _load() {
+    final ids = widget.ids
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    final key = ids.join(',');
+    if (key == _key) return;
+    _key = key;
+    if (ids.isEmpty) {
+      setState(() {
+        _data = const {};
+        _loading = false;
+      });
+      return;
+    }
+    setState(() => _loading = true);
+    widget.loader(ids).then((data) {
+      if (!mounted || _key != key) return;
+      setState(() {
+        _data = data;
+        _loading = false;
+      });
+    }).catchError((_) {
+      if (!mounted || _key != key) return;
+      setState(() => _loading = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _data, _loading);
+}
+
+/// قائمة المحادثات مع جلب ملفات المشاركين دفعة واحدة.
+/// سابقاً كانت كل بطاقة تستدعي Cloud Function بمفردها، فتكلفة فتح
+/// الصفحة كانت=request واحد لكل محادثة — مع 20 محادثة يتأخر العرض ثواني.
+class _ChatRoomsList extends StatelessWidget {
+  final List<ChatRoomModel> rooms;
+  final String myUid;
+
+  const _ChatRoomsList({required this.rooms, required this.myUid});
+
+  List<String> _participantUids() {
+    final ids = <String>{};
+    for (final room in rooms) {
+      if (room.isGroup) continue;
+      for (final id in room.participants) {
+        if (id.isNotEmpty && id != myUid) ids.add(id);
+      }
+    }
+    return ids.toList();
+  }
+
+  String _otherUid(ChatRoomModel room) {
+    for (final id in room.participants) {
+      if (id != myUid) return id;
+    }
+    return '';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fs = FirestoreService();
+    return _IdBatchLoader<UserModel>(
+      ids: _participantUids(),
+      loader: fs.getPublicUserProfiles,
+      builder: (context, profiles, loading) {
+        return ListView.builder(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          itemCount: rooms.length,
+          itemBuilder: (context, index) {
+            final room = rooms[index];
+            if (room.isGroup) {
+              return _ChatTile(room: room, myUid: myUid);
+            }
+            final user = profiles[_otherUid(room)];
+            if (user == null && loading) {
+              return const SizedBox.shrink();
+            }
+            return _ChatTile(room: room, myUid: myUid, user: user);
+          },
+        );
+      },
+    );
+  }
+}
+
 class _ChatTile extends StatelessWidget {
   final ChatRoomModel room;
   final String myUid;
-  const _ChatTile({required this.room, required this.myUid});
+  final UserModel? user;
+  const _ChatTile({required this.room, required this.myUid, this.user});
 
   void _showDeleteConfirmation(
       BuildContext context, FirestoreService fs) async {
@@ -724,13 +876,9 @@ class _ChatTile extends StatelessWidget {
       return _buildGroupTile(context, fs);
     }
 
-    final otherUid =
-        room.participants.firstWhere((id) => id != myUid, orElse: () => '');
-    return StableStreamBuilder<UserModel>(
-      stream: fs.streamPublicUserData(otherUid),
-      builder: (context, snap) {
-        if (!snap.hasData) return const SizedBox.shrink();
-        final user = snap.data!;
+    final user = this.user;
+    if (user == null) return const SizedBox.shrink();
+    {
         int unread = room.unreadCounts[myUid] ?? 0;
 
         return Padding(
@@ -782,7 +930,7 @@ class _ChatTile extends StatelessWidget {
                               ? CachedNetworkImageProvider(user.profilePic)
                               : null),
                     ),
-                    if (user.isCurrentlyOnline)
+                    if (user.showOnlineStatus && user.isCurrentlyOnline)
                       Container(
                           width: 14,
                           height: 14,
@@ -810,8 +958,7 @@ class _ChatTile extends StatelessWidget {
             ),
           ),
         );
-      },
-    );
+    }
   }
 
   Widget _buildGroupTile(BuildContext context, FirestoreService fs) {
@@ -929,15 +1076,19 @@ class _FriendRequestsList extends StatelessWidget {
                   style: TextStyle(color: Colors.white24)));
         }
 
-        return ListView.builder(
-          itemCount: reqs.length,
-          itemBuilder: (context, i) {
-            final r = reqs[i];
-            return StableStreamBuilder<UserModel>(
-              stream: fs.streamPublicUserData(r['senderId']),
-              builder: (context, uSnap) {
-                if (!uSnap.hasData) return const SizedBox();
-                final sender = uSnap.data!;
+        final senderIds = reqs
+            .map((r) => r['senderId']?.toString() ?? '')
+            .toList();
+        return _IdBatchLoader<UserModel>(
+          ids: senderIds,
+          loader: fs.getPublicUserProfiles,
+          builder: (context, profiles, loading) {
+            return ListView.builder(
+              itemCount: reqs.length,
+              itemBuilder: (context, i) {
+                final r = reqs[i];
+                final sender = profiles[r['senderId']?.toString() ?? ''];
+                if (sender == null) return const SizedBox.shrink();
                 return Padding(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
@@ -1035,7 +1186,7 @@ class _FriendRequestsList extends StatelessWidget {
                 );
               },
             );
-          },
+          }
         );
       },
     );
@@ -1492,6 +1643,20 @@ class _FacebookFriendsTabState extends State<_FacebookFriendsTab> with SingleTic
                                     style: TextStyle(color: Colors.white24)));
                           }
 
+                          final appUids = filteredItems
+                              .map((item) =>
+                                  (item['appUser']
+                                          as Map<String, dynamic>?)?['uid']
+                                      ?.toString() ??
+                                  '')
+                              .where((id) => id.isNotEmpty)
+                              .toList();
+                          return _IdBatchLoader<Map<String, dynamic>>(
+                            ids: appUids,
+                            loader: (ids) => FirestoreService()
+                                .getFriendshipStatesBatch(
+                                    _currentUser!.uid, ids),
+                            builder: (context, states, statesLoading) {
                           return ListView.separated(
                             itemCount: filteredItems.length,
                             separatorBuilder: (_, __) => const Divider(
@@ -1547,16 +1712,11 @@ class _FacebookFriendsTabState extends State<_FacebookFriendsTab> with SingleTic
                                 Map<String, dynamic>.from(appUser),
                                 appUser['uid']?.toString() ?? '',
                               );
-                              return FutureBuilder<Map<String, dynamic>>(
-                                future: FirestoreService()
-                                    .getFriendshipState(_currentUser!.uid, friend.uid),
-                                builder: (context, stateSnapshot) {
-                                  final state =
-                                      stateSnapshot.data?['status'] ?? 'none';
-                                  final requestId = stateSnapshot
-                                      .data?['requestId']
-                                      ?.toString();
-                                  return ListTile(
+                              final stateData = states[friend.uid];
+                              final state = stateData?['status'] ?? 'none';
+                              final requestId =
+                                  stateData?['requestId']?.toString();
+                              return ListTile(
                                     leading: RoyalFrameWidget(
                                       frameUrl: friend.currentFrame,
                                       size: 44,
@@ -1685,46 +1845,46 @@ class _FacebookFriendsTabState extends State<_FacebookFriendsTab> with SingleTic
                                                         content: Text('معرف الطلب غير صالح'),
                                                         backgroundColor: Colors.red),
                                                       );
-                                                    }
-                                                    return;
                                                   }
-
-                                                  await FirestoreService()
-                                                      .acceptFriendRequest(
-                                                    requestId,
-                                                    friend.uid,
-                                                    _currentUser!.uid,
-                                                  );
-                                                  
-                                                  if (context.mounted) {
-                                                    ScaffoldMessenger.of(context)
-                                                        .showSnackBar(
-                                                      SnackBar(
-                                                        content: Text(
-                                                            'تمت إضافة ${friend.name} إلى قائمة الأصدقاء ✅'),
-                                                        backgroundColor: Colors.green),
-                                                  );
-                                                  }
-                                                } catch (e) {
-                                                  debugPrint('Error accepting friend request: $e');
-                                                  if (context.mounted) {
-                                                    ScaffoldMessenger.of(context)
-                                                        .showSnackBar(
-                                                      SnackBar(
-                                                        content: Text('حدث خطأ أثناء قبول طلب الصداقة: $e'),
-                                                        backgroundColor: Colors.red),
-                                                    );
-                                                  }
+                                                  return;
                                                 }
-                                              },
-                                              icon: const Icon(
+
+                                                await FirestoreService()
+                                                    .acceptFriendRequest(
+                                                  requestId,
+                                                  friend.uid,
+                                                  _currentUser!.uid,
+                                                );
+                                                
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                          'تمت إضافة ${friend.name} إلى قائمة الأصدقاء ✅'),
+                                                      backgroundColor: Colors.green),
+                                                  );
+                                                }
+                                              } catch (e) {
+                                                debugPrint('Error accepting friend request: $e');
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    SnackBar(
+                                                      content: Text('حدث خطأ أثناء قبول طلب الصداقة: $e'),
+                                                      backgroundColor: Colors.red),
+                                                  );
+                                                }
+                                              }
+                                            },
+                                            icon: const Icon(
                                                   Icons.check_circle,
                                                   color: Colors.greenAccent),
-                                              label: const Text('قبول',
+                                            label: const Text('قبول',
                                                   style: TextStyle(
                                                       color:
                                                           Colors.greenAccent)),
-                                            )
+                                          )
                                         else
                                           TextButton.icon(
                                             onPressed: () async {
@@ -1767,12 +1927,12 @@ class _FacebookFriendsTabState extends State<_FacebookFriendsTab> with SingleTic
                                       ],
                                     ),
                                   );
-                                },
-                              );
                             },
                           );
-                        },
-                      ),
+                        }
+                      );
+                    }
+                    ),
                 ),
             ],
           ],
@@ -1899,7 +2059,7 @@ class _UserListStream extends StatelessWidget {
                     radius: 28,
                     backgroundColor: Colors.white10,
                     backgroundImage: user.profilePic.isNotEmpty
-                        ? NetworkImage(user.profilePic)
+                        ? CachedNetworkImageProvider(user.profilePic)
                         : null,
                     child: user.profilePic.isEmpty
                         ? const Icon(Icons.person, color: Colors.white38)

@@ -1,5 +1,6 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import '../../../services/user_settings_service.dart';
 
 class RoyalXoSoundService {
   static final RoyalXoSoundService _instance = RoyalXoSoundService._internal();
@@ -44,7 +45,11 @@ class RoyalXoSoundService {
   }
 
   Future<void> _playEffect(String assetPath) async {
-    if (_isMuted || _isDisposed) return;
+    if (_isMuted ||
+        _isDisposed ||
+        !UserSettingsService.soundEffectsEnabled) {
+      return;
+    }
     try {
       final player = AudioPlayer();
       await player.setReleaseMode(ReleaseMode.release);
@@ -70,11 +75,11 @@ class RoyalXoSoundService {
   }
 
   Future<void> playGems() async {
-    await _playEffect('sounds/points.mp3');
+    await _playEffect('sounds/gems.mp3');
   }
 
   Future<void> playCoins() async {
-    await _playEffect('sounds/stars.mp3');
+    await _playEffect('sounds/coins.mp3');
   }
 
   Future<void> playX() async {
@@ -108,7 +113,6 @@ class RoyalXoSoundService {
     }
   }
 
-  @override
   void dispose() {
     _isDisposed = true;
     _isBackgroundPlaying = false;

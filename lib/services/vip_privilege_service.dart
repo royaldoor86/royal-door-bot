@@ -174,8 +174,8 @@ class VIPPrivilegeService {
   }
 
   /// هدية VIP اليومية الحقيقية: مرة واحدة يومياً — نقاط + نجوم
-  static const int _dailyGiftPoints = 100; // للعرض فقط — القيمة الفعلية في السيرفر
-  static const int _dailyGiftStars = 100;
+  static const int dailyGiftPoints = 100; // للعرض فقط — القيمة الفعلية في السيرفر
+  static const int dailyGiftStars = 100;
 
   static Future<bool> sendVIPDailyGifts(String userId) async {
     try {

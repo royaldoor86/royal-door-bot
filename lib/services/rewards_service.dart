@@ -25,15 +25,6 @@ class RewardsService {
 
   String? get currentUserUid => _auth.currentUser?.uid;
 
-  String _formatNumber(num number) {
-    if (number >= 1000000) {
-      return '${(number / 1000000).toStringAsFixed(1)}M';
-    } else if (number >= 1000) {
-      return '${(number / 1000).toStringAsFixed(1)}K';
-    }
-    return number.toStringAsFixed(0);
-  }
-
   /// جلب إعدادات المكافآت من Firestore
   Future<Map<String, dynamic>> getRewardsSettings() async {
     try {
@@ -277,10 +268,12 @@ class RewardsService {
     if (userId == null) throw RewardsException('يجب تسجيل الدخول أولاً');
 
     await _checkMaintenance();
+    await _checkRateLimit(userId, 'purchase');
+    await _checkSuspiciousActivity(userId, 'purchase');
 
     final now = DateTime.now();
 
-    return await _firestore.runTransaction((transaction) async {
+    final activeReward = await _firestore.runTransaction((transaction) async {
       // 1. التحقق من الرصيد والخصم
       final userRef = _firestore.collection('users').doc(userId);
       final userDoc = await transaction.get(userRef);
@@ -335,6 +328,15 @@ class RewardsService {
 
       return activeReward.copyWith(id: newDocRef.id);
     });
+
+    await _logSecurityEvent(userId, 'package_purchase', {
+      'packageName': packageName,
+      'cost': rewardAmount,
+      'currency': paymentMethod,
+      'rewardId': activeReward.id,
+    });
+
+    return activeReward;
   }
 
   int _calculatePackageGift(double rewardAmount, String paymentMethod) {
@@ -375,6 +377,10 @@ class RewardsService {
   /// تفعيل المكافأة اليومية بعد مرور 24 ساعة
   Future<void> activateDailyReward(String rewardId) async {
     await _checkMaintenance();
+    final userId = _auth.currentUser?.uid;
+    if (userId != null) {
+      await _checkRateLimit(userId, 'daily_reward');
+    }
     final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
         .httpsCallable('activateLoyaltyGift');
     await callable.call({'rewardId': rewardId});

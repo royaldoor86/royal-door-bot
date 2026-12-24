@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:flutter/foundation.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import '../../../widgets/point_apple_icon.dart';
 import '../../../widgets/purchase_feedback.dart';
@@ -220,6 +219,13 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
                   : () async {
                       setDialogState(() => isSaving = true);
                       String pass = controller.text.trim();
+                      // لا يوجد قفل أصلاً ولا كلمة مرور للحفظ — لا شيء نفعله
+                      if (pass.isEmpty && _roomPassword == null) {
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext);
+                        }
+                        return;
+                      }
                       final bool willPurchase =
                           pass.isNotEmpty && !_isLockPurchased;
                       try {
@@ -517,7 +523,9 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
           RoomSettingsSheet(
               roomId: widget.roomId,
               hasPower: widget.hasPower,
-              onFixAudio: widget.onFixAudio),
+              moderatorPermissions: widget.moderatorPermissions,
+              onFixAudio: widget.onFixAudio,
+              onNoiseReductionChanged: widget.onNoiseReductionChanged),
     );
   }
 
@@ -777,9 +785,10 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
                           Navigator.pop(context);
                           _showBattleLeaderboard();
                         }),
-                        _buildGridItem(
-                            Icons.notifications, 'إشعارات', Colors.teal,
-                            onTap: () {
+                        if (widget.hasPower)
+                          _buildGridItem(
+                              Icons.notifications, 'إشعارات', Colors.teal,
+                              onTap: () {
                           Navigator.pop(context);
                           _showCustomNotifications();
                         }),

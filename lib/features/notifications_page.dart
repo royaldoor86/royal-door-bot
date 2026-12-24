@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import '../app_theme.dart';
 import '../services/firestore_service.dart';
+import '../services/room_navigation_service.dart';
 import '../services/content_visibility_service.dart';
 import 'diaries/reels_feed_page.dart';
 import 'diaries/single_post_page.dart';
@@ -737,15 +737,19 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 
   Future<void> _navigateToRoom(String roomId) async {
-    // يمكن إضافة التنقل إلى الغرف الصوتية هنا
-    // حالياً سنعرض رسالة أن هذه الميزة قيد التطوير
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('سيتم إضافة التنقل إلى الغرف الصوتية قريباً'),
-          backgroundColor: AppTheme.royalGold,
-        ),
-      );
+    try {
+      final roomDoc =
+          await _db.collection('rooms').doc(roomId).get();
+      if (!mounted || !roomDoc.exists) return;
+      final roomData = {...?roomDoc.data(), 'id': roomDoc.id};
+      await RoomNavigationService.joinRoom(context, roomData);
+    } catch (e) {
+      debugPrint('Error navigating to room: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر فتح الغرفة')),
+        );
+      }
     }
   }
 

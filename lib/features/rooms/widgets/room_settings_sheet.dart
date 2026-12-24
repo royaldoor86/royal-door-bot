@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../widgets/purchase_feedback.dart';
 import 'mic_modes_sheet.dart';
 import 'room_theme_shop_sheet.dart';
 import '../../../services/firestore_service.dart';
@@ -11,13 +13,17 @@ import 'package:royaldoor/widgets/stable_stream_builder.dart';
 class RoomSettingsSheet extends StatefulWidget {
   final String roomId;
   final bool hasPower;
+  final Map<String, dynamic>? moderatorPermissions;
   final VoidCallback? onFixAudio;
+  final Function(bool)? onNoiseReductionChanged;
 
   const RoomSettingsSheet({
     super.key,
     required this.roomId,
     required this.hasPower,
+    this.moderatorPermissions,
     this.onFixAudio,
+    this.onNoiseReductionChanged,
   });
 
   @override
@@ -37,8 +43,28 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
   bool _isLockPurchased = false;
   bool _canLockRoom = false;
   bool _isOwnerOrAdmin = false;
+  String? _roomOwnerId;
+  List<String> _adminIds = [];
   String _micMode = 'normal';
   String _roomName = '';
+
+  /// نفس منطق صلاحيات قائمة "المزيد": المالك/الأدمن كل الصلاحيات،
+  /// والمشرفون يحتاجون الصلاحية المحددة في moderatorPermissions
+  bool _can(String key) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (_isOwnerOrAdmin ||
+        uid == _roomOwnerId ||
+        (uid != null && _adminIds.contains(uid))) {
+      return true;
+    }
+    if (!widget.hasPower) return false;
+    return widget.moderatorPermissions?[key] ?? false;
+  }
+
+  void _showNoPerm() {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('عذراً، لا تملك صلاحية الوصول لهذا الخيار 👑')));
+  }
 
   @override
   void initState() {
@@ -55,6 +81,7 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
       final data = doc.data()!;
       final currentUser = FirebaseAuth.instance.currentUser?.uid;
       final ownerId = data['ownerId'];
+      _roomOwnerId = ownerId?.toString();
 
       // إعداد الضوضاء شخصي — يُخزَّن في ملف المستخدم
       bool noiseReduction = true;
@@ -88,6 +115,7 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
           final perms = data['moderatorPermissions'] as Map<String, dynamic>?;
           _canLockRoom = perms?['canLockRoom'] ?? false;
         }
+        _adminIds = List<String>.from(data['admins'] ?? []);
       });
     }
   }
@@ -147,6 +175,11 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
           _buildToggleItem(Icons.waves, "تقليل الضوضاء", _noiseReduction,
               (v) async {
             setState(() => _noiseReduction = v);
+            if (widget.onNoiseReductionChanged != null) {
+              // الكولباك يطبّق التغيير على محرك الصوت ويحفظه في ملف المستخدم
+              widget.onNoiseReductionChanged!(v);
+              return;
+            }
             final uid = FirebaseAuth.instance.currentUser?.uid;
             if (uid != null) {
               await FirebaseFirestore.instance
@@ -226,7 +259,13 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
       mainAxisSpacing: 25,
       children: [
         _buildGridItem(Icons.mic, "نمط المايكات", Colors.amber,
-            onTap: () => _showMicModes(context)),
+            onTap: () {
+          if (!_can('canManageMic')) {
+            _showNoPerm();
+            return;
+          }
+          _showMicModes(context);
+        }),
         _buildGridItem(
             Icons.lock,
             _roomPassword != null ? "الغرفة مقفلة" : "قفل الغرفة",
@@ -234,28 +273,76 @@ class _RoomSettingsSheetState extends State<RoomSettingsSheet> {
             onTap: _showLockRoomUI),
         _buildGridItem(Icons.mic_off, "إذن المايك",
             _adminOnlyMic ? Colors.red : Colors.green,
-            onTap: _showMicPermissionUI),
+            onTap: () {
+          if (!_can('canManageMic')) {
+            _showNoPerm();
+            return;
+          }
+          _showMicPermissionUI();
+        }),
         _buildGridItem(Icons.hourglass_empty, "قائمة الانتظار",
             _requireMicApproval ? Colors.amber : Colors.blueGrey,
-            onTap: _showMicApprovalUI),
+            onTap: () {
+          if (!_can('canManageMic')) {
+            _showNoPerm();
+            return;
+          }
+          _showMicApprovalUI();
+        }),
         _buildGridItem(Icons.chat_bubble_outline, "قيود المراسلة",
             _muteChat || _mutePublic ? Colors.red : Colors.blue,
-            onTap: _showMessagingRestrictionsUI),
+            onTap: () {
+          if (!_can('canMute')) {
+            _showNoPerm();
+            return;
+          }
+          _showMessagingRestrictionsUI();
+        }),
         if (_isOwnerOrAdmin)
           _buildGridItem(
               Icons.admin_panel_settings, "صلاحيات المشرف", Colors.purple,
               onTap: _showModeratorPermissionsUI),
         _buildGridItem(Icons.stars_rounded, "نقاط الدخول", Colors.yellow,
-            onTap: _setEntryPointsUI),
+            onTap: () {
+          if (!_can('canManageActivities')) {
+            _showNoPerm();
+            return;
+          }
+          _setEntryPointsUI();
+        }),
         _buildGridItem(
             Icons.person_remove_outlined, "تصفية الأعضاء", Colors.orange,
-            onTap: _removeInactiveMembers),
+            onTap: () {
+          if (!_can('canKick')) {
+            _showNoPerm();
+            return;
+          }
+          _removeInactiveMembers();
+        }),
         _buildGridItem(Icons.block, "قائمة الحظر", Colors.redAccent,
-            onTap: _showBanListUI),
+            onTap: () {
+          if (!_can('canBan')) {
+            _showNoPerm();
+            return;
+          }
+          _showBanListUI();
+        }),
         _buildGridItem(Icons.group_remove, "إزالة الأعضاء", Colors.red,
-            onTap: _showRemoveMembersUI),
+            onTap: () {
+          if (!_can('canKick')) {
+            _showNoPerm();
+            return;
+          }
+          _showRemoveMembersUI();
+        }),
         _buildGridItem(Icons.history, "سجل العقوبات", Colors.blueGrey,
-            onTap: _showPenaltyLogsUI),
+            onTap: () {
+          if (!_can('canPenalty')) {
+            _showNoPerm();
+            return;
+          }
+          _showPenaltyLogsUI();
+        }),
         _buildGridItem(Icons.palette, "موضوع", Colors.orange,
             onTap: () => RoomThemeShopSheet.show(context, widget.roomId)),
       ],
@@ -347,8 +434,7 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
       return;
     }
     if (!_isLockPurchased) {
-      _showPlaceholderDialog("ميزة القفل",
-          "يجب على المالك شراء ميزة القفل الملكي أولاً من قائمة المزيد.");
+      _showLockPurchaseDialog();
       return;
     }
     showDialog(
@@ -361,9 +447,110 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
     );
   }
 
+  /// شراء ميزة قفل الغرفة (25000 نقطة — تُخصم مرة واحدة) ثم فتح حوار القفل
+  void _showLockPurchaseDialog() {
+    final controller = TextEditingController();
+    var isSaving = false;
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF1A242F),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20)),
+          title: const Text('تفعيل قفل الغرفة الملكي 🔒',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                  'القفل ميزة مدفوعة تُفعَّل لمرة واحدة فقط لكل غرفة.\n'
+                  'أدخل رمز القفل (حتى 20 حرفاً) لتفعيل الميزة وخصم 25000 نقطة.',
+                  style: TextStyle(color: Colors.white70, fontSize: 13)),
+              const SizedBox(height: 15),
+              TextField(
+                controller: controller,
+                style: const TextStyle(color: Colors.amber),
+                decoration: InputDecoration(
+                  hintText: 'رمز القفل',
+                  hintStyle: const TextStyle(color: Colors.white24),
+                  enabledBorder: OutlineInputBorder(
+                      borderSide: const BorderSide(color: Colors.amber),
+                      borderRadius: BorderRadius.circular(15)),
+                  focusedBorder: OutlineInputBorder(
+                      borderSide:
+                          const BorderSide(color: Colors.amber, width: 2),
+                      borderRadius: BorderRadius.circular(15)),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء',
+                    style: TextStyle(color: Colors.white54))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.amber),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      final pass = controller.text.trim();
+                      if (pass.isEmpty) {
+                        ScaffoldMessenger.of(dialogContext)
+                            .showSnackBar(const SnackBar(
+                                content:
+                                    Text('أدخل رمز القفل أولاً 🔢')));
+                        return;
+                      }
+                      setDialogState(() => isSaving = true);
+                      try {
+                        await FirebaseFunctions.instance
+                            .httpsCallable('purchaseRoomLock')
+                            .call({
+                          'roomId': widget.roomId,
+                          'password': pass,
+                        });
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext);
+                          setState(() {
+                            _isLockPurchased = true;
+                            _roomPassword = pass;
+                          });
+                          _showLockRoomUI();
+                        }
+                      } catch (e) {
+                        setDialogState(() => isSaving = false);
+                        if (dialogContext.mounted) {
+                          showPurchaseError(dialogContext, e,
+                              fallback: 'فشل تفعيل القفل',
+                              currency: 'points');
+                        }
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.black))
+                  : const Text('تفعيل وخصم 25000 نقطة',
+                      style: TextStyle(
+                          color: Colors.black, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showMicModes(BuildContext context) {
     showModalBottomSheet(
         context: context,
+        isScrollControlled: true,
         backgroundColor: Colors.transparent,
         builder: (context) =>
             MicModesSheet(roomId: widget.roomId, currentMode: _micMode));
@@ -516,23 +703,6 @@ https://play.google.com/store/apps/details?id=com.royaldoor.live
         builder: (context) => _PenaltyLogsScreen(roomId: widget.roomId));
   }
 
-  void _showPlaceholderDialog(String title, String content) {
-    showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-                backgroundColor: const Color(0xFF1A242F),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(15)),
-                title: Text(title, style: const TextStyle(color: Colors.white)),
-                content: Text(content,
-                    style: const TextStyle(color: Colors.white70)),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('إغلاق',
-                          style: TextStyle(color: Colors.amber)))
-                ]));
-  }
 }
 
 class _LockRoomDialog extends StatefulWidget {
@@ -919,10 +1089,7 @@ class _BanListScreenState extends State<_BanListScreen> {
                             color: Colors.white,
                             fontSize: 18,
                             fontWeight: FontWeight.bold)),
-                    IconButton(
-                        icon:
-                            const Icon(Icons.help_outline, color: Colors.white),
-                        onPressed: () {})
+                    const SizedBox(width: 48)
                   ])),
           Padding(
               padding: const EdgeInsets.all(15),

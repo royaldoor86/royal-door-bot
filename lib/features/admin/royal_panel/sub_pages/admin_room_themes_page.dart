@@ -510,6 +510,8 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
                         ),
                         IconButton(
                           visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(),
+                          padding: EdgeInsets.zero,
                           icon: const Icon(Icons.edit,
                               color: Colors.blue, size: 16),
                           onPressed: () =>
@@ -517,6 +519,8 @@ class _AdminRoomThemesPageState extends State<AdminRoomThemesPage> {
                         ),
                         IconButton(
                           visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(),
+                          padding: EdgeInsets.zero,
                           icon: const Icon(Icons.delete,
                               color: Colors.red, size: 16),
                           onPressed: () =>

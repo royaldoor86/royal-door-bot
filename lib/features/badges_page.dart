@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../services/firestore_service.dart';
 import '../services/badge_service.dart';
 import '../models/user_model.dart';
@@ -165,11 +164,11 @@ class _BadgesPageState extends State<BadgesPage>
               Text(name, style: const TextStyle(color: Colors.amber, fontSize: 22, fontWeight: FontWeight.bold)),
               const SizedBox(height: 10),
               if (isOwned)
-                Text('أنت تمتلك هذه الشارة الملكية ✅', style: const TextStyle(color: Colors.white70, fontSize: 14))
+                const Text('أنت تمتلك هذه الشارة الملكية ✅', style: TextStyle(color: Colors.white70, fontSize: 14))
               else if (price != null && price > 0)
                 Text('متاحة مقابل $price نجوم ⭐', style: const TextStyle(color: Colors.white70, fontSize: 14))
               else
-                Text('هذه الشارة مقفلة حالياً 🔒', style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                const Text('هذه الشارة مقفلة حالياً 🔒', style: TextStyle(color: Colors.white70, fontSize: 14)),
               const SizedBox(height: 25),
               if (isOwned)
                 ElevatedButton(

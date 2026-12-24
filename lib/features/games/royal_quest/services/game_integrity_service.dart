@@ -27,9 +27,9 @@ class GameIntegrityService {
 
     // التحقق من أن كل سؤال له الحقول المطلوبة
     for (var q in questions) {
-      if (!(q is Map<String, dynamic>)) return false;
+      if (q is! Map<String, dynamic>) return false;
       
-      final question = q as Map<String, dynamic>;
+      final question = q;
       if (!question.containsKey('id')) return false;
       if (!question.containsKey('question')) return false;
       if (!question.containsKey('answers')) return false;

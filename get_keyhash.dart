@@ -1,7 +1,6 @@
 // Add this to your main.dart temporarily to get the Facebook Key Hash
 // Run the app and check the console output
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 void getFacebookKeyHash() async {

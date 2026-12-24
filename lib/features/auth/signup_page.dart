@@ -194,12 +194,21 @@ class _SignupPageState extends State<SignupPage> {
         Navigator.pushReplacementNamed(context, '/home');
       }
     } on FirebaseAuthException catch (e) {
+      debugPrint('❌ Signup error: ${e.code} - ${e.message}');
       if (mounted) {
         String errorMsg = "فشل إنشاء الحساب";
         if (e.code == 'email-already-in-use') {
           errorMsg = "البريد الإلكتروني مستخدم بالفعل";
         } else if (e.code == 'weak-password') {
           errorMsg = "كلمة المرور ضعيفة جداً";
+        } else if (e.code == 'invalid-email') {
+          errorMsg = "البريد الإلكتروني غير صحيح";
+        } else if (e.code == 'operation-not-allowed') {
+          errorMsg = "إنشاء حساب بالبريد غير مفعل حالياً";
+        } else if (e.code == 'too-many-requests') {
+          errorMsg = "محاولات كثيرة. يرجى المحاولة لاحقاً";
+        } else if (e.code == 'network-request-failed') {
+          errorMsg = "فشل الاتصال بالخادم. تحقق من الإنترنت";
         }
         _showSnack(errorMsg);
       }

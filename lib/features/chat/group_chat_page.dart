@@ -15,6 +15,7 @@ import 'package:video_player/video_player.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart' as emoji;
 import '../../services/firestore_service.dart';
+import '../../services/user_settings_service.dart';
 import '../../services/storage_service.dart';
 import '../../services/blocked_users_service.dart';
 import '../../models/chat_model.dart';
@@ -30,6 +31,8 @@ import '../rooms/widgets/gift_animation_widget.dart';
 import '../../widgets/social_autocomplete_field.dart';
 import 'widgets/chat_studio_sheet.dart';
 import 'widgets/group_gift_sheet.dart';
+import '../diaries/single_post_page.dart';
+import '../diaries/reels_feed_page.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 
@@ -235,7 +238,7 @@ class _GroupChatPageState extends State<GroupChatPage>
       debugPrint('[GroupChatPage] Voice message sent successfully');
 
       try {
-        _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+        if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
       } catch (e) {
         debugPrint('Error playing sound: $e');
       }
@@ -297,7 +300,7 @@ class _GroupChatPageState extends State<GroupChatPage>
       await _firestoreService.refundChatMediaPoints(_currentUserId, 10);
       rethrow;
     }
-    _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+    if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
   }
 
   Future<void> _pickAndSendVideo() async {
@@ -325,7 +328,7 @@ class _GroupChatPageState extends State<GroupChatPage>
       await _firestoreService.refundChatMediaPoints(_currentUserId, 20);
       rethrow;
     }
-    _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+    if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
   }
 
   Future<void> _pickAndSendFile() async {
@@ -374,7 +377,7 @@ class _GroupChatPageState extends State<GroupChatPage>
         replyToText: _replyingTo?.text,
       );
       await _firestoreService.sendMessage(_currentRoom.id, message);
-      _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+      if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
       setState(() => _replyingTo = null);
     } catch (e) {
       debugPrint('Error sending file: $e');
@@ -423,7 +426,7 @@ class _GroupChatPageState extends State<GroupChatPage>
         replyToText: _replyingTo?.text,
       );
       await _firestoreService.sendMessage(_currentRoom.id, message);
-      _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+      if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
       setState(() => _replyingTo = null);
     } catch (e) {
       debugPrint('Error sending location: $e');
@@ -445,7 +448,7 @@ class _GroupChatPageState extends State<GroupChatPage>
           _currentRoom.id, editing.id, text);
       _messageController.clear();
       setState(() => _editingMessage = null);
-      _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+      if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
       return;
     }
 
@@ -459,7 +462,7 @@ class _GroupChatPageState extends State<GroupChatPage>
       replyToText: _replyingTo?.text,
     );
     await _firestoreService.sendMessage(_currentRoom.id, message);
-    _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+    if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
     _messageController.clear();
     _typingTimer?.cancel();
     _firestoreService.setTypingStatus(_currentRoom.id, _currentUserId, false);
@@ -633,7 +636,7 @@ class _GroupChatPageState extends State<GroupChatPage>
           // fallback: إرسال الرسالة فقط إن فشل التحديث الإضافي
           await _firestoreService.sendMessage(_currentRoom.id, message);
         }
-        _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+        if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
         setState(() => _replyingTo = null);
         _showGiftAnimationForMessage(message, isSender: true);
       },
@@ -1228,6 +1231,13 @@ class _GroupChatPageState extends State<GroupChatPage>
                       myChatBubble = data?['chatBubble'];
                     }
 
+                    if (message.text.startsWith('POST_CARD|')) {
+                      return _buildPostCardWidget(message, isMe);
+                    }
+                    if (message.text.startsWith('REEL_CARD|')) {
+                      return _buildReelCardWidget(message, isMe);
+                    }
+
                     return ChatMessageBubble(
                       message: message,
                       isMe: isMe,
@@ -1289,6 +1299,52 @@ class _GroupChatPageState extends State<GroupChatPage>
     );
   }
 
+  Widget _buildPostCardWidget(MessageModel message, bool isMe) {
+    final parts = message.text.split('|');
+    if (parts.length < 5) return const SizedBox.shrink();
+    return PostCardMessage(
+      isMe: isMe,
+      isSelected: false,
+      postId: parts[1],
+      author: parts[2],
+      content: parts[3],
+      imageUrl: parts[4],
+      onLongPress: () => _showMessageOptions(message),
+      onTap: () {
+        if (parts[1].isNotEmpty) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => SinglePostPage(postId: parts[1]),
+            ),
+          );
+        }
+      },
+    );
+  }
+
+  Widget _buildReelCardWidget(MessageModel message, bool isMe) {
+    final parts = message.text.split('|');
+    if (parts.length < 5) return const SizedBox.shrink();
+    return ReelCardMessage(
+      isMe: isMe,
+      isSelected: false,
+      reelId: parts[1],
+      author: parts[2],
+      caption: parts[3],
+      thumbnailUrl: parts[4],
+      onLongPress: () => _showMessageOptions(message),
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const ReelsFeedPage(initialIndex: 0),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildMessageInput() {
     return ListenableBuilder(
       listenable: _recordingService,
@@ -1312,19 +1368,12 @@ class _GroupChatPageState extends State<GroupChatPage>
               onSend: () async {
                 try {
                   final duration = _recordingService.recordingDuration;
-                  debugPrint(
-                      '[GroupChatPage] Sending recording from bar, duration: $duration');
                   final url = await _recordingService
                       .stopAndUploadRecording(_currentRoom.id);
-                  debugPrint('[GroupChatPage] Recording uploaded: $url');
                   if (mounted) {
                     await _sendVoiceMessage(url, duration);
-                    debugPrint(
-                        '[GroupChatPage] Voice message saved to Firestore');
                   }
                 } catch (e) {
-                  debugPrint(
-                      '[GroupChatPage] Error in voice recording bar: $e');
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
@@ -1345,7 +1394,7 @@ class _GroupChatPageState extends State<GroupChatPage>
           );
         }
 
-        bool hasText = _messageController.text.trim().isNotEmpty;
+        final hasText = _messageController.text.trim().isNotEmpty;
 
         return Column(
           children: [
@@ -1375,21 +1424,26 @@ class _GroupChatPageState extends State<GroupChatPage>
                 filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                 child: Container(
                   padding: EdgeInsets.only(
-                      bottom: MediaQuery.of(context).padding.bottom + 10,
-                      left: 12,
-                      right: 12,
-                      top: 10),
+                    bottom: MediaQuery.of(context).padding.bottom + 10,
+                    left: 12,
+                    right: 12,
+                    top: 10,
+                  ),
                   decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.3),
-                      border: Border(
-                          top: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.05)))),
+                    color: Colors.black.withValues(alpha: 0.3),
+                    border: Border(
+                      top: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.05),
+                      ),
+                    ),
+                  ),
                   child: Row(
                     children: [
                       IconButton(
-                          icon: const Icon(Icons.add_circle_outline_rounded,
-                              color: AppTheme.royalGold),
-                          onPressed: _showAttachmentMenu),
+                        icon: const Icon(Icons.add_circle_outline_rounded,
+                            color: AppTheme.royalGold),
+                        onPressed: _showAttachmentMenu,
+                      ),
                       Expanded(
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -1400,51 +1454,56 @@ class _GroupChatPageState extends State<GroupChatPage>
                           child: SocialAutocompleteField(
                             controller: _messageController,
                             onChanged: _onTextChanged,
-                            style:
-                                const TextStyle(color: Colors.white, fontSize: 15),
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 15),
                             decoration: const InputDecoration(
-                                hintText: 'اكتب رسالة...',
-                                hintStyle:
-                                    TextStyle(color: Colors.white24, fontSize: 15),
-                                border: InputBorder.none,
-                                contentPadding: EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 10)),
+                              hintText: 'اكتب رسالة...',
+                              hintStyle: TextStyle(
+                                  color: Colors.white24, fontSize: 15),
+                              border: InputBorder.none,
+                              contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 10),
+                            ),
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       IconButton(
-                          icon: Icon(
-                              _showEmojiPicker
-                                  ? Icons.keyboard_rounded
-                                  : Icons.emoji_emotions_outlined,
-                              color: Colors.white70),
-                          onPressed: () {
-                            setState(() {
-                              _showEmojiPicker = !_showEmojiPicker;
-                            });
-                          }),
-                      !hasText
-                          ? VoiceRecordingButton(
-                              recordingService: _recordingService,
-                              roomId: _currentRoom.id,
-                              onRecordingStart: () {
-                                setState(() {});
-                              },
-                              onRecordingSent: _sendVoiceMessage,
-                              onRecordingCancelled: () {
-                                setState(() {});
-                              },
-                              onError: (errorMessage) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(errorMessage)),
-                                );
-                              },
-                            )
-                          : IconButton(
-                              icon: const Icon(Icons.send_rounded,
-                                  color: AppTheme.royalGold),
-                              onPressed: _sendMessage),
+                        icon: Icon(
+                          _showEmojiPicker
+                              ? Icons.keyboard_rounded
+                              : Icons.emoji_emotions_outlined,
+                          color: Colors.white70,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _showEmojiPicker = !_showEmojiPicker;
+                          });
+                        },
+                      ),
+                      if (!hasText)
+                        VoiceRecordingButton(
+                          recordingService: _recordingService,
+                          roomId: _currentRoom.id,
+                          onRecordingStart: () {
+                            setState(() {});
+                          },
+                          onRecordingSent: _sendVoiceMessage,
+                          onRecordingCancelled: () {
+                            setState(() {});
+                          },
+                          onError: (errorMessage) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(errorMessage)),
+                            );
+                          },
+                        )
+                      else
+                        IconButton(
+                          icon: const Icon(Icons.send_rounded,
+                              color: AppTheme.royalGold),
+                          onPressed: _sendMessage,
+                        ),
                     ],
                   ),
                 ),
@@ -2072,10 +2131,14 @@ class _GroupInfoSheetState extends State<_GroupInfoSheet> {
 
     try {
       final bytes = await image.readAsBytes();
+      final mimeType = guessUploadMimeType(image.name);
+      final parts = image.name.split('.');
+      final extension = parts.length > 1
+          ? parts.last.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')
+          : 'jpg';
       final ref = FirebaseStorage.instance.ref().child(
-          'group_pics/${widget.roomId}/cover_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await ref.putData(bytes,
-          SettableMetadata(contentType: 'image/jpeg'));
+          'group_pics/${widget.roomId}/cover_${DateTime.now().millisecondsSinceEpoch}.${extension.isEmpty ? 'jpg' : extension}');
+      await ref.putData(bytes, SettableMetadata(contentType: mimeType));
       final url = await ref.getDownloadURL();
       await widget.firestoreService
           .updateGroupInfo(widget.roomId, imageUrl: url);
@@ -2083,10 +2146,10 @@ class _GroupInfoSheetState extends State<_GroupInfoSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('تم تحديث صورة المجموعة بنجاح ✅')));
       }
-    } catch (e) {
+    } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('فشل تحديث الصورة ❌'),
+            content: Text('فشل تحديث الصورة — تحقق من اتصالك أو صلاحيات الرفع'),
             backgroundColor: Colors.redAccent));
       }
     }
@@ -2150,7 +2213,7 @@ class _GroupInfoSheetState extends State<_GroupInfoSheet> {
                   });
                 },
               ),
-            const SizedBox(height: 10),
+            const SizedBox(height:                 10),
           ],
         ),
       ),
@@ -2164,10 +2227,14 @@ class _GroupInfoSheetState extends State<_GroupInfoSheet> {
     if (image == null) return;
     try {
       final bytes = await image.readAsBytes();
+      final mimeType = guessUploadMimeType(image.name);
+      final parts = image.name.split('.');
+      final extension = parts.length > 1
+          ? parts.last.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')
+          : 'jpg';
       final ref = FirebaseStorage.instance.ref().child(
-          'group_wallpapers/${widget.roomId}/custom_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await ref.putData(bytes,
-          SettableMetadata(contentType: 'image/jpeg'));
+          'group_wallpapers/${widget.roomId}/custom_${DateTime.now().millisecondsSinceEpoch}.${extension.isEmpty ? 'jpg' : extension}');
+      await ref.putData(bytes, SettableMetadata(contentType: mimeType));
       final url = await ref.getDownloadURL();
       await FirebaseFirestore.instance
           .collection('chatRooms')
@@ -2177,10 +2244,10 @@ class _GroupInfoSheetState extends State<_GroupInfoSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('تم تحديث خلفية الدردشة بنجاح ✅')));
       }
-    } catch (e) {
+    } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('فشل تحديث الخلفية ❌'),
+            content: Text('فشل رفع الخلفية — تحقق من اتصالك أو صلاحيات الرفع'),
             backgroundColor: Colors.redAccent));
       }
     }

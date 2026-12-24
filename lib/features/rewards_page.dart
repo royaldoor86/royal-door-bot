@@ -13,6 +13,7 @@ import '../services/rewards_service.dart';
 import '../constants/rewards_constants.dart';
 import 'rewards_inbox_page.dart';
 import '../services/notifications_service.dart';
+import '../services/user_settings_service.dart';
 import 'package:audioplayers/audioplayers.dart';
 import '../widgets/feature_lock_wrapper.dart';
 import 'support_center_page.dart';
@@ -103,7 +104,9 @@ class _RewardsPageState extends State<RewardsPage>
 
   void _playSound() async {
     try {
-      await _audioPlayer.play(AssetSource('sounds/coin_sound.mp3'));
+      if (UserSettingsService.soundEffectsEnabled) {
+        await _audioPlayer.play(AssetSource('sounds/coin_sound.mp3'));
+      }
     } catch (e) {
       debugPrint('Error playing sound: $e');
     }
@@ -1357,7 +1360,7 @@ class _RewardsPageState extends State<RewardsPage>
         const SizedBox(height: 10),
         Text(
           label,
-          style: TextStyle(
+          style: const TextStyle(
             color: Colors.white,
             fontSize: 11,
             fontWeight: FontWeight.bold,
@@ -1547,7 +1550,7 @@ class _RewardsPageState extends State<RewardsPage>
                   separatorBuilder: (_, __) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
                     final reward =
-                        activeRewards[index].data() as Map<String, dynamic>;
+                        activeRewards[index].data();
                     return _buildActivePackageCard(reward);
                   },
                 );
@@ -2635,7 +2638,7 @@ class SegmentedRoyalRingPainter extends CustomPainter {
       final start = (i * math.pi * 2 / 12) -
           math.pi / 2 +
           (rotation * math.pi * 2);
-      final sweep = math.pi * 2 / 12 * 0.62;
+      const sweep = math.pi * 2 / 12 * 0.62;
       ringPaint.color = segmentColor.withValues(
         alpha: i.isEven ? 0.98 : 0.78,
       );

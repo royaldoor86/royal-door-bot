@@ -7,7 +7,18 @@ const {
   assertSucceeds,
   initializeTestEnvironment,
 } = require("@firebase/rules-unit-testing");
-const {deleteDoc, doc, getDoc, setDoc, updateDoc, Timestamp} = require("firebase/firestore");
+const {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  Timestamp,
+} = require("firebase/firestore");
 
 const projectId = "royaldoor-rules-tests";
 let testEnv;
@@ -101,5 +112,71 @@ test("daily task and daily login reward ledgers are server-write-only", async ()
     streak: 1,
   }));
   await assertFails(deleteDoc(doc(alice, "daily_logins", "alice")));
+});
+
+test("a blocked user cannot read or interact with public social content", async () => {
+  await seedUser("alice", {blockedUsers: ["bob", "bob-feed"], followers: ["bob", "bob-feed"]});
+  await seedUser("bob");
+  await seedUser("bob-feed");
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "posts", "alice-post"), {
+      authorId: "alice",
+      privacy: "public",
+      likes: [],
+      content: "private after block",
+    });
+  });
+
+  const bob = testEnv.authenticatedContext("bob").firestore();
+  await assertFails(getDoc(doc(bob, "posts", "alice-post")));
+  const bobFeed = testEnv.authenticatedContext("bob-feed").firestore();
+  await assertFails(getDocs(query(
+    collection(bobFeed, "posts"),
+    where("privacy", "==", "public"),
+  )));
+  await assertFails(setDoc(doc(bob, "posts", "alice-post", "comments", "comment"), {
+    userId: "bob",
+    text: "blocked comment",
+  }));
+  await assertFails(updateDoc(doc(bob, "users", "alice"), {
+    followers: ["bob"],
+  }));
+  await assertFails(setDoc(doc(bob, "friendRequests", "blocked-request"), {
+    senderId: "bob",
+    receiverId: "alice",
+    status: "pending",
+  }));
+  await assertFails(setDoc(doc(bob, "gameInvites", "blocked-invite"), {
+    senderId: "bob",
+    receiverId: "alice",
+    status: "pending",
+  }));
+  await assertFails(updateDoc(doc(bob, "users", "bob"), {
+    blockedUsers: ["alice"],
+  }));
+});
+
+test("a blocked user cannot read or send messages in a direct chat", async () => {
+  await seedUser("alice", {blockedUsers: ["bob"]});
+  await seedUser("bob");
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "chatRooms", "alice_bob"), {
+      participants: ["alice", "bob"],
+      isGroup: false,
+    });
+    await setDoc(doc(db, "chatRooms", "alice_bob", "messages", "old-message"), {
+      senderId: "alice",
+      text: "old message",
+    });
+  });
+
+  const bob = testEnv.authenticatedContext("bob").firestore();
+  await assertFails(getDoc(doc(bob, "chatRooms", "alice_bob")));
+  await assertFails(getDoc(doc(bob, "chatRooms", "alice_bob", "messages", "old-message")));
+  await assertFails(setDoc(doc(bob, "chatRooms", "alice_bob", "messages", "new-message"), {
+    senderId: "bob",
+    text: "new message",
+  }));
 });
 }

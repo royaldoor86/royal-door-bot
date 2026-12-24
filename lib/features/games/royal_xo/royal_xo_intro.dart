@@ -17,9 +17,9 @@ class _RoyalXoIntroState extends State<RoyalXoIntro>
   int _currentImageIndex = 0;
 
   final List<String> _introImages = [
-    'assets/games/royal_xo/intro1.png',
-    'assets/games/royal_xo/intro2.png',
-    'assets/games/royal_xo/intro3.png',
+    'assets/images/xo1.png',
+    'assets/images/games_bg.png',
+    'assets/images/royal_shield.png',
   ];
 
   @override
@@ -74,7 +74,7 @@ class _RoyalXoIntroState extends State<RoyalXoIntro>
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               // شعار Royal XO
-              Text(
+              const Text(
                 'Royal XO',
                 style: TextStyle(
                   fontSize: 60,
@@ -84,7 +84,7 @@ class _RoyalXoIntroState extends State<RoyalXoIntro>
                     Shadow(
                       color: AppTheme.goldAccent,
                       blurRadius: 30,
-                      offset: const Offset(0, 3),
+                      offset: Offset(0, 3),
                     ),
                   ],
                 ),
@@ -125,7 +125,7 @@ class _RoyalXoIntroState extends State<RoyalXoIntro>
                           ),
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: Center(
+                        child: const Center(
                           child: Icon(
                             Icons.grid_3x3,
                             size: 100,
@@ -176,7 +176,7 @@ class _RoyalXoIntroState extends State<RoyalXoIntro>
               const SizedBox(height: 60),
               
               // نص التحميل
-              Text(
+              const Text(
                 'جاري التحميل...',
                 style: TextStyle(
                   fontSize: 18,

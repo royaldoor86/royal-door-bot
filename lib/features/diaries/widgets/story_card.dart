@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../models/story_model.dart';
 import '../../../services/privacy_service.dart';
@@ -12,6 +11,7 @@ class StoryCard extends StatelessWidget {
   final VoidCallback onTap;
   final bool isAddButton;
   final String? frameUrl;
+  final String? userPic;
 
   const StoryCard({
     super.key,
@@ -19,6 +19,7 @@ class StoryCard extends StatelessWidget {
     required this.onTap,
     this.isAddButton = false,
     this.frameUrl,
+    this.userPic,
   });
 
   Future<bool> _canViewStories() async {
@@ -63,8 +64,23 @@ class StoryCard extends StatelessWidget {
                       shape: BoxShape.circle,
                       border: Border.all(color: Colors.white24, width: 1.5),
                     ),
-                    child: const Center(
-                      child: Icon(Icons.person, color: Colors.white24, size: 35),
+                    child: ClipOval(
+                      child: (userPic != null &&
+                              userPic!.isNotEmpty &&
+                              Uri.tryParse(userPic!)?.host.isNotEmpty == true)
+                          ? SmartCachedImage(
+                              imageUrl: userPic!,
+                              fit: BoxFit.cover,
+                              placeholder: (context, url) => Container(
+                                  color: Colors.white10,
+                                  child: const Icon(Icons.person,
+                                      color: Colors.white24, size: 35)),
+                              errorWidget: (context, url, error) =>
+                                  const Icon(Icons.person,
+                                      color: Colors.white24, size: 35),
+                            )
+                          : const Icon(Icons.person,
+                              color: Colors.white24, size: 35),
                     ),
                   ),
                   Positioned(

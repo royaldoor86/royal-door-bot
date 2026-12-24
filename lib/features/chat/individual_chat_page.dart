@@ -273,7 +273,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
         final latestMsg = messages.first;
         if (_lastMessageId != null && latestMsg.id != _lastMessageId) {
           if (latestMsg.senderId != _currentUserId) {
-            _sfxPlayer.play(AssetSource('sounds/received.mp3'));
+            if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/received.mp3')); }
           }
         }
         _lastMessageId = latestMsg.id;
@@ -566,7 +566,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
       debugPrint('[IndividualChatPage] Voice message sent successfully');
 
       try {
-        _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+        if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
       } catch (e) {
         debugPrint('Error playing sound: $e');
       }
@@ -646,7 +646,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                     _currentUserId, 10);
                 rethrow;
               }
-              _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+              if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
               setState(() => _replyingTo = null);
             },
           ),
@@ -727,7 +727,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
       await _firestoreService.refundChatMediaPoints(_currentUserId, 20);
       rethrow;
     }
-    _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+    if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
     setState(() => _replyingTo = null);
   }
 
@@ -752,6 +752,11 @@ class _IndividualChatPageState extends State<IndividualChatPage>
     // التحقق من إعدادات الخصوصية قبل إرسال الرسالة
     final canSend = await UserSettingsService.canSendMessageTo(widget.otherUser.uid);
     if (!canSend) {
+      // إذا كان المستلم مفعّلاً "الحظر التلقائي" قد يحظرنا السيرفر
+      unawaited(FirebaseFunctions.instance
+          .httpsCallable('maybeAutoBlockSender')
+          .call({'targetUid': widget.otherUser.uid})
+          .then<void>((_) {}, onError: (_) {}));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -795,7 +800,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
     if (!mounted) return;
     await _firestoreService.sendMessage(widget.roomId, message);
     if (mounted) {
-      _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+      if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
       _messageController.clear();
       setState(() => _replyingTo = null);
       _typingTimer?.cancel();
@@ -1338,7 +1343,8 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                         ? CachedNetworkImageProvider(
                             widget.otherUser.profilePic)
                         : null),
-                if (widget.otherUser.isCurrentlyOnline)
+                if (widget.otherUser.showOnlineStatus &&
+                    widget.otherUser.isCurrentlyOnline)
                   Positioned(
                     bottom: 0,
                     right: 0,
@@ -1371,14 +1377,18 @@ class _IndividualChatPageState extends State<IndividualChatPage>
                   CaptionText(
                       _isOtherUserTyping
                           ? 'يكتب الآن...'
-                          : (widget.otherUser.isCurrentlyOnline
-                              ? 'متصل الآن'
-                              : 'آخر ظهور: ${widget.otherUser.lastSeen != null ? intl.DateFormat('hh:mm a').format(widget.otherUser.lastSeen!) : 'قديماً'}'),
+                          : (!widget.otherUser.showOnlineStatus
+                              ? 'حالة النشاط مخفية'
+                              : (widget.otherUser.isCurrentlyOnline
+                                  ? 'متصل الآن'
+                                  : 'آخر ظهور: ${widget.otherUser.lastSeen != null ? intl.DateFormat('hh:mm a').format(widget.otherUser.lastSeen!) : 'قديماً'}')),
                       color: _isOtherUserTyping
                           ? DesignTokens.primaryGold
-                          : (widget.otherUser.isCurrentlyOnline
-                              ? DesignTokens.semanticSuccess
-                              : DesignTokens.neutralGray500),
+                          : (!widget.otherUser.showOnlineStatus
+                              ? DesignTokens.neutralGray500
+                              : (widget.otherUser.isCurrentlyOnline
+                                  ? DesignTokens.semanticSuccess
+                                  : DesignTokens.neutralGray500)),
                       fontSize: 10),
                 ],
               ),
@@ -1808,7 +1818,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (context) => ReelsFeedPage(initialIndex: 0),
+              builder: (context) => const ReelsFeedPage(initialIndex: 0),
             ),
           );
         }
@@ -2358,7 +2368,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
         expiresAt: expiresAt,
       );
       await _firestoreService.sendMessage(widget.roomId, message);
-      _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+      if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
       setState(() => _replyingTo = null);
     } catch (e) {
       debugPrint('Error sending file: $e');
@@ -2414,7 +2424,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
         expiresAt: expiresAt,
       );
       await _firestoreService.sendMessage(widget.roomId, message);
-      _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+      if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
       setState(() => _replyingTo = null);
     } catch (e) {
       debugPrint('Error sending location: $e');
@@ -2455,7 +2465,7 @@ class _IndividualChatPageState extends State<IndividualChatPage>
             replyToText: _replyingTo?.text,
           );
           _firestoreService.sendMessage(widget.roomId, message);
-          _sfxPlayer.play(AssetSource('sounds/sent.mp3'));
+          if (UserSettingsService.soundEffectsEnabled) { _sfxPlayer.play(AssetSource('sounds/sent.mp3')); }
           setState(() => _replyingTo = null);
           _showGiftAnimationForMessage(message, isSender: true);
         },

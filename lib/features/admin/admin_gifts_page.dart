@@ -610,11 +610,15 @@ class _AdminGiftsPageState extends State<AdminGiftsPage> {
                   ),
                   IconButton(
                       visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(),
+                      padding: EdgeInsets.zero,
                       icon: const Icon(Icons.edit,
                           color: Colors.white70, size: 18),
                       onPressed: () => _openGiftForm(gift: data, id: id)),
                   IconButton(
                       visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(),
+                      padding: EdgeInsets.zero,
                       icon: const Icon(Icons.delete_forever,
                           color: Colors.redAccent, size: 18),
                       onPressed: () => FirebaseFirestore.instance

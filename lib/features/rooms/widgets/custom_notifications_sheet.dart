@@ -207,25 +207,36 @@ class _CustomNotificationsSheetState extends State<CustomNotificationsSheet> {
   }
 
   Future<void> _saveSettings() async {
-    await FirebaseFirestore.instance
-        .collection('rooms')
-        .doc(widget.roomId)
-        .update({
-      'customNotifications': {
-        'enabled': _enableNotifications,
-        'welcomeMessage': _messageController.text.trim(),
-        'toggles': _eventToggles,
-      }
-    });
+    try {
+      await FirebaseFirestore.instance
+          .collection('rooms')
+          .doc(widget.roomId)
+          .update({
+        'customNotifications': {
+          'enabled': _enableNotifications,
+          'welcomeMessage': _messageController.text.trim(),
+          'toggles': _eventToggles,
+        }
+      });
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم حفظ إعدادات الإشعارات ✅'),
-          backgroundColor: Colors.teal,
-        ),
-      );
-      Navigator.pop(context);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تم حفظ إعدادات الإشعارات ✅'),
+            backgroundColor: Colors.teal,
+          ),
+        );
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('فشل حفظ الإعدادات — هذه الميزة للمديرين فقط 👑'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
     }
   }
 }

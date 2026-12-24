@@ -23,9 +23,6 @@ class AdminUsersPage extends StatefulWidget {
 class _AdminUsersPageState extends State<AdminUsersPage> {
   final TextEditingController searchController = TextEditingController();
   String _searchText = "";
-  final AccountLinkingService _accountLinkingService = AccountLinkingService();
-  final AntiFakeAccountService _antiFakeAccountService =
-      AntiFakeAccountService();
 
   // متغيرات التصفية المتقدمة
   String? _filterStatus; // all, active, banned
@@ -398,6 +395,26 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                   'timestamp': FieldValue.serverTimestamp(),
                 });
 
+                const currencyLabels = {
+                  'stars': 'نجوم',
+                  'points': 'نقاط',
+                  'rewardGems': 'نقاط مكافآت الولاء الملكية',
+                  'rewardStars': 'نجوم مكافآت الولاء الملكية',
+                };
+                final currencyLabel =
+                    currencyLabels[selectedCurrency] ?? selectedCurrency;
+                final isCharge = operationType == 'increase';
+                await NotificationsService.notifyRoyalGrant(
+                  userId: uid,
+                  title: isCharge
+                      ? 'تم شحن رصيدك من الديوان الملكي 💰'
+                      : 'تم تعديل رصيدك من الديوان الملكي 📋',
+                  body: isCharge
+                      ? 'قام الديوان الملكي بشحن $amt $currencyLabel إلى حسابك.'
+                      : 'قام الديوان الملكي بخصم $amt $currencyLabel من حسابك.'
+                          '${reasonController.text.trim().isNotEmpty ? ' السبب: ${reasonController.text.trim()}' : ''}',
+                );
+
                 if (ctx.mounted) Navigator.pop(ctx);
                 if (ctx.mounted) {
                   ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
@@ -663,6 +680,12 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                             .collection('users')
                             .doc(uid)
                             .update({'familyId': null, 'familyRole': null});
+                        await NotificationsService.notifyRoyalGrant(
+                          userId: uid,
+                          title: 'إجراء إداري من الديوان الملكي 🏰',
+                          body:
+                              'تم طردك من العائلة من قبل إدارة الديوان الملكي.',
+                        );
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -772,8 +795,9 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                       setDialogState(() => isLoading = true);
                       try {
                         final hasPermission = await _checkAdminPermissions();
-                        if (!hasPermission)
+                        if (!hasPermission) {
                           throw 'ليس لديك صلاحية لإنشاء عائلة';
+                        }
 
                         final familyRef = FirebaseFirestore.instance
                             .collection('families')
@@ -832,6 +856,13 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                             'lastClaimedLevel': 1,
                           });
                         });
+
+                        await NotificationsService.notifyRoyalGrant(
+                          userId: userId,
+                          title: 'عائلة ملكية جديدة لك 🏰',
+                          body:
+                              'قام الديوان الملكي بإنشاء عائلة "${nameController.text.trim()}" وربطك بها كقائد.',
+                        );
 
                         if (!mounted) return;
                         Navigator.pop(dialogContext);
@@ -1159,6 +1190,13 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                       'timestamp': FieldValue.serverTimestamp(),
                     });
 
+                    await NotificationsService.notifyRoyalGrant(
+                      userId: uid,
+                      title: 'تحديث الرتبة من الديوان الملكي 📋',
+                      body:
+                          'تم تغيير رتبتك في الديوان الملكي إلى "مستخدم عادي".',
+                    );
+
                     if (ctx.mounted) Navigator.pop(ctx);
                   }, show: isAdminUser),
                   _actionItem(
@@ -1195,6 +1233,13 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                       'timestamp': FieldValue.serverTimestamp(),
                     });
 
+                    await NotificationsService.notifyRoyalGrant(
+                      userId: uid,
+                      title: 'ترقية ملكية جديدة 👑',
+                      body:
+                          'قام الديوان الملكي بترقيتك إلى "مسؤول". تهانينا!',
+                    );
+
                     if (ctx.mounted) Navigator.pop(ctx);
                   }, show: !isAdminUser),
                 ]),
@@ -1203,6 +1248,12 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                       Colors.redAccent, () {
                     Navigator.pop(ctx);
                     _deleteUser(uid, data['name'] ?? 'مستخدم');
+                  }),
+                  _actionItem(Icons.gavel, "حذف وحظر نهائي للبريد",
+                      Colors.red, () {
+                    Navigator.pop(ctx);
+                    _deleteUserAndBan(uid, data['name'] ?? 'مستخدم',
+                        data['email']?.toString());
                   }),
                 ]),
                 const SizedBox(height: 30),
@@ -1277,7 +1328,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     if (image == null) return;
 
     try {
-      final file = File(image.path);
+      final file = kIsWeb ? image : File(image.path);
       final imageUrl = await StorageService.uploadProfileImage(uid, file);
 
       await FirebaseFirestore.instance
@@ -2620,7 +2671,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
             _getProviderDisplayName(provider),
             'معرف: ${providerData['uid'] ?? 'غير متوفر'}',
           );
-        }).toList(),
+        }),
       ]),
       const Divider(color: Colors.white10, height: 20),
     ];
@@ -2685,6 +2736,16 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
           .collection('users')
           .doc(uid)
           .update({'isActive': newStatus});
+
+      await NotificationsService.notifyRoyalGrant(
+        userId: uid,
+        title: newStatus
+            ? 'تم تفعيل حسابك ✅'
+            : 'تم تعطيل حسابك مؤقتاً ⏸️',
+        body: newStatus
+            ? 'قام الديوان الملكي بإعادة تفعيل حسابك. يمكنك استخدام التطبيق بشكل طبيعي.'
+            : 'قام الديوان الملكي بتعطيل حسابك مؤقتاً. تواصل مع الإدارة لمزيد من المعلومات.',
+      );
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -3020,6 +3081,7 @@ class _AddVoiceRoomDialog extends StatefulWidget {
 class _AddVoiceRoomDialogState extends State<_AddVoiceRoomDialog> {
   final TextEditingController _roomNameController = TextEditingController();
   XFile? _selectedImage;
+  Uint8List? _selectedImageBytes;
   bool _isSaving = false;
 
   @override
@@ -3034,7 +3096,11 @@ class _AddVoiceRoomDialogState extends State<_AddVoiceRoomDialog> {
       imageQuality: 80,
     );
     if (image != null && mounted) {
-      setState(() => _selectedImage = image);
+      final bytes = kIsWeb ? await image.readAsBytes() : null;
+      setState(() {
+        _selectedImage = image;
+        _selectedImageBytes = bytes;
+      });
     }
   }
 
@@ -3074,6 +3140,12 @@ class _AddVoiceRoomDialogState extends State<_AddVoiceRoomDialog> {
         'lockedSeats': [],
         'createdAt': FieldValue.serverTimestamp(),
       });
+      await NotificationsService.notifyRoyalGrant(
+        userId: widget.uid,
+        title: 'غرفة صوتية جديدة لك 🎙️',
+        body:
+            'قام الديوان الملكي بإنشاء غرفة صوتية باسم "$roomName" وإضافتها إلى حسابك.',
+      );
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (mounted) {
@@ -3115,7 +3187,12 @@ class _AddVoiceRoomDialogState extends State<_AddVoiceRoomDialog> {
             ),
             if (_selectedImage != null) ...[
               const SizedBox(height: 10),
-              Image.file(File(_selectedImage!.path), height: 100, fit: BoxFit.cover),
+              if (_selectedImageBytes != null)
+                Image.memory(_selectedImageBytes!,
+                    height: 100, fit: BoxFit.cover)
+              else if (!kIsWeb)
+                Image.file(File(_selectedImage!.path),
+                    height: 100, fit: BoxFit.cover),
             ],
             const SizedBox(height: 10),
             const Text('سيتم إنشاء غرفة عادية بـ 8 مايكات',

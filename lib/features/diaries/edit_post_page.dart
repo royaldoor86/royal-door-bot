@@ -1,13 +1,14 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../services/firestore_service.dart';
 import '../../services/storage_service.dart';
 import '../../models/post_model.dart';
 import '../../app_theme.dart';
 import '../../widgets/social_autocomplete_field.dart';
+import '../../utils/social_text_parser.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 
 class EditPostPage extends StatefulWidget {
@@ -25,7 +26,7 @@ class _EditPostPageState extends State<EditPostPage> {
       []; // Can contain String (URLs) or File (Local)
   bool _isLoading = false;
   String? _existingVideoUrl;
-  File? _newVideoFile;
+  XFile? _newVideoFile;
   final ImagePicker _picker = ImagePicker();
   final FirestoreService _firestoreService = FirestoreService();
 
@@ -59,7 +60,7 @@ class _EditPostPageState extends State<EditPostPage> {
         // If we add images, we clear video to maintain post type consistency
         _newVideoFile = null;
         _existingVideoUrl = null;
-        _mediaList.addAll(images.map((img) => File(img.path)));
+        _mediaList.addAll(images);
       });
     }
   }
@@ -69,7 +70,7 @@ class _EditPostPageState extends State<EditPostPage> {
     if (video != null) {
       setState(() {
         _mediaList.clear();
-        _newVideoFile = File(video.path);
+        _newVideoFile = video;
         _existingVideoUrl = null;
       });
     }
@@ -94,7 +95,7 @@ class _EditPostPageState extends State<EditPostPage> {
       for (var item in _mediaList) {
         if (item is String) {
           finalImageUrls.add(item);
-        } else if (item is File) {
+        } else {
           final url = await StorageService.uploadDailyPostImage(item);
           finalImageUrls.add(url);
         }
@@ -108,6 +109,7 @@ class _EditPostPageState extends State<EditPostPage> {
 
       Map<String, dynamic> updateData = {
         'content': _textController.text.trim(),
+        'hashtags': extractHashtags(_textController.text.trim()),
         'imageUrl': finalImageUrls.isNotEmpty ? finalImageUrls.first : null,
         'imageUrls': finalImageUrls.isNotEmpty ? finalImageUrls : null,
         'videoUrl': finalVideoUrl,
@@ -115,6 +117,33 @@ class _EditPostPageState extends State<EditPostPage> {
       };
 
       await _firestoreService.updatePost(widget.post.id, updateData);
+
+      // حذف ملفات الوسائط القديمة التي استُبدلت أو حُذفت من Storage
+      // (audioUrl لا يتغير في التحديث لذا يبقى مستخدماً)
+      try {
+        final oldUrls = <String>{
+          if (widget.post.imageUrl != null &&
+              widget.post.imageUrl!.isNotEmpty)
+            widget.post.imageUrl!,
+          ...?widget.post.imageUrls,
+          if (widget.post.videoUrl != null &&
+              widget.post.videoUrl!.isNotEmpty)
+            widget.post.videoUrl!,
+        };
+        final newUrls = <String>{
+          ...finalImageUrls,
+          if (finalVideoUrl != null && finalVideoUrl.isNotEmpty)
+            finalVideoUrl,
+          if (widget.post.audioUrl != null &&
+              widget.post.audioUrl!.isNotEmpty)
+            widget.post.audioUrl!,
+        };
+        for (final url in oldUrls.difference(newUrls)) {
+          await StorageService.deleteFileByUrl(url);
+        }
+      } catch (e) {
+        debugPrint('Error cleaning old post media: $e');
+      }
 
       if (mounted) {
         Navigator.pop(context);
@@ -252,12 +281,20 @@ class _EditPostPageState extends State<EditPostPage> {
         return Stack(fit: StackFit.expand, children: [
           ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: item is File
-                  ? Image.file(item, fit: BoxFit.cover)
-                  : SmartCachedImage(
+              child: item is String
+                  ? SmartCachedImage(
                       imageUrl: item,
                       fit: BoxFit.cover,
-                      placeholder: (c, u) => Container(color: Colors.white10))),
+                      placeholder: (c, u) => Container(color: Colors.white10))
+                  : kIsWeb
+                      ? Image.network((item as XFile).path,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              Container(color: Colors.white10))
+                      : Image.file(File((item as XFile).path),
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              Container(color: Colors.white10))),
           Positioned(
               top: 5,
               right: 5,

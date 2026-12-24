@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../../services/notifications_service.dart';
-import '../../../services/social_service.dart';
-import '../../../services/wallet_service.dart';
-import '../../profile/user_details_view_page.dart';
 import '../../../models/user_model.dart';
 import 'package:flutter/services.dart';
 import '../../../models/chat_model.dart';
@@ -14,7 +10,6 @@ import '../../../services/firestore_service.dart';
 import '../royal_quest/theme/app_theme.dart';
 import '../royal_quest/providers/game_provider.dart';
 import 'royal_xo_provider.dart';
-import 'royal_xo_game.dart';
 import 'royal_xo_screen.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 
@@ -166,7 +161,7 @@ class _RoyalXoPrivateRoomPageState extends State<RoyalXoPrivateRoomPage> {
                       if (_isCreating)
                         const CircularProgressIndicator(color: AppTheme.goldAccent)
                       else ...[
-                        Text(
+                        const Text(
                           'بانتظار انضمام منافس...',
                           style: TextStyle(color: AppTheme.silverAccent, fontSize: 16),
                         ).animate(onPlay: (c) => c.repeat(reverse: true)).fadeIn(duration: 1.seconds),
@@ -315,7 +310,7 @@ class _RoyalXoPrivateRoomPageState extends State<RoyalXoPrivateRoomPage> {
                               : const AssetImage('assets/images/default_avatar.png') as ImageProvider,
                         ),
                         title: Text(userData.name, style: const TextStyle(color: Colors.white)),
-                        subtitle: Text('@${userData.royalId}', style: TextStyle(color: AppTheme.silverAccent)),
+                        subtitle: Text('@${userData.royalId}', style: const TextStyle(color: AppTheme.silverAccent)),
                         trailing: ElevatedButton(
                           onPressed: () => _inviteFriend(userId, userData.name),
                           style: ElevatedButton.styleFrom(

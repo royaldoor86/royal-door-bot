@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lottie/lottie.dart';
 import 'dart:async';
 import 'dart:ui';
 import 'package:video_player/video_player.dart';
@@ -54,6 +55,7 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
   VideoPlayerController? _videoController;
   final AudioPlayer _audioPlayer = AudioPlayer();
   Timer? _displayTimer;
+  Timer? _failsafeTimer;
   bool _isClosing = false;
   bool _timerStarted = false;
   bool _videoFailed = false;
@@ -89,8 +91,11 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
     return widget.giftVideoUrl ?? '';
   }
 
+  String _cleanUrl(String url) =>
+      url.split('?').first.split('#').first.toLowerCase();
+
   bool _isVideo(String url) {
-    final u = url.toLowerCase();
+    final u = _cleanUrl(url);
     return u.endsWith('.mp4') || u.endsWith('.mov') || u.endsWith('.webm');
   }
 
@@ -110,8 +115,7 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
   }
 
   bool _isGif(String url) {
-    final u = url.toLowerCase();
-    return u.endsWith('.gif');
+    return _cleanUrl(url).endsWith('.gif');
   }
 
   @override
@@ -124,6 +128,8 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
         CurvedAnimation(parent: _mainController, curve: Curves.easeIn));
 
     _mainController.forward();
+    // مؤقت أمان: يضمن إنهاء أي هدية مهما كان نوعها أو حالة تحميلها
+    _failsafeTimer = Timer(const Duration(seconds: 30), _finishAnimation);
     _prepareMedia();
   }
 
@@ -151,11 +157,15 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
       await _initVideo(prepared);
     } else {
       _playGiftSound();
+      // Lottie والصور المحلية لا تنتظر imageBuilder — نبدأ عدّاد العرض فوراً
+      if (prepared.playbackKind == 'lottie' || prepared.hasLocal) {
+        _startDisplayTimer(const Duration(seconds: 8));
+      }
     }
   }
 
   String _legacyKindFallback() {
-    final u = _effectiveMediaUrl.toLowerCase();
+    final u = _cleanUrl(_effectiveMediaUrl);
     if (u.endsWith('.mp4') || u.endsWith('.mov') || u.endsWith('.webm')) {
       return 'video';
     }
@@ -185,8 +195,10 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
       setState(() {});
       _videoController?.setVolume(1.0);
       _videoController?.setLooping(true);
-      _videoController?.addListener(_restartVideoIfEnded);
+      _videoController?.addListener(_onVideoProgress);
       _videoController?.play();
+      // الفيديو يُعرض حتى نهايته أو 20 ثانية كحد أقصى — أيهما أولاً
+      _startDisplayTimer(const Duration(seconds: 20));
     } catch (error) {
       debugPrint("Video initialization error: $error");
       if (mounted) {
@@ -196,13 +208,17 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
     }
   }
 
-  void _restartVideoIfEnded() {
+  void _onVideoProgress() {
     final controller = _videoController;
-    if (controller != null && controller.value.isInitialized &&
-        controller.value.position >= controller.value.duration &&
-        !_isClosing) {
-      controller.seekTo(Duration.zero);
-      controller.play();
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        _isClosing) {
+      return;
+    }
+    // عند انتهاء الفيديو نكمل العرض مؤقتاً ثم ننهي — لا نعيد التشغيل من البداية
+    if (controller.value.position >= controller.value.duration &&
+        controller.value.duration > Duration.zero) {
+      _finishAnimation();
     }
   }
 
@@ -210,6 +226,7 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
     if (_isClosing) return;
     _isClosing = true;
     _displayTimer?.cancel();
+    _failsafeTimer?.cancel();
     if (mounted) {
       _mainController.reverse().then((_) => widget.onComplete());
     }
@@ -237,8 +254,9 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
   @override
   void dispose() {
     _displayTimer?.cancel();
+    _failsafeTimer?.cancel();
     _mainController.dispose();
-    _videoController?.removeListener(_restartVideoIfEnded);
+    _videoController?.removeListener(_onVideoProgress);
     _videoController?.dispose();
     _audioPlayer.dispose();
     super.dispose();
@@ -288,34 +306,55 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
                 final isLocal = prepared?.hasLocal == true &&
                     !isVideo &&
                     prepared!.playbackKind != 'lottie';
-                return Opacity(
-                  opacity: _opacityAnimation.value,
-                  child: isVideo
-                      ? (_videoController != null &&
-                              _videoController!.value.isInitialized
-                          ? SizedBox.expand(
-                              child: FittedBox(
-                                fit: BoxFit.contain,
-                                child: SizedBox(
-                                  width: _videoController!.value.size.width,
-                                  height: _videoController!.value.size.height,
-                                  child: VideoPlayer(_videoController!),
-                                ),
-                              ),
-                            )
-                          : const Center(
-                              child: CircularProgressIndicator(
-                                  color: Colors.amber)))
-                      : Center(
-                          child: isLocal
-                              ? Image.file(
-                                  File(prepared.localPath!),
-                                  width: MediaQuery.of(context).size.width * 0.95,
-                                  height: MediaQuery.of(context).size.height * 0.75,
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, __, ___) => const SizedBox(),
-                                )
-                              : SmartCachedImage(
+                final isLottie = !isVideo &&
+                    (prepared?.playbackKind == 'lottie' ||
+                        _cleanUrl(mediaUrl).endsWith('.json'));
+                final Widget mediaChild;
+                if (isVideo) {
+                  mediaChild = (_videoController != null &&
+                          _videoController!.value.isInitialized
+                      ? SizedBox.expand(
+                          child: FittedBox(
+                            fit: BoxFit.contain,
+                            child: SizedBox(
+                              width: _videoController!.value.size.width,
+                              height: _videoController!.value.size.height,
+                              child: VideoPlayer(_videoController!),
+                            ),
+                          ),
+                        )
+                      : const Center(
+                          child: CircularProgressIndicator(
+                              color: Colors.amber)));
+                } else if (isLottie) {
+                  final lottieLocal =
+                      prepared?.hasLocal == true ? prepared!.localPath : null;
+                  mediaChild = lottieLocal != null
+                      ? Lottie.file(
+                          File(lottieLocal),
+                          width: MediaQuery.of(context).size.width * 0.95,
+                          height: MediaQuery.of(context).size.height * 0.75,
+                          fit: BoxFit.contain,
+                          repeat: true,
+                        )
+                      : Lottie.network(
+                          mediaUrl,
+                          width: MediaQuery.of(context).size.width * 0.95,
+                          height: MediaQuery.of(context).size.height * 0.75,
+                          fit: BoxFit.contain,
+                          repeat: true,
+                          errorBuilder: (_, __, ___) => const SizedBox(),
+                        );
+                } else {
+                  mediaChild = isLocal
+                      ? Image.file(
+                          File(prepared.localPath!),
+                          width: MediaQuery.of(context).size.width * 0.95,
+                          height: MediaQuery.of(context).size.height * 0.75,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const SizedBox(),
+                        )
+                      : SmartCachedImage(
                             imageUrl: mediaUrl,
                             width: MediaQuery.of(context).size.width * 0.95,
                             height: MediaQuery.of(context).size.height * 0.75,
@@ -350,36 +389,16 @@ class _RoyalGiftAnimationState extends State<RoyalGiftAnimation>
                                 fit: BoxFit.contain,
                               );
                             },
-                          ),
-                        ),
+                          );
+                }
+                return Opacity(
+                  opacity: _opacityAnimation.value,
+                  child: Center(child: mediaChild),
                 );
               },
             ),
           ),
           // معلومات الهدية بتصميم ناعم وعصري
-          Positioned(
-            top: 45,
-            right: 20,
-            child: FadeTransition(
-              opacity: _opacityAnimation,
-              child: Builder(
-                builder: (context) {
-                  final isVideo = _isGiftVideo;
-                  if (!isVideo) return const SizedBox.shrink();
-                  return TextButton(
-                    onPressed: _finishAnimation,
-                    style: TextButton.styleFrom(
-                      backgroundColor: Colors.black.withValues(alpha: 0.35),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                    ),
-                    child: const Text('تخطي', style: TextStyle(fontSize: 11)),
-                  );
-                },
-              ),
-            ),
-          ),
           Positioned(
             bottom: 50,
             left: 20,

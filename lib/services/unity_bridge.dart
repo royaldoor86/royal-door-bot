@@ -3,15 +3,12 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-import 'acoura_service.dart';
 import 'game_invite_service.dart';
 import 'unity_game_service.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'task_tracking_service.dart';
 
 class UnityBridge {
   static const MethodChannel _channel = MethodChannel('com.royaldoor.unity');
@@ -183,17 +180,23 @@ class UnityBridge {
           .get();
       final userData = userDoc.data() ?? <String, dynamic>{};
 
-      final name = userData['name'] ??
+      final pending = _pendingPlayerInfo;
+      final name = pending?['name'] ??
+          userData['name'] ??
           userData['displayName'] ??
           user.displayName ??
           'Player';
-      final photoUrl = userData['profilePic'] ??
+      final photoUrl = pending?['imageUrl'] ??
+          userData['profilePic'] ??
           userData['avatarUrl'] ??
           userData['photoUrl'] ??
           user.photoURL ??
           '';
-      final points =
-          userData['points'] is num ? (userData['points'] as num).toInt() : 0;
+      final points = pending?['points'] is num
+          ? (pending!['points'] as num).toInt()
+          : userData['points'] is num
+              ? (userData['points'] as num).toInt()
+              : 0;
 
       final message = jsonEncode({
         'type': 'PLAYER_DATA',

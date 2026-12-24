@@ -210,7 +210,7 @@ class ReelCardMessage extends StatelessWidget {
                 Navigator.push(
                     context,
                     MaterialPageRoute(
-                        builder: (context) => ReelsFeedPage(initialIndex: 0)));
+                        builder: (context) => const ReelsFeedPage(initialIndex: 0)));
               }
             },
             borderRadius: BorderRadius.circular(DesignTokens.borderRadiusXl),

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../../widgets/point_apple_icon.dart';
 import '../../../widgets/purchase_feedback.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
@@ -511,8 +510,24 @@ class _RoomThemeShopSheetState extends State<RoomThemeShopSheet>
     }
   }
 
+  /// تطبيق موضوع مملوك على الغرفة — يتطلب صلاحية مدير (مالك/أدمن/مشرف)
   Future<void> _applyTheme(String url) async {
     try {
+      final uid = _auth.currentUser?.uid;
+      final roomDoc = await _db.collection('rooms').doc(widget.roomId).get();
+      final roomData = roomDoc.data() ?? {};
+      final isManager = uid != null &&
+          (roomData['ownerId'] == uid ||
+              (roomData['admins'] as List?)?.contains(uid) == true ||
+              (roomData['moderators'] as List?)?.contains(uid) == true);
+      if (!isManager) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('تطبيق الموضوع على الغرفة متاح للمديرين فقط 👑'),
+              backgroundColor: Colors.orange));
+        }
+        return;
+      }
       await _db
           .collection('rooms')
           .doc(widget.roomId)

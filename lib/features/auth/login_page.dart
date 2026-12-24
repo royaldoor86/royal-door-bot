@@ -63,7 +63,7 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> _loginWithEmail() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final email = _emailController.text.trim();
+    final email = _emailController.text.trim().toLowerCase();
     final pass = _passwordController.text.trim();
 
     setState(() => _isLoading = true);
@@ -76,16 +76,26 @@ class _LoginPageState extends State<LoginPage> {
         Navigator.pushNamedAndRemoveUntil(context, "/home", (r) => false);
       }
     } on FirebaseAuthException catch (e) {
+      debugPrint('❌ Email login error: ${e.code} - ${e.message}');
       String errorMsg = "فشل تسجيل الدخول";
-      if (e.code == 'user-not-found') {
-        errorMsg = "الحساب غير موجود";
-      } else if (e.code == 'wrong-password') {
-        errorMsg = "كلمة المرور خاطئة";
+      if (e.code == 'invalid-credential' ||
+          e.code == 'user-not-found' ||
+          e.code == 'wrong-password') {
+        errorMsg = "البريد الإلكتروني أو كلمة المرور غير صحيحة";
       } else if (e.code == 'invalid-email') {
         errorMsg = "البريد الإلكتروني غير صحيح";
+      } else if (e.code == 'user-disabled') {
+        errorMsg = "تم تعطيل هذا الحساب. يرجى التواصل مع الدعم";
+      } else if (e.code == 'too-many-requests') {
+        errorMsg = "محاولات كثيرة. يرجى المحاولة لاحقاً";
+      } else if (e.code == 'network-request-failed') {
+        errorMsg = "فشل الاتصال بالخادم. تحقق من الإنترنت";
+      } else if (e.code == 'operation-not-allowed') {
+        errorMsg = "تسجيل الدخول بالبريد غير مفعل حالياً";
       }
       _showSnack(errorMsg);
     } catch (e) {
+      debugPrint('❌ Email login unexpected error: $e');
       _showSnack("حدث خطأ غير متوقع");
     } finally {
       if (mounted) setState(() => _isLoading = false);

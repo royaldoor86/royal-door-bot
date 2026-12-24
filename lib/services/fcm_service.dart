@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'dart:convert';
 import 'notification_router_service.dart';
+import 'user_settings_service.dart';
 
 class FcmService {
   static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
@@ -78,7 +79,9 @@ class FcmService {
     _messaging.onTokenRefresh.listen((_) => registerTokenForCurrentUser());
 
     // 4. Foreground listener
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
+      // احترام إعداد "الإشعارات الفورية" — إذا كان معطلاً لا نظهر شيئاً
+      if (!UserSettingsService.pushNotificationsEnabled) return;
       RemoteNotification? notification = message.notification;
       if (notification != null) {
         final data = EnhancedNotificationData.fromMap(message.data);
@@ -151,6 +154,16 @@ class FcmService {
   static Future<bool> registerTokenForCurrentUser() async {
     final User? user = FirebaseAuth.instance.currentUser;
     if (user == null) return false;
+
+    // لا نسجل التوكن إذا كان المستخدم عطّل الإشعارات الفورية
+    try {
+      final pushEnabled = await UserSettingsService.isNotificationEnabledFor(
+          user.uid, 'push');
+      if (!pushEnabled) {
+        debugPrint("🔕 FCM: push notifications disabled for ${user.uid}");
+        return false;
+      }
+    } catch (_) {}
 
     try {
       String? token = await _messaging.getToken();

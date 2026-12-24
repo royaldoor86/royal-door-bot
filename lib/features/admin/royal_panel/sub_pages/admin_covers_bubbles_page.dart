@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'dart:io';
@@ -8,6 +7,7 @@ import '../../../../services/store_service.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
+import 'package:royaldoor/services/notifications_service.dart';
 
 class AdminCoversBubblesPage extends StatefulWidget {
   final String type; // 'covers' or 'bubbles'
@@ -172,15 +172,32 @@ class _AdminCoversBubblesPageState extends State<AdminCoversBubblesPage> {
                 child: const Text('إلغاء')),
             ElevatedButton(
               onPressed: () async {
-                String? finalImageUrl = _urlController.text;
+                String? finalImageUrl = _urlController.text.trim();
 
-                if (_useImageUpload && _selectedImage != null) {
+                if (_useImageUpload) {
+                  if (_selectedImage == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('اختر صورة أولاً')));
+                    return;
+                  }
                   finalImageUrl = await _uploadImage(_selectedImage!);
+                }
+
+                final uri = Uri.tryParse(finalImageUrl ?? '');
+                if (finalImageUrl == null ||
+                    finalImageUrl.isEmpty ||
+                    uri == null ||
+                    uri.host.isEmpty ||
+                    !(uri.isScheme('http') || uri.isScheme('https'))) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text(
+                          'رابط الصورة غير صالح — يجب أن يكون رابط http/https صحيحاً')));
+                  return;
                 }
 
                 final Map<String, dynamic> item = {
                   'name': _nameController.text,
-                  'url': finalImageUrl ?? '',
+                  'url': finalImageUrl,
                   'gemsPrice': int.tryParse(_gemsPriceController.text) ?? 0,
                   'coinsPrice': int.tryParse(_coinsPriceController.text) ?? 0,
                   'price': int.tryParse(_coinsPriceController.text) ?? 0,
@@ -201,6 +218,110 @@ class _AdminCoversBubblesPageState extends State<AdminCoversBubblesPage> {
                 Navigator.pop(context);
               },
               child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// منح العنصر لعضو عبر Royal ID — يُضاف للمخزون ويُفعّل مباشرة
+  void _showGrantDialog(String id, Map<String, dynamic> data) {
+    final royalIdCtrl = TextEditingController();
+    var busy = false;
+    final isCover = widget.type == 'covers';
+    final itemName = (data['name'] ?? (isCover ? 'غلاف' : 'فقاعة')).toString();
+    final url = (data['url'] ?? '').toString();
+    if (url.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('هذا العنصر غير مكتمل (لا صورة)')));
+      return;
+    }
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: const Color(0xFF1A1A2E),
+          title: Text('منح "$itemName" لعضو',
+              style: const TextStyle(color: Colors.white, fontSize: 16)),
+          content: TextField(
+            controller: royalIdCtrl,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(
+              labelText: 'Royal ID للعضو',
+              labelStyle: TextStyle(color: Colors.white54),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setD(() => busy = true);
+                      try {
+                        final userDoc =
+                            await NotificationsService.findUserByRoyalId(
+                                royalIdCtrl.text);
+                        if (userDoc == null) {
+                          throw Exception('العضو غير موجود');
+                        }
+                        final uref = userDoc.reference;
+                        final memberUid = userDoc.id;
+                        final batch = _db.batch();
+                        batch.set(
+                          uref
+                              .collection('inventory')
+                              .doc('${widget.type}_$id'),
+                          {
+                            'type': isCover ? 'covers' : 'chat_bubble',
+                            'itemId': id,
+                            'itemKey': url,
+                            'name': itemName,
+                            'imageUrl': url,
+                            'price': 0,
+                            'grantedByAdmin': true,
+                            'boughtAt': FieldValue.serverTimestamp(),
+                          },
+                        );
+                        batch.update(
+                            uref,
+                            isCover
+                                ? {'profileCover': url}
+                                : {'chatBubble': url});
+                        await batch.commit();
+                        await NotificationsService.notifyRoyalGrant(
+                          userId: memberUid,
+                          title: isCover
+                              ? 'غلاف بروفايل ملكي جديد 🖼️'
+                              : 'فقاعة دردشة ملكية جديدة 💬',
+                          body: isCover
+                              ? 'قام الديوان الملكي بمنحك غلاف بروفايل "$itemName" وتم تفعيله.'
+                              : 'قام الديوان الملكي بمنحك فقاعة دردشة "$itemName" وتم تفعيلها.',
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('تم المنح والتفعيل ✅')));
+                        }
+                      } catch (e) {
+                        setD(() => busy = false);
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('خطأ: $e')));
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFD4AF37),
+                  foregroundColor: Colors.black),
+              child: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('منح'),
             ),
           ],
         ),
@@ -339,11 +460,26 @@ class _AdminCoversBubblesPageState extends State<AdminCoversBubblesPage> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 IconButton(
+                                    constraints: const BoxConstraints(),
+                                    padding: EdgeInsets.zero,
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.card_giftcard,
+                                        color: Colors.greenAccent, size: 18),
+                                    tooltip: 'منح لعضو',
+                                    onPressed: () =>
+                                        _showGrantDialog(id, data)),
+                                IconButton(
+                                    constraints: const BoxConstraints(),
+                                    padding: EdgeInsets.zero,
+                                    visualDensity: VisualDensity.compact,
                                     icon: const Icon(Icons.edit,
                                         color: Colors.blueAccent, size: 18),
                                     onPressed: () =>
                                         _showAddEditDialog(id, data)),
                                 IconButton(
+                                    constraints: const BoxConstraints(),
+                                    padding: EdgeInsets.zero,
+                                    visualDensity: VisualDensity.compact,
                                     icon: const Icon(Icons.delete,
                                         color: Colors.redAccent, size: 18),
                                     onPressed: () async {
@@ -389,7 +525,7 @@ class _AdminCoversBubblesPageState extends State<AdminCoversBubblesPage> {
                     ],
                   ),
                 );
-                },
+              },
             );
           },
         ),

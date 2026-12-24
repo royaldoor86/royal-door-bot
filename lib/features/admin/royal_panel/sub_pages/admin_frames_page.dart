@@ -9,6 +9,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../models/frame_model.dart';
 import '../../../../services/storage_service.dart';
+import '../../../../services/notifications_service.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
@@ -795,11 +796,17 @@ class _AdminFramesPageState extends State<AdminFramesPage> {
                     'boughtAt': FieldValue.serverTimestamp(),
                     'grantedBy': 'admin',
                   });
-                  
+
+                  await NotificationsService.notifyRoyalGrant(
+                    userId: userUid,
+                    title: 'منح ملكي جديد 🖼️',
+                    body: 'قام الديوان الملكي بمنحك إطار "${frameData['name'] ?? 'إطار ملكي'}". يمكنك استخدامه من مظهرك.',
+                  );
+
                   if (!mounted) return;
                   Navigator.pop(ctx);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('تم منح الإطار بنجاح للمستخدم'), backgroundColor: Colors.green),
+                    const SnackBar(content: Text('تم منح الإطار بنجاح للمستخدم'), backgroundColor: Colors.green),
                   );
                 } catch (e) {
                   ScaffoldMessenger.of(context).showSnackBar(

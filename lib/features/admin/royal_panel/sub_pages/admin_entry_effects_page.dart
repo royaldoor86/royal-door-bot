@@ -4,10 +4,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:lottie/lottie.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
+import 'package:royaldoor/services/notifications_service.dart';
 
 class AdminEntryEffectsPage extends StatefulWidget {
   const AdminEntryEffectsPage({super.key});
@@ -143,6 +143,12 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
+                  icon: const Icon(Icons.card_giftcard,
+                      color: Colors.greenAccent, size: 20),
+                  tooltip: 'منح لعضو',
+                  onPressed: () => _showGrantDialog(id, data),
+                ),
+                IconButton(
                   icon: const Icon(Icons.edit, color: Colors.amber, size: 20),
                   tooltip: 'تعديل المؤثر',
                   onPressed: () => _showEditEffectDialog(id, data),
@@ -158,6 +164,103 @@ class _AdminEntryEffectsPageState extends State<AdminEntryEffectsPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// منح المؤثر لعضو عبر Royal ID — يُضاف للمخزون ويُفعّل مباشرة
+  void _showGrantDialog(String id, Map<String, dynamic> data) {
+    final royalIdCtrl = TextEditingController();
+    var busy = false;
+    final itemName = (data['name'] ?? 'مؤثر دخول').toString();
+    final url = (data['lottieUrl'] ??
+            data['imageUrl'] ??
+            data['videoUrl'] ??
+            data['effectUrl'] ??
+            '')
+        .toString();
+    if (url.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('هذا المؤثر غير مكتمل (لا رابط)')));
+      return;
+    }
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: const Color(0xFF1A1A2E),
+          title: Text('منح "$itemName" لعضو',
+              style: const TextStyle(color: Colors.white, fontSize: 16)),
+          content: TextField(
+            controller: royalIdCtrl,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(
+              labelText: 'Royal ID للعضو',
+              labelStyle: TextStyle(color: Colors.white54),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setD(() => busy = true);
+                      try {
+                        final userDoc = await NotificationsService
+                            .findUserByRoyalId(royalIdCtrl.text);
+                        if (userDoc == null) {
+                          throw Exception('العضو غير موجود');
+                        }
+                        final uref = userDoc.reference;
+                        final memberUid = userDoc.id;
+                        final batch = _db.batch();
+                        batch.set(
+                          uref.collection('inventory').doc('entry_effect_$id'),
+                          {
+                            'type': 'entry_effect',
+                            'itemId': id,
+                            'name': itemName,
+                            'icon': '',
+                            'imageUrl': url,
+                            'isImage': false,
+                            'price': 0,
+                            'grantedByAdmin': true,
+                            'boughtAt': FieldValue.serverTimestamp(),
+                          },
+                        );
+                        batch.update(uref, {'entryEffect': url});
+                        await batch.commit();
+                        await NotificationsService.notifyRoyalGrant(
+                          userId: memberUid,
+                          title: 'مؤثر دخول ملكي جديد ✨',
+                          body:
+                              'قام الديوان الملكي بمنحك مؤثر دخول "$itemName" وتم تفعيله في حسابك.',
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('تم المنح والتفعيل ✅')));
+                        }
+                      } catch (e) {
+                        setD(() => busy = false);
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('خطأ: $e')));
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: accentGold, foregroundColor: Colors.black),
+              child: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('منح'),
+            ),
+          ],
+        ),
       ),
     );
   }

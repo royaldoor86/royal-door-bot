@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -21,6 +22,13 @@ class SessionTrackingService {
   String? _deviceId;
   String? _deviceType;
   String? _deviceName;
+  Timer? _activityTimer;
+
+  /// معرّف جلسة هذا الجهاز الحالي (doc id داخل users/{uid}/sessions)
+  String? get currentSessionId => _sessionId;
+
+  /// معرّف الجهاز الثابت المحفوظ في SharedPreferences
+  String? get deviceId => _deviceId;
 
   Future<void> initialize() async {
     try {
@@ -34,6 +42,13 @@ class SessionTrackingService {
 
       await _loadDeviceInfo();
       await _trackSession();
+
+      // تحديث دورية لوقت آخر نشاط حتى تبقى الجلسة "حية" في القائمة
+      _activityTimer?.cancel();
+      _activityTimer =
+          Timer.periodic(const Duration(minutes: 10), (_) {
+        updateSessionActivity();
+      });
     } catch (e) {
       debugPrint('Error initializing session tracking: $e');
     }
@@ -76,24 +91,48 @@ class SessionTrackingService {
       final user = _auth.currentUser;
       if (user == null) return;
 
-      final sessionId = _uuid.v4();
-      _sessionId = sessionId;
-
-      await _db
+      final sessionsRef = _db
           .collection('users')
           .doc(user.uid)
-          .collection('sessions')
-          .doc(sessionId)
-          .set({
-        'sessionId': sessionId,
-        'deviceId': _deviceId,
-        'deviceType': _deviceType,
-        'deviceName': _deviceName,
-        'location': 'Unknown', // Can be enhanced with geolocation
-        'lastActive': FieldValue.serverTimestamp(),
-        'createdAt': FieldValue.serverTimestamp(),
-        'isActive': true,
-      });
+          .collection('sessions');
+
+      // إعادة استخدام جلسة الجهاز نفسه بدل إنشاء جلسة جديدة عند كل تشغيل
+      bool reused = false;
+      try {
+        final existing = await sessionsRef
+            .where('deviceId', isEqualTo: _deviceId)
+            .get();
+        final active = existing.docs
+            .where((d) => d.data()['isActive'] == true)
+            .toList();
+        if (active.isNotEmpty) {
+          final doc = active.first;
+          _sessionId = doc.id;
+          await doc.reference.update({
+            'deviceType': _deviceType,
+            'deviceName': _deviceName,
+            'lastActive': FieldValue.serverTimestamp(),
+          });
+          reused = true;
+        }
+      } catch (e) {
+        debugPrint('Error reusing session: $e');
+      }
+
+      if (!reused) {
+        final sessionId = _uuid.v4();
+        _sessionId = sessionId;
+        await sessionsRef.doc(sessionId).set({
+          'sessionId': sessionId,
+          'deviceId': _deviceId,
+          'deviceType': _deviceType,
+          'deviceName': _deviceName,
+          'location': 'Unknown', // Can be enhanced with geolocation
+          'lastActive': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+          'isActive': true,
+        });
+      }
 
       // Update user's last active timestamp
       await _db.collection('users').doc(user.uid).update({

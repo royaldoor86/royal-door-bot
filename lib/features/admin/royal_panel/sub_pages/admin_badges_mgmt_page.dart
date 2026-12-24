@@ -4,11 +4,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import '../../../../services/media_uploader.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:path/path.dart' as path;
 import 'package:royaldoor/widgets/stable_stream_builder.dart';
 import 'package:royaldoor/widgets/app_network_image.dart';
 import 'package:royaldoor/widgets/admin_grid.dart';
+import 'package:royaldoor/services/notifications_service.dart';
 
 class AdminBadgesMgmtPage extends StatefulWidget {
   const AdminBadgesMgmtPage({super.key});
@@ -402,6 +402,96 @@ class _AdminBadgesMgmtPageState extends State<AdminBadgesMgmtPage> {
     });
   }
 
+  /// منح الشارة لعضو عبر Royal ID — تُضاف للمخزون وتُفعّل مباشرة
+  void _showGrantDialog(String badgeId, Map<String, dynamic> badge) {
+    final royalIdCtrl = TextEditingController();
+    var busy = false;
+    final itemName = (badge['name'] ?? 'شارة').toString();
+    final icon = (badge['icon'] ?? '').toString();
+    if (icon.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('هذه الشارة غير مكتملة (لا أيقونة)')));
+      return;
+    }
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: const Color(0xFF1A1A2E),
+          title: Text('منح "$itemName" لعضو',
+              style: const TextStyle(color: Colors.white, fontSize: 16)),
+          content: TextField(
+            controller: royalIdCtrl,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(
+              labelText: 'Royal ID للعضو',
+              labelStyle: TextStyle(color: Colors.white54),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setD(() => busy = true);
+                      try {
+                        final userDoc = await NotificationsService
+                            .findUserByRoyalId(royalIdCtrl.text);
+                        if (userDoc == null) {
+                          throw Exception('العضو غير موجود');
+                        }
+                        final uref = userDoc.reference;
+                        final memberUid = userDoc.id;
+                        final batch = _db.batch();
+                        batch.set(
+                          uref.collection('inventory').doc('badge_$badgeId'),
+                          {
+                            'type': 'badge',
+                            'itemId': badgeId,
+                            'name': itemName,
+                            'icon': icon,
+                            'imageUrl': '',
+                            'isImage': badge['isImage'] == true,
+                            'price': 0,
+                            'grantedByAdmin': true,
+                            'boughtAt': FieldValue.serverTimestamp(),
+                          },
+                        );
+                        batch.update(uref, {'activeBadge': icon});
+                        await batch.commit();
+                        await NotificationsService.notifyRoyalGrant(
+                          userId: memberUid,
+                          title: 'شارة ملكية جديدة 🏅',
+                          body:
+                              'قام الديوان الملكي بمنحك شارة "$itemName" وتم تفعيلها في حسابك.',
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('تم المنح والتفعيل ✅')));
+                        }
+                      } catch (e) {
+                        setD(() => busy = false);
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('خطأ: $e')));
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('منح'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -480,6 +570,18 @@ class _AdminBadgesMgmtPageState extends State<AdminBadgesMgmtPage> {
                           children: [
                             IconButton(
                               visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(),
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(Icons.card_giftcard,
+                                  color: Colors.greenAccent, size: 18),
+                              tooltip: 'منح لعضو',
+                              onPressed: () => _showGrantDialog(
+                                  badges[index].id, badge),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(),
+                              padding: EdgeInsets.zero,
                               icon: const Icon(Icons.edit,
                                   color: Colors.amber, size: 18),
                               tooltip: 'تعديل الشارة',
@@ -488,6 +590,8 @@ class _AdminBadgesMgmtPageState extends State<AdminBadgesMgmtPage> {
                             ),
                             IconButton(
                               visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(),
+                              padding: EdgeInsets.zero,
                               icon: const Icon(Icons.delete,
                                   color: Colors.redAccent, size: 18),
                               tooltip: 'حذف الشارة',

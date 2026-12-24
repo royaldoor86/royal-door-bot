@@ -259,7 +259,7 @@ class _AdminLoyaltyPackagesPageState extends State<AdminLoyaltyPackagesPage> {
                           : expectedTotal;
                       if (savedTotal < parsedDaily) {
                         ScaffoldMessenger.of(dialogContext).showSnackBar(
-                          SnackBar(
+                          const SnackBar(
                             content: Text(
                               'الإجمالي يجب ألا يقل عن الهدية اليومية. سيُضاف فرق الإجمالي في الاستلام الأخير.',
                             ),
@@ -500,6 +500,8 @@ class _AdminLoyaltyPackagesPageState extends State<AdminLoyaltyPackagesPage> {
                           children: [
                             IconButton(
                                 visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints(),
+                                padding: EdgeInsets.zero,
                                 onPressed: () =>
                                     _openEditor(existing: doc),
                                 icon: const Icon(Icons.edit,
@@ -507,6 +509,8 @@ class _AdminLoyaltyPackagesPageState extends State<AdminLoyaltyPackagesPage> {
                                     size: 18)),
                             IconButton(
                                 visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints(),
+                                padding: EdgeInsets.zero,
                                 onPressed: () => doc.reference.delete(),
                                 icon: const Icon(Icons.delete,
                                     color: Colors.redAccent, size: 18)),
